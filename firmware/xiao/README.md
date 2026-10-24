@@ -130,6 +130,24 @@ Notes from bring-up:
   `radar_log.py` reboots it and it takes ~8 s to rejoin Wi-Fi. Only one program can hold the port at a time.
 - The camera image orientation depends on how the board is held; the dashboard has a Rotate button (remembered).
 
+## Distance resolution (`res`)
+
+`res?`, `res 0.2`, `res 0.75` (dashboard buttons too). Stored in the radar; the firmware restarts the radar and turns
+engineering mode back on. Gates are 9 wide, so 0.2 m gives 0-1.8 m and 0.75 m gives 0-6.75 m.
+This is processing granularity, not a better antenna: 250 MHz of bandwidth is ~0.6 m true range resolution.
+
+Tried on the bench, person typing about 75 cm away:
+
+| | 0.75 m gates | 0.2 m gates |
+|---|---|---|
+| moving energy | pinned at 100 (saturated) | 10-25 per gate (usable) |
+| still energy | gates 0-1 always 0, so nothing nearer than 1.5 m | gates 0-1 are 0-0.4 m only; still works from ~0.4 m |
+| raw state | `both` 97% | `still` 62% / `both` 38% |
+| detect vs still-target distance | ~15-30 cm apart | ~5 cm apart (74 vs 79 cm) |
+
+Use 0.2 m for desk and close-range work, 0.75 m for room presence. After switching, re-run the baseline calibration:
+thresholds are per gate and the gates now mean different distances.
+
 ## Output filter (damping + n-tap)
 
 Raw frames flicker for someone sitting still and typing (distance spikes, `moving`/`both` flips). The firmware filters

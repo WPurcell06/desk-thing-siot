@@ -200,7 +200,7 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         if self.path == "/cmd":
             c = str(body.get("cmd", ""))[:60]
-            allowed = ("ping", "cfg?", "wifi?", "filt?", "filt on", "filt off", "filt ", "eng on", "eng off", "raw on", "raw off", "set maxgate ", "set sens ")
+            allowed = ("ping", "cfg?", "wifi?", "res?", "res 0.2", "res 0.75", "filt?", "filt on", "filt off", "filt ", "eng on", "eng off", "raw on", "raw off", "set maxgate ", "set sens ")
             if any(c == a or (a.endswith(" ") and c.startswith(a)) for a in allowed):
                 send_line(c)
                 return self._json({"ok": True})
@@ -294,14 +294,17 @@ button.rec{background:#c0392b;color:#fff}pre{margin:8px 0 0;white-space:pre-wrap
    <button onclick="calGo('check')">Check at distance (m)</button>
    <button onclick="calGo('factory')">Reset to factory</button>
    <button onclick="calGo('cancel')">Cancel</button></div>
+  <div class=row style="margin:8px 0 0;align-items:center"><span class=lab>Gate resolution (stored in the radar, restarts it):</span>
+   <button onclick="cmd('res 0.2')">0.2 m (close range, max 1.8 m)</button>
+   <button onclick="cmd('res 0.75')">0.75 m (room, max 6.75 m)</button></div>
   <div id=calmsg style="margin-top:10px;font-weight:600">Idle. Baseline: leave the room (a 15 s countdown), 30 s recording.</div>
   <pre id=caltab></pre></div>
  <div class="card span2"><canvas id=ts width=1000 height=220></canvas>
-  <div class=lab>last 60 s: <span style=color:var(--mv)>moving energy</span>, <span style=color:var(--st)>still energy</span>, distance (grey, 0-6.75 m)</div></div>
+  <div class=lab>last 60 s: <span style=color:var(--mv)>moving energy</span>, <span style=color:var(--st)>still energy</span>, distance (grey, full range)</div></div>
 </div>
 <script>
 const $=id=>document.getElementById(id),cs=getComputedStyle(document.documentElement);
-const col=n=>cs.getPropertyValue(n).trim(),GATE=75,MAXCM=675;
+const col=n=>cs.getPropertyValue(n).trim();let GATE=75,MAXCM=675;
 let cur=null,hist=[],trail=[],recording=false;
 function cmd(c){fetch('/cmd',{method:'POST',body:JSON.stringify({cmd:c})})}
 async function toggleRec(){const r=await(await fetch('/record',{method:'POST',body:JSON.stringify({on:!recording})})).json();
@@ -316,7 +319,8 @@ es.onmessage=e=>{const m=JSON.parse(e.data);
   $('dist').textContent=m.presence?(m.dist_cm/100).toFixed(2)+' m':'-';$('em').textContent=m.energy_move;$('es').textContent=m.energy_still}
  else if(m.type==='wifi'&&m.ok){setCam(m)}
  else if(m.type==='cal'){calShow(m)}
- else if(m.type==='cfg'&&m.ok){$('cfg').textContent='radar '+m.radar_fw+'\nmax gate '+m.max_gate+', timeout '+m.timeout_s+' s\nsens move  '+m.sens_move+'\nsens still '+m.sens_still}};
+ else if(m.type==='ack'&&m.cmd==='res'){cmd('cfg?')}
+ else if(m.type==='cfg'&&m.ok){if(m.gate_m){GATE=Math.round(m.gate_m*100);MAXCM=GATE*9}$('cfg').textContent='radar '+m.radar_fw+'\nmax gate '+m.max_gate+', timeout '+m.timeout_s+' s\nsens move  '+m.sens_move+'\nsens still '+m.sens_still}};
 let camHost=null,rot=0;try{rot=+localStorage.camrot||0}catch(e){}
 function camRes(v){if(camHost)fetch('http://'+camHost+'/control?var=framesize&val='+v,{mode:'no-cors'})}
 function camRot(){rot=(rot+90)%360;try{localStorage.camrot=rot}catch(e){}applyRot()}
@@ -335,7 +339,7 @@ function calShow(m){if(m.msg&&m.phase==='countdown'&&m.mode!=='idle')calInstr=m.
  else if(m.msg){$('calmsg').textContent=m.msg;if(m.mode==='idle')calInstr=''}
  const r=m.result;if(!r)return;let s='';
  if(r.kind==='baseline'){const p=r.proposed;s='gate  metres       noise(move/still)  now(move/still)  proposed(move/still)\n';
-  for(let g=0;g<9;g++)s+=(' '+g+'    '+(g*.75).toFixed(2)+'-'+((g+1)*.75).toFixed(2)+' m   '+String(p.p99_move[g]).padStart(5)+' /'+String(p.p99_still[g]).padStart(4)+'       '+String(r.current.move[g]).padStart(4)+' /'+String(r.current.still[g]).padStart(4)+'        '+String(p.move[g]).padStart(5)+' /'+String(p.still[g]).padStart(4)+'\n');
+  for(let g=0;g<9;g++)s+=(' '+g+'    '+(g*GATE/100).toFixed(2)+'-'+((g+1)*GATE/100).toFixed(2)+' m   '+String(p.p99_move[g]).padStart(5)+' /'+String(p.p99_still[g]).padStart(4)+'       '+String(r.current.move[g]).padStart(4)+' /'+String(r.current.still[g]).padStart(4)+'        '+String(p.move[g]).padStart(5)+' /'+String(p.still[g]).padStart(4)+'\n');
   p.warnings.forEach(w=>s+='WARNING: '+w+'\n')}
  else if(r.kind==='check'){s='mean energy per gate\nmove : '+r.mean_move.join(' ')+'\nstill: '+r.mean_still.join(' ')+'\nexpected gate '+r.expected_gate+', strongest gate '+r.peak_gate+(r.ok?'  OK':'  CHECK THIS')}
  else if(r.kind==='applied'){s='written ('+r.label+')\nmove : '+r.move.join(' ')+'\nstill: '+r.still.join(' ')}
@@ -346,7 +350,7 @@ function fan(){const[g,W,H,r]=fit($('fan'));g.clearRect(0,0,W,H);
  const ox=W/2,oy=H-24*r,R=Math.min(oy-10*r,W/2-10*r);g.lineWidth=r;
  g.strokeStyle=col('--line');g.fillStyle=col('--mut');g.font=11*r+'px system-ui';
  for(let i=1;i<=9;i++){const rr=R*i/9;g.beginPath();g.arc(ox,oy,rr,Math.PI,2*Math.PI);g.stroke();
-  if(i%2==1||i==9)g.fillText((i*.75).toFixed(2)+' m',ox+4*r,oy-rr+12*r)}
+  if(i%2==1||i==9)g.fillText((i*GATE/100).toFixed(2)+' m',ox+4*r,oy-rr+12*r)}
  for(const a of[-60,-30,0,30,60]){const t=(a-90)*Math.PI/180;g.beginPath();g.moveTo(ox,oy);g.lineTo(ox+R*Math.cos(t),oy+R*Math.sin(t));g.stroke()}
  if(cur&&cur.gate_move){for(let i=0;i<9;i++){const e=Math.max(cur.gate_move[i],cur.gate_still[i])/100;if(e<=0)continue;
   g.beginPath();g.arc(ox,oy,R*(i+1)/9,Math.PI*1.15,Math.PI*1.85);g.arc(ox,oy,R*i/9,Math.PI*1.85,Math.PI*1.15,true);g.closePath();
@@ -359,7 +363,7 @@ function fan(){const[g,W,H,r]=fit($('fan'));g.clearRect(0,0,W,H);
 function bars(){const[g,W,H,r]=fit($('bars'));g.clearRect(0,0,W,H);if(!cur||!cur.gate_move){g.fillStyle=col('--mut');g.font=12*r+'px system-ui';g.fillText('waiting for engineering frames (press Engineering on)',10*r,30*r);return}
  const bw=W/9;g.font=10*r+'px system-ui';for(let i=0;i<9;i++){const x=i*bw,h1=cur.gate_move[i]/100*(H-26*r),h2=cur.gate_still[i]/100*(H-26*r);
   g.fillStyle=col('--mv');g.fillRect(x+4*r,H-18*r-h1,bw/2-5*r,h1);g.fillStyle=col('--st');g.fillRect(x+bw/2,H-18*r-h2,bw/2-5*r,h2);
-  g.fillStyle=col('--mut');g.fillText((i*.75).toFixed(1),x+bw/2-8*r,H-4*r)}}
+  g.fillStyle=col('--mut');g.fillText((i*GATE/100).toFixed(1),x+bw/2-8*r,H-4*r)}}
 function ts(){const[g,W,H,r]=fit($('ts'));g.clearRect(0,0,W,H);g.strokeStyle=col('--line');g.lineWidth=r;
  for(let i=0;i<=4;i++){g.beginPath();g.moveTo(0,H*i/4);g.lineTo(W,H*i/4);g.stroke()}
  const now=performance.now(),line=(f,c)=>{g.beginPath();g.strokeStyle=c;g.lineWidth=2*r;let s=false;

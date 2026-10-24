@@ -7,3 +7,4 @@
 - 2026-10-24: Added `combo` env (radar over USB + camera over Wi-Fi) for the single dashboard; `bench` stays Wi-Fi-free for the Pi. Camera code lives in `cam_server.h`, shared by `cam` and `combo`.
 - 2026-10-24: Calibration = per-gate thresholds from an empty-room baseline (p99+8, floor 15); Apply refuses on warnings. Dashboard gets `--lan` with a secret-token cookie for phone access (plain HTTP, trusted LAN only). Fixed idle Wi-Fi unreachability by disabling modem sleep after connect.
 - 2026-10-24: Output filter in firmware (median+EMA+deadband on distance, travel-gated `moving`, absence hold). Raw kept as state_raw/dist_raw_cm. Distance now follows the still target.
+- 2026-10-24: Added `res` command. 0.2 m gate mode removes the close-range energy saturation and makes still detection work from ~0.4 m, but limits range to 1.8 m; radar left in 0.2 m on the desk bench. Revert with `res 0.75`.

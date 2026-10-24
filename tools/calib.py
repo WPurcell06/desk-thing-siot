@@ -31,7 +31,7 @@ def pctl(vals, p):
     return v[min(len(v) - 1, int(round(p / 100.0 * (len(v) - 1))))]
 
 
-def propose(samples_m, samples_s, margin=MARGIN, floor=FLOOR):
+def propose(samples_m, samples_s, margin=MARGIN, floor=FLOOR, gate_m=GATE_M):
     mv, st, p99m, p99s, warn = [], [], [], [], []
     for g in range(9):
         pm, ps = pctl(samples_m[g], 99), pctl(samples_s[g], 99)
@@ -41,7 +41,7 @@ def propose(samples_m, samples_s, margin=MARGIN, floor=FLOOR):
         st.append(0 if g < 2 else min(100, max(floor, int(math.ceil(ps)) + margin)))
         if pm > 60 or (g >= 2 and ps > 60):
             warn.append("gate %d (%.2f-%.2f m) had strong energy (move %d, still %d): was the room really empty?"
-                        % (g, g * GATE_M, (g + 1) * GATE_M, pm, ps))
+                        % (g, g * gate_m, (g + 1) * gate_m, pm, ps))
     return {"move": mv, "still": st, "p99_move": p99m, "p99_still": p99s, "warnings": warn}
 
 
@@ -121,6 +121,9 @@ class Calibrator:
             self._status(None)
 
     # ---- results ----
+    def _gate_m(self):
+        return float((self.cfg_getter() or {}).get("gate_m") or GATE_M)
+
     def _current(self):
         cfg = self.cfg_getter() or {}
         return {"move": cfg.get("sens_move") or FACTORY_MOVE, "still": cfg.get("sens_still") or FACTORY_STILL}
@@ -129,8 +132,8 @@ class Calibrator:
         if self.n < 50:
             self._status("Only %d engineering frames arrived (need ~300). Is the board streaming gate data?" % self.n)
             return
-        self.proposed = propose(self.sm, self.ss)
-        res = {"kind": "baseline", "frames": self.n, "current": self._current(), "proposed": self.proposed}
+        self.proposed = propose(self.sm, self.ss, gate_m=self._gate_m())
+        res = {"kind": "baseline", "frames": self.n, "gate_m": self._gate_m(), "current": self._current(), "proposed": self.proposed}
         self._status("Baseline done (%d frames). Review the thresholds, then apply." % self.n, result=res)
 
     def _finish_check(self):
@@ -141,7 +144,7 @@ class Calibrator:
         mm = [round(mean(self.sm[g]), 1) for g in range(9)]
         ms = [round(mean(self.ss[g]), 1) for g in range(9)]
         peak = max(range(9), key=lambda g: max(mm[g], ms[g]))
-        expected = min(8, int(self.dist_m / GATE_M))
+        expected = min(8, int(self.dist_m / self._gate_m()))
         d = sorted(self.dists)
         med = d[len(d) // 2] if d else None
         ok = abs(peak - expected) <= 1

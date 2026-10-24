@@ -295,17 +295,48 @@ static void printCfg() {
   }
   if (cmd(0x00AB) && ackLen >= 6) {
     uint16_t r = ackBody[4] | (ackBody[5] << 8);
-    Serial.printf(",\"resolution_idx\":%u", r);
+    Serial.printf(",\"resolution_idx\":%u,\"gate_m\":%s", r, r == 1 ? "0.2" : "0.75");
   }
   Serial.println("}");
   cfgEnd();
 }
 
 // Engineering mode adds per-gate energies to every frame (needed for the radar visualisation).
+static bool engOn = false;  // remembered so it can be restored after the radar reboots
+
 static void setEngineering(bool on) {
   bool ok = cfgBegin() && cmd(on ? 0x0062 : 0x0063);
   cfgEnd();
+  if (ok) engOn = on;
   Serial.printf("{\"type\":\"ack\",\"cmd\":\"eng\",\"ok\":%s,\"on\":%s}\n", ok ? "true" : "false", on ? "true" : "false");
+}
+
+// res? / res 0.2 / res 0.75: distance resolution per gate (manual 2.2.16/2.2.17: index 0 = 0.75 m, 1 = 0.2 m).
+// Stored in the radar; takes effect after a radar restart, which this does for you. Engineering mode is lost on
+// restart, so it is switched back on afterwards. Per-gate thresholds are not touched but should be re-calibrated.
+static int readRes() {
+  if (!cfgBegin()) return -1;
+  int r = (cmd(0x00AB) && ackLen >= 6) ? (ackBody[4] | (ackBody[5] << 8)) : -1;
+  cfgEnd();
+  return r;
+}
+
+static void setRes(int idx) {
+  bool ok = false;
+  if (cfgBegin()) {
+    uint8_t v[2] = {(uint8_t)idx, 0x00};
+    ok = cmd(0x00AA, v, 2);
+    if (ok) cmd(0x00A3);  // restart so it takes effect (the radar ACKs, then reboots)
+    else cfgEnd();
+  }
+  if (ok) {
+    uint32_t t0 = millis();
+    while (millis() - t0 < 2500) pumpRadar();  // let it reboot
+    if (engOn) setEngineering(true);
+  }
+  int now = ok ? readRes() : -1;
+  Serial.printf("{\"type\":\"ack\",\"cmd\":\"res\",\"ok\":%s,\"resolution_idx\":%d,\"gate_m\":%s}\n", ok ? "true" : "false", now,
+                now == 1 ? "0.2" : now == 0 ? "0.75" : "null");
 }
 
 // set maxgate <2-8> <timeout_s>
@@ -365,6 +396,11 @@ static void handleLine(String line) {
     } else {
       Serial.println("{\"type\":\"error\",\"msg\":\"usage: filt <taps 1-31> <alpha% 1-100> <deadband cm> <move_on> <move_off> <travel cm> [absent frames] | filt on|off | filt?\"}");
     }
+  } else if (lc == "res?") {
+    int r = readRes();
+    Serial.printf("{\"type\":\"res\",\"resolution_idx\":%d,\"gate_m\":%s}\n", r, r == 1 ? "0.2" : r == 0 ? "0.75" : "null");
+  } else if (lc == "res 0.2" || lc == "res 0.75") {
+    setRes(lc == "res 0.2" ? 1 : 0);
   } else if (lc == "cfg?") {
     printCfg();
   } else if (lc == "eng on" || lc == "eng off") {
@@ -391,7 +427,7 @@ static void handleLine(String line) {
     // binary on a dedicated framing, or base64 in an NDJSON line). Camera is not touched yet.
     Serial.println("{\"type\":\"error\",\"msg\":\"snap not implemented yet\"}");
   } else {
-    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|filt?|filt on|off|filt T A D ON OFF TRAVEL|wifi?|snap\"}\n");
+    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|res?|res 0.2|res 0.75|filt?|filt on|off|filt T A D ON OFF TRAVEL|wifi?|snap\"}\n");
   }
 }
 
