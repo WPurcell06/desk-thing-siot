@@ -4,3 +4,4 @@
 - 2026-10-24: XIAO talks USB serial only (NDJSON, 10 Hz cap); Wi-Fi/BT never initialised so it can be a Pi co-processor. Camera stays untouched; `snap` is a stub.
 - 2026-10-24: Toolchain is PlatformIO CLI via `uv tool`; Python deps live in `.venv/` in this repo.
 - 2026-10-24: Camera preview is a separate `cam` env (Wi-Fi, MJPEG on :81, no auth) so the radar firmware stays Wi-Fi-free. Sense board has an OV3660. Credentials in git-ignored `wifi_secrets.h`.
+- 2026-10-24: Added `combo` env (radar over USB + camera over Wi-Fi) for the single dashboard; `bench` stays Wi-Fi-free for the Pi. Camera code lives in `cam_server.h`, shared by `cam` and `combo`.

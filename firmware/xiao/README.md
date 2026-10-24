@@ -110,6 +110,26 @@ full-res JPEG. The stream rate drops at high resolutions; use SVGA/HD for smooth
 There is **no authentication**: anyone on the same Wi-Fi can view it.
 `/control?var=quality&val=4..63` sets JPEG quality (lower = better, bigger). To return to the radar: `pio run -e bench -t upload`.
 
+## One dashboard for radar + camera (`combo` env)
+
+One board runs one firmware, so for a single dashboard flash `combo`: the `bench` radar firmware plus the Wi-Fi
+camera from `cam_server.h`. The dashboard reads radar over USB and pulls the camera stream straight from the board
+over Wi-Fi (the `wifi?` command tells it the IP).
+
+```bash
+cd firmware/xiao && pio run -e combo -t upload --upload-port /dev/cu.usbmodemXXXX
+cd ../.. && .venv/bin/python tools/dash.py      # http://127.0.0.1:8000
+```
+
+Envs: `bench` = radar only, no Wi-Fi (this is the one for the Pi); `cam` = camera only; `combo` = both.
+
+Notes from bring-up:
+- **Attach the Wi-Fi antenna** (u.FL connector by the USB-C port). Without it ping averaged 880 ms and the stream
+  managed about 1 frame per 6 s; with it, ping ~50 ms, VGA ~16 fps, full res (2048x1536) ~5 fps and a 0.35 s snapshot.
+- **Opening the USB serial port resets the board** (`rst:0x15 USB_UART_CHIP_RESET`), so starting `dash.py` or
+  `radar_log.py` reboots it and it takes ~8 s to rejoin Wi-Fi. Only one program can hold the port at a time.
+- The camera image orientation depends on how the board is held; the dashboard has a Rotate button (remembered).
+
 ## Files
 
 - `src/main.cpp`: parser firmware (`bench` env). `src/raw_test.cpp`: hex dump (`raw` env). `src/cam_main.cpp`: camera over Wi-Fi (`cam` env).

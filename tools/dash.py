@@ -24,7 +24,7 @@ clients = []          # one queue per connected browser
 clients_lock = threading.Lock()
 ser_holder = {"ser": None}
 rec = {"fh": None, "w": None, "path": None, "rows": 0}
-last = {"radar": None, "cfg": None}
+last = {"radar": None, "cfg": None, "wifi": None}
 
 FIELDS = ["iso_time", "device_ms", "presence", "state", "dist_cm", "energy_move", "energy_still",
           "dist_move_cm", "dist_still_cm", "detect_cm", "gate_move", "gate_still"]
@@ -78,6 +78,7 @@ def serial_thread(port_arg):
         time.sleep(1.5)
         send_line("eng on")
         send_line("cfg?")
+        send_line("wifi?")
         try:
             while True:
                 line = s.readline().decode(errors="replace").strip()
@@ -92,6 +93,8 @@ def serial_thread(port_arg):
                     record(msg)
                 elif msg.get("type") == "cfg":
                     last["cfg"] = msg
+                elif msg.get("type") == "wifi" and msg.get("ok"):
+                    last["wifi"] = msg
                 broadcast(msg)
         except (serial.SerialException, OSError):
             ser_holder["ser"] = None
@@ -126,8 +129,9 @@ class H(BaseHTTPRequestHandler):
             with clients_lock:
                 clients.append(q)
             try:
-                if last["cfg"]:
-                    q.put(json.dumps(last["cfg"]))
+                for k in ("cfg", "wifi"):
+                    if last[k]:
+                        q.put(json.dumps(last[k]))
                 self.wfile.write(b": hi\n\n")
                 while True:
                     try:
@@ -148,7 +152,7 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         if self.path == "/cmd":
             c = str(body.get("cmd", ""))[:60]
-            allowed = ("ping", "cfg?", "eng on", "eng off", "raw on", "raw off", "set maxgate ", "set sens ")
+            allowed = ("ping", "cfg?", "wifi?", "eng on", "eng off", "raw on", "raw off", "set maxgate ", "set sens ")
             if any(c == a or (a.endswith(" ") and c.startswith(a)) for a in allowed):
                 send_line(c)
                 return self._json({"ok": True})
@@ -205,6 +209,12 @@ button.rec{background:#c0392b;color:#fff}pre{margin:8px 0 0;white-space:pre-wrap
    <button id=recb onclick=toggleRec()>Record CSV</button>
   </div><pre id=cfg></pre>
  </div>
+ <div class="card span2" id=camcard hidden>
+  <div class=row style="margin:0 0 8px;align-items:center"><b>Camera</b><span class=lab id=camip></span>
+   <select id=camres onchange=camRes(this.value)></select>
+   <button onclick=camRot()>Rotate</button><a id=camsnap target=_blank style=color:var(--st)>full-res snapshot</a></div>
+  <div id=camwrap style="display:flex;justify-content:center;align-items:center;height:420px;overflow:hidden;background:#000;border-radius:8px">
+   <img id=camimg style="max-width:100%;max-height:420px"></div></div>
  <div class="card span2"><canvas id=ts width=1000 height=220></canvas>
   <div class=lab>last 60 s: <span style=color:var(--mv)>moving energy</span>, <span style=color:var(--st)>still energy</span>, distance (grey, 0-6.75 m)</div></div>
 </div>
@@ -223,7 +233,17 @@ es.onmessage=e=>{const m=JSON.parse(e.data);
   $('dot').className='dot on';$('conn').textContent='live';
   $('state').textContent=m.state;$('state').className='pill '+m.state;
   $('dist').textContent=m.presence?(m.dist_cm/100).toFixed(2)+' m':'-';$('em').textContent=m.energy_move;$('es').textContent=m.energy_still}
+ else if(m.type==='wifi'&&m.ok){setCam(m)}
  else if(m.type==='cfg'&&m.ok){$('cfg').textContent='radar '+m.radar_fw+'\nmax gate '+m.max_gate+', timeout '+m.timeout_s+' s\nsens move  '+m.sens_move+'\nsens still '+m.sens_still}};
+let camHost=null,rot=0;try{rot=+localStorage.camrot||0}catch(e){}
+function camRes(v){if(camHost)fetch('http://'+camHost+'/control?var=framesize&val='+v,{mode:'no-cors'})}
+function camRot(){rot=(rot+90)%360;try{localStorage.camrot=rot}catch(e){}applyRot()}
+function applyRot(){const i=$('camimg'),w=$('camwrap'),side=rot%180!==0;i.style.transform='rotate('+rot+'deg)';
+ i.style.maxWidth=side?'420px':'100%';i.style.maxHeight=side?Math.min(w.clientWidth,900)+'px':'420px'}
+function setCam(m){if(camHost===m.ip)return;camHost=m.ip;$('camcard').hidden=false;$('camip').textContent=m.ip+' ('+m.rssi+' dBm)';
+ const s=$('camres');if(!s.options.length)['QVGA','VGA','SVGA','XGA','HD','SXGA','UXGA','FHD','QXGA'].forEach(n=>s.add(new Option(n,n)));
+ s.value='VGA';camRes('VGA');$('camsnap').href='http://'+m.ip+'/capture';applyRot();
+ setTimeout(()=>{$('camimg').src='http://'+m.ip+':81/stream'},500)}
 function fit(c){const r=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight||c.height*w/c.width;
  if(c.width!==Math.round(w*r)){c.width=Math.round(w*r);c.height=Math.round(h*r)}return[c.getContext('2d'),c.width,c.height,r]}
 function fan(){const[g,W,H,r]=fit($('fan'));g.clearRect(0,0,W,H);

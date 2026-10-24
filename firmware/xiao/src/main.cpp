@@ -8,6 +8,9 @@
 //
 // No Wi-Fi and no Bluetooth: neither stack is ever initialised. USB CDC only.
 #include <Arduino.h>
+#ifdef WITH_CAM
+#include "cam_server.h"  // env `combo` only: adds the Wi-Fi camera. `bench` never includes it.
+#endif
 
 #define FW_NAME "xiao-bench"
 #define FW_VERSION "0.1.0"
@@ -272,12 +275,18 @@ static void handleLine(String line) {
       if (g >= -1 && g <= 8) { setSens(g, m, s); return; }
     }
     Serial.println("{\"type\":\"error\",\"msg\":\"usage: set sens <0-8|all> <move 0-100> <still 0-100>\"}");
+  } else if (lc == "wifi?") {
+#ifdef WITH_CAM
+    printWifi();
+#else
+    Serial.println("{\"type\":\"wifi\",\"ok\":false,\"msg\":\"this firmware has no Wi-Fi\"}");
+#endif
   } else if (lc == "snap") {
     // TODO(camera): init OV2640/OV5640 here and return a JPEG (e.g. length-prefixed
     // binary on a dedicated framing, or base64 in an NDJSON line). Camera is not touched yet.
     Serial.println("{\"type\":\"error\",\"msg\":\"snap not implemented yet\"}");
   } else {
-    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|snap\"}\n");
+    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|wifi?|snap\"}\n");
   }
 }
 
@@ -288,10 +297,16 @@ void setup() {
   Serial1.setRxBufferSize(1024);
   Serial1.begin(RADAR_BAUD, SERIAL_8N1, RADAR_RX, RADAR_TX);
   hello();
+#ifdef WITH_CAM
+  camBegin();
+#endif
 }
 
 void loop() {
   pumpRadar();
+#ifdef WITH_CAM
+  camLoop();
+#endif
   static String line;
   while (Serial.available()) {
     char c = Serial.read();
