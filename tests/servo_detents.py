@@ -45,14 +45,15 @@ def main():
     ap.add_argument("--names", default="forward,down,back", help="detent names, comma separated (default forward,down,back)")
     ap.add_argument("--seconds", type=float, default=600, help="stop after this long (default 600)")
     ap.add_argument("--lock-torque", type=int, default=250, help="torque limit while locked in a detent, 0-1000 (default 250): how firmly it holds")
-    ap.add_argument("--snap-torque", type=int, default=900, help="torque limit while snapping (default 900, capped at 900)")
+    ap.add_argument("--snap-torque", type=int, default=1000, help="torque limit while snapping (default 1000)")
     ap.add_argument("--trigger", type=int, default=10, help="steps you must nod it out of a detent to commit to the next one (default 10, ~3 degrees)")
     ap.add_argument("--ki", type=float, default=4.0, help="integral gain: how fast it removes a steady drift, 1/s (default 4)")
     ap.add_argument("--kt", type=float, default=25, help="torque integral: how fast the lock torque rises to reach the detent when it is torque-limited (default 25)")
     ap.add_argument("--tq-trim-max", type=int, default=450, help="most extra torque the integral may add on top of --lock-torque (default 450)")
     ap.add_argument("--trim-max", type=int, default=15, help="most the position integral may shift the target, steps (default 15)")
     ap.add_argument("--v-nod", type=float, default=40, help="nod speed (steps/s) that commits to the next detent once past --trigger (default 40); a slow push commits at 2x trigger")
-    ap.add_argument("--max-speed", type=int, default=1500, help="snap speed, steps/s (default 1500)")
+    ap.add_argument("--max-speed", type=int, default=1000, help="snap speed toward higher positions, steps/s (default 1000: the servo tops out near there)")
+    ap.add_argument("--down-speed", type=int, default=500, help="snap speed toward lower positions, steps/s. This servo is ~2x faster that way, so 500 makes a 90 degree snap take the same ~0.7 s both ways (default 500; 0 = no cap, use --max-speed)")
     ap.add_argument("--min-speed", type=int, default=250, help="speed of the final soft landing, steps/s (default 250)")
     ap.add_argument("--ease", type=int, default=70, help="distance over which the snap slows down for the landing, steps (default 70)")
     ap.add_argument("--lockout-ms", type=int, default=150, help="ignore nods for this long after landing (default 150 ms)")
@@ -63,7 +64,7 @@ def main():
     lo, hi = cfg.get("min_pos", 200), cfg.get("max_pos", 800)
     names = [n.strip() for n in a.names.split(",") if n.strip()]
     if len(names) < 2: print("need at least 2 names"); return 1
-    a.lock_torque = max(100, min(700, a.lock_torque)); a.snap_torque = max(a.lock_torque, min(900, a.snap_torque))
+    a.lock_torque = max(100, min(700, a.lock_torque)); a.snap_torque = max(a.lock_torque, min(1000, a.snap_torque))
 
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
@@ -174,7 +175,8 @@ def main():
                     if abs(want_tq - cur_tq) >= 20: torque_limit(int(want_tq)); cur_tq = want_tq
             if state == "SNAP":
                 dist = abs(pos - goal)                      # fast at the start, soft landing at the end
-                spd = a.min_speed + (a.max_speed - a.min_speed) * smooth(dist / a.ease)
+                vmax = a.max_speed if (goal > pos or not a.down_speed) else a.down_speed        # equalise the two directions
+                spd = a.min_speed + (vmax - a.min_speed) * smooth(dist / a.ease)
                 goto(goal, min(spd, 300) if gentle else spd)
                 arrived = arrived + 1 if dist <= 5 else 0
                 if arrived >= 3 or now - snap_t0 > (3.0 if gentle else 0.8):     # landed (or the hand is holding it: lock where we are heading anyway)
