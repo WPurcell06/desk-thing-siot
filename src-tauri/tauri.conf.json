@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "bench",
+  "version": "0.1.0",
+  "identifier": "dev.wpurcell.bench",
+  "build": { "frontendDist": "../dist", "devUrl": "http://localhost:5173" },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [{ "title": "bench", "width": 1280, "height": 720, "fullscreen": true, "decorations": false, "resizable": false }],
+    "security": { "csp": null }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}

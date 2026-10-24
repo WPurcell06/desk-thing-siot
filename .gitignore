@@ -8,3 +8,4 @@ __pycache__/
 wifi_secrets.h
 .DS_Store
 src-tauri/gen/
+dist-bin/
