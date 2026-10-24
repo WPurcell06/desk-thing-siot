@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Servo detents: a smart-switch feel. The servo LOCKS into a few fixed positions. Nod the horn a few degrees toward a
+neighbouring detent and it commits and snaps there fast, then locks again. One nod = one step (it never skips).
+
+  --teach           free the servo, then you place the horn at each named position and press Enter (saved to
+                    ~/bench/bench.detents.toml, next to bench.toml)
+  (no flag)         run it. Without taught positions it spaces them evenly across the soft range in bench.toml.
+  --names a,b,c     detent names in physical order of your choosing (default forward,down,back); 5 or 6 names work too.
+
+Safety: low torque while locked so you can always overpower it, a distance-based soft landing, positions clamped to the
+soft limits, high load / bad readings drop torque to zero, and any exit (Ctrl-C, --seconds, ssh drop) ends with torque
+off and the torque limit restored. The torque limit (0x10) is not saved to flash (lock flag stays 1).
+"""
+import argparse, os, signal, sys, time, tomllib
+from xiaolink import *
+from scs import SCS
+
+ADDR_TORQUE_LIMIT, ADDR_TORQUE_SW, ADDR_TARGET = 0x10, 0x28, 0x2A
+
+
+def be16(v): return [(v >> 8) & 0xFF, v & 0xFF]
+def smooth(x): x = max(0.0, min(1.0, x)); return x * x * (3 - 2 * x)
+
+
+def detents_path():
+    base = os.environ.get("BENCH_CONFIG") or os.path.expanduser("~/bench/bench.toml")
+    return os.path.join(os.path.dirname(base), "bench.detents.toml")
+
+
+def load_detents(names, lo, hi):
+    """[(name, position)] sorted by position. Taught positions if all names are present, else evenly spaced."""
+    try:
+        d = tomllib.load(open(detents_path(), "rb")).get("detents", {})
+        if all(n in d for n in names): return sorted(((n, int(d[n])) for n in names), key=lambda x: x[1]), "taught"
+    except FileNotFoundError:
+        pass
+    n = len(names)
+    return [(names[i], round(lo + (hi - lo) * i / (n - 1))) for i in range(n)], "evenly spaced (run --teach to set your own)"
+
+
+def main():
+    cfg = config().get("servo", {})
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--teach", action="store_true", help="record the detent positions by moving the horn by hand")
+    ap.add_argument("--names", default="forward,down,back", help="detent names, comma separated (default forward,down,back)")
+    ap.add_argument("--seconds", type=float, default=600, help="stop after this long (default 600)")
+    ap.add_argument("--lock-torque", type=int, default=400, help="torque limit while locked in a detent, 0-1000 (default 400): the 'click' you push against")
+    ap.add_argument("--snap-torque", type=int, default=900, help="torque limit while snapping (default 900, capped at 900)")
+    ap.add_argument("--trigger", type=int, default=10, help="steps you must nod it out of a detent to commit to the next one (default 10, ~3 degrees)")
+    ap.add_argument("--max-speed", type=int, default=1500, help="snap speed, steps/s (default 1500)")
+    ap.add_argument("--min-speed", type=int, default=250, help="speed of the final soft landing, steps/s (default 250)")
+    ap.add_argument("--ease", type=int, default=70, help="distance over which the snap slows down for the landing, steps (default 70)")
+    ap.add_argument("--lockout-ms", type=int, default=150, help="ignore nods for this long after landing (default 150 ms)")
+    ap.add_argument("--load-max", type=int, default=900, help="load (0-1000) that counts as blocked: torque off (default 900)")
+    ap.add_argument("--yes", action="store_true", help="skip the typed confirmation")
+    a = ap.parse_args()
+    port, baud, sid = cfg.get("port", "/dev/serial0"), cfg.get("baud", 1000000), cfg.get("id", 1)
+    lo, hi = cfg.get("min_pos", 200), cfg.get("max_pos", 800)
+    names = [n.strip() for n in a.names.split(",") if n.strip()]
+    if len(names) < 2: print("need at least 2 names"); return 1
+    a.lock_torque = max(100, min(700, a.lock_torque)); a.snap_torque = max(a.lock_torque, min(900, a.snap_torque))
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    stop_app()
+    s = SCS(port, baud)
+    t = s.telemetry(sid)
+    if not t: failed("no reply from the servo", "run test_servo.py first"); return 1
+    orig = s.read(sid, ADDR_TORQUE_LIMIT, 2); orig = int.from_bytes(orig, "big") if orig else 1000
+    def torque_limit(v): return s.write(sid, ADDR_TORQUE_LIMIT, be16(int(v)))
+    def goto(pos, speed): return s.write(sid, ADDR_TARGET, be16(max(lo, min(hi, int(pos)))) + [0, 0] + be16(int(speed)))
+
+    if a.teach:
+        s.write(sid, ADDR_TORQUE_SW, [0])
+        print(f"{BOLD}Teach mode{END}: torque is OFF, so move the horn by hand. {len(names)} positions: {', '.join(names)}")
+        got = {}
+        try:
+            for n in names:
+                input(f"  Put the horn at {BOLD}{n.upper()}{END} and press Enter... ")
+                vals = sorted(s.telemetry(sid)["pos"] for _ in range(11)); got[n] = vals[5]
+                print(f"    {n} = {got[n]}")
+        except (KeyboardInterrupt, EOFError):
+            print("\ncancelled, nothing saved"); return 1
+        ordered = sorted(got.values())
+        if any(b - a_ < 60 for a_, b in zip(ordered, ordered[1:])): warn("two positions are closer than 60 steps (~18 degrees): they may be hard to tell apart")
+        out = [p for p in got.values() if not lo <= p <= hi]
+        if out: warn(f"positions {out} are outside the soft limits {lo}-{hi}; they will be clamped when running")
+        with open(detents_path(), "w") as f:
+            f.write("# written by tests/servo_detents.py --teach\n[detents]\n" + "".join(f"{n} = {p}\n" for n, p in got.items()))
+        print(f"saved to {detents_path()}"); return 0
+
+    dets, how = load_detents(names, lo, hi)
+    print(f"{BOLD}Detents{END} ({how}): " + ", ".join(f"{n} {p}" for n, p in dets) + f"   [position {t['pos']}]")
+    if not a.yes and input("The servo will lock into these positions and SNAP quickly between them when you nod it. Keep clear of pinch points. Type 'yes' to start: ").strip().lower() != "yes":
+        print("aborted, nothing changed"); return 0
+
+    idx = min(range(len(dets)), key=lambda i: abs(dets[i][1] - t["pos"]))
+    state, snap_t0, arrived, lock_until = "LOCKED", 0.0, 0, 0.0
+    goal = dets[idx][1]
+    bad, bad_since, recent = [], None, []
+    try:
+        s.write(sid, ADDR_TORQUE_SW, [0]); torque_limit(a.lock_torque)
+        for attempt in range(5):                     # set the target to a detent and READ IT BACK before torque comes on
+            cur = s.telemetry(sid)
+            if not cur: continue
+            goto(goal, 100)
+            back = s.read(sid, ADDR_TARGET, 2)
+            if back and abs(int.from_bytes(back, "big") - goal) <= 1: break
+        else:
+            failed("could not confirm the target on the servo", "check the data wiring / run test_servo.py"); return 1
+        gentle = abs(cur["pos"] - goal) > 30                                      # not near a detent: glide to the nearest one first, slowly
+        if gentle: state, snap_t0 = "SNAP", time.time()
+        s.write(sid, ADDR_TORQUE_SW, [1])
+        last_good, prev_edge = (time.time(), cur["pos"]), False
+        t0 = last_print = time.time(); warm = t0 + 0.5; fails = 0; blocked = None
+        print(f"running: nod the horn toward the next position (Ctrl-C to stop). Locked at {dets[idx][0]}.\n")
+        while time.time() - t0 < a.seconds:
+            now = time.time(); tel = s.telemetry(sid)
+            if not tel:
+                fails += 1
+                if fails >= 3: failed("3 failed reads in a row: dropping torque"); break
+                continue
+            fails = 0; pos = tel["pos"]
+            edge = pos <= 25 or pos >= 1000                 # the pot is unreliable beyond the servo's own angle limits
+            recent.append((round(now - t0, 3), pos)); recent[:] = recent[-12:]
+            if not edge and now > warm and abs(pos - last_good[1]) > 30 + 1800 * (now - last_good[0]) + (80 if prev_edge else 0):
+                bad.append(pos); bad[:] = bad[-5:]
+                if bad_since is None: bad_since = now
+                if len(bad) == 5 and max(bad) - min(bad) <= 15: last_good = (now, sorted(bad)[2]); bad.clear(); bad_since = None
+                elif now - bad_since > 0.4: failed(f"position readings jumping ({last_good[1]} -> {pos}): dropping torque"); print("recent (s, pos):", recent); break
+                continue
+            bad.clear(); bad_since = None; last_good, prev_edge = (now, pos), edge
+            if abs(tel["load"]) > a.load_max:
+                blocked = blocked or now
+                if now - blocked > 0.3: failed(f"load {tel['load']}: something is blocking it, dropping torque"); break
+            else:
+                blocked = None
+            err = pos - goal
+            if state == "LOCKED":
+                if now > lock_until and not edge and abs(err) >= a.trigger:
+                    nxt = idx + (1 if err > 0 else -1)      # one nod = one step to the adjacent detent
+                    if 0 <= nxt < len(dets):
+                        idx, goal = nxt, dets[nxt][1]; state, snap_t0, arrived = "SNAP", now, 0
+                        torque_limit(a.snap_torque)
+            if state == "SNAP":
+                dist = abs(pos - goal)                      # fast at the start, soft landing at the end
+                spd = a.min_speed + (a.max_speed - a.min_speed) * smooth(dist / a.ease)
+                goto(goal, min(spd, 300) if gentle else spd)
+                arrived = arrived + 1 if dist <= 5 else 0
+                if arrived >= 3 or now - snap_t0 > (3.0 if gentle else 0.8):     # landed (or the hand is holding it: lock where we are heading anyway)
+                    state, lock_until, gentle = "LOCKED", now + a.lockout_ms / 1000, False
+                    goto(goal, 300); torque_limit(a.lock_torque)
+            if now - last_print > 0.2:
+                print(f"\r{state:<6} at {dets[idx][0]:<8} pos {pos:>4} goal {goal:>4} err {err:>+4} load {tel['load']:>+4}   ", end="", flush=True); last_print = now
+            time.sleep(max(0, 0.003 - (time.time() - now)))
+        print()
+    except KeyboardInterrupt:
+        print("\nstopped")
+    finally:
+        s.write(sid, ADDR_TORQUE_SW, [0]); torque_limit(orig)
+        print(f"torque off, torque limit restored to {orig}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
