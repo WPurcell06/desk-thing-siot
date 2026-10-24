@@ -65,13 +65,24 @@ def main():
     def torque_limit(v): return s.write(sid, ADDR_TORQUE_LIMIT, be16(v))
     def goto(pos, speed): return s.write(sid, ADDR_TARGET, be16(max(lo, min(hi, int(pos)))) + [0, 0] + be16(int(speed)))
 
+    if not lo <= t["pos"] <= hi:                      # torque is still ON from the servo's own power-up: free it and wait
+        s.write(sid, ADDR_TORQUE_SW, [0])
+        print(f"The horn is at {t['pos']}, outside the soft range {lo}-{hi}. Torque is off: move it by hand into the range (waiting 60 s)...")
+        end = time.time() + 60
+        while time.time() < end:
+            tt = s.telemetry(sid)
+            if tt and lo + 10 <= tt["pos"] <= hi - 10: t = tt; break
+            time.sleep(0.1)
+        else:
+            failed("the horn never entered the soft range", "move it between 210 and 790 and run again"); return 1
+        print(f"in range at {t['pos']}: starting")
     goal, state, dirn = t["pos"], "HOLD", 0
     try:
         torque_limit(a.hold_torque)                  # weaken first, then take over the target
         goto(goal, 100)
         s.write(sid, ADDR_TORQUE_SW, [1])
         hist, fails, blocked_since, last_push, last_write = [], 0, None, 0.0, 0.0
-        glitches, last_good = 0, (time.time(), goal)
+        glitches, last_good, prev_edge = 0, (time.time(), goal), False
         c, vs, cur_tq = 0.0, 0.0, float(a.hold_torque)
         t0 = last_print = last_loop = time.time()
         print("running; push the servo by hand (Ctrl-C to stop)\n")
@@ -85,11 +96,12 @@ def main():
             pos = tel["pos"]
             # Plausibility: the potentiometer reads garbage at the ends of travel. A jump no hand or servo could make
             # in that time is a bad sample: ignore it, and drop torque if they keep coming.
-            if abs(pos - last_good[1]) > 30 + 1800 * (now - last_good[0]):
+            edge = pos <= 10 or pos >= 1013                 # the pot is unreliable at the ends of travel: hold, don't judge
+            if not edge and not prev_edge and abs(pos - last_good[1]) > 30 + 1800 * (now - last_good[0]):
                 glitches += 1
                 if glitches >= 4: failed(f"position readings jumping ({last_good[1]} -> {pos}): dropping torque"); break
                 continue
-            glitches, last_good = 0, (now, pos)
+            glitches, last_good, prev_edge = 0, (now, pos), edge
             dt = max(1e-3, now - last_loop); last_loop = now
             hist.append((now, pos)); hist = hist[-4:]
             v = abs(pos - hist[0][1]) / (now - hist[0][0]) if len(hist) == 4 and now > hist[0][0] else 0.0
@@ -117,7 +129,7 @@ def main():
                 blocked_since = None
             inside = lo <= pos <= hi
             if not inside:                                 # outside the soft limits (or at the ends of travel): no assist, no fighting
-                if state == "ASSIST" or abs(pos - goal) > 3: goal = pos; goto(goal, 100); torque_limit(a.hold_torque); cur_tq = float(a.hold_torque)
+                if state == "ASSIST" or abs(pos - goal) > 3: goal = max(25, min(1000, pos)); goto(goal, 100); torque_limit(a.hold_torque); cur_tq = float(a.hold_torque)
                 state, dirn, c = "HOLD", 0, 0.0
             elif push:
                 state, dirn, last_push = "ASSIST", push, now
