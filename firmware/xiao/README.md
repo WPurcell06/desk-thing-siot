@@ -93,7 +93,24 @@ Commands (one per line):
 - Energy is 0-100 and a gate triggers when energy exceeds its sensitivity, so *lower number = more sensitive*;
   100 disables a gate.
 
+## Camera preview over Wi-Fi (`cam` env, separate firmware)
+
+The radar firmware (`bench`) never touches Wi-Fi. The camera lives in its own env, so flashing one replaces the other.
+The Sense board here has an **OV3660** (3 MP, up to 2048x1536; pid 0x3660); the code also handles OV2640 and OV5640.
+
+```bash
+cd firmware/xiao
+cp include/wifi_secrets.example.h include/wifi_secrets.h   # then edit SSID/password (git-ignored); 2.4 GHz only
+pio run -e cam -t upload --upload-port /dev/cu.usbmodemXXXX
+```
+
+On boot it prints NDJSON over USB, including `{"type":"wifi","ok":true,"ip":"...","url":"http://<ip>/"}`.
+Open that URL (or `http://xiao-cam.local/`): live MJPEG stream (port 81), resolution picker, `/capture` for a
+full-res JPEG. The stream rate drops at high resolutions; use SVGA/HD for smooth video and QXGA for stills.
+There is **no authentication**: anyone on the same Wi-Fi can view it.
+`/control?var=quality&val=4..63` sets JPEG quality (lower = better, bigger). To return to the radar: `pio run -e bench -t upload`.
+
 ## Files
 
-- `src/main.cpp`: parser firmware (`bench` env). `src/raw_test.cpp`: hex dump (`raw` env).
+- `src/main.cpp`: parser firmware (`bench` env). `src/raw_test.cpp`: hex dump (`raw` env). `src/cam_main.cpp`: camera over Wi-Fi (`cam` env).
 - `../../tools/radar_log.py`: CSV logger. `../../tools/dash.py`: web dashboard.

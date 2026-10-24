@@ -6,3 +6,6 @@ __pycache__/
 logs/
 *.csv
 .vscode/
+
+# Wi-Fi credentials for the camera env
+firmware/xiao/include/wifi_secrets.h
