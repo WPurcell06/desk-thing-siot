@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Servo hold-and-assist loop (prototype for tuning on the real servo).
 
-The servo holds its position with a LOW torque limit so a hand can overpower it. When it sees the user push it
-(position drifting from the target, or moving), it moves the target a little ahead of the hand so it adds a gentle
-push in the same direction. When the user stops, it holds the new position.
+The servo holds its position with a LOW torque limit so a hand can overpower it. When the user pushes the horn
+BEYOND the servo's current goal, it advances the goal one short step (--lead) ahead of the hand. The servo's own
+motion toward its goal never counts as a push, so it cannot run away: when the hand stops, the servo stops within one
+step and holds there.
 
 Safety: torque limit stays low; target clamped to the soft limits in bench.toml; high load or repeated read
 failures drop torque to zero; Ctrl-C, --seconds, and any error end with torque off and the torque limit restored.
 The torque limit (0x10) is an EPROM register but the servo's lock flag (0x30) stays 1, so it is NOT saved to flash.
 """
-import argparse, sys, time
+import argparse, signal, sys, time
 from xiaolink import *
 from scs import SCS
 
@@ -23,19 +24,22 @@ def main():
     cfg = config().get("servo", {})
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seconds", type=float, default=60, help="stop after this long (default 60)")
-    ap.add_argument("--hold-torque", type=int, default=250, help="torque limit while holding, 0-1000 (default 250)")
-    ap.add_argument("--assist-torque", type=int, default=400, help="torque limit while assisting (default 400)")
-    ap.add_argument("--deadband", type=int, default=8, help="steps of push before assist starts (default 8; rest noise is ~5)")
-    ap.add_argument("--vthresh", type=float, default=40, help="steps/s of hand speed that starts assist (default 40)")
-    ap.add_argument("--lead", type=int, default=25, help="how far ahead of the hand to aim, steps (default 25)")
-    ap.add_argument("--max-speed", type=int, default=250, help="assist speed cap, steps/s (default 250)")
-    ap.add_argument("--load-max", type=int, default=800, help="load (0-1000) that counts as blocked: torque off (default 800)")
+    ap.add_argument("--hold-torque", type=int, default=160, help="torque limit while holding, 0-1000 (default 160)")
+    ap.add_argument("--assist-torque", type=int, default=850, help="torque limit while assisting (default 850, capped at 900)")
+    ap.add_argument("--deadband", type=int, default=5, help="steps the hand must carry the horn past the goal to count as a push (default 6)")
+    ap.add_argument("--min-speed", type=int, default=500, help="slowest assist speed, steps/s (default 500)")
+    ap.add_argument("--lead", type=int, default=45, help="how far ahead of the hand each assist step aims, steps (default 45, ~13 degrees)")
+    ap.add_argument("--max-speed", type=int, default=1500, help="assist speed cap, steps/s (default 1500)")
+    ap.add_argument("--gain", type=float, default=4.5, help="assist speed as a multiple of hand speed; above 1 it runs ahead of you (default 1.6)")
+    ap.add_argument("--load-max", type=int, default=900, help="load (0-1000) that counts as blocked: torque off (default 900)")
     ap.add_argument("--yes", action="store_true", help="skip the typed confirmation")
     a = ap.parse_args()
     port, baud, sid = cfg.get("port", "/dev/serial0"), cfg.get("baud", 1000000), cfg.get("id", 1)
     lo, hi = cfg.get("min_pos", 200), cfg.get("max_pos", 800)
-    a.hold_torque = max(50, min(600, a.hold_torque)); a.assist_torque = max(a.hold_torque, min(700, a.assist_torque))
+    a.hold_torque = max(50, min(600, a.hold_torque)); a.assist_torque = max(a.hold_torque, min(900, a.assist_torque))
 
+    for sig in (signal.SIGTERM, signal.SIGHUP):          # ssh drop / kill: still end with torque off and the limit restored
+        signal.signal(sig, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     stop_app()
     s = SCS(port, baud)
     t = s.telemetry(sid)
@@ -56,8 +60,8 @@ def main():
         torque_limit(a.hold_torque)                  # weaken first, then take over the target
         goto(goal, 100)
         s.write(sid, ADDR_TORQUE_SW, [1])
-        hist, vf, push_n, still_since, fails, blocked_since = [], 0.0, 0, time.time(), 0, None
-        t0 = tp = last_write = last_print = time.time()
+        hist, fails, blocked_since, last_push = [], 0, None, 0.0
+        t0 = last_print = time.time()
         print("running; push the servo by hand (Ctrl-C to stop)\n")
         while time.time() - t0 < a.seconds:
             now = time.time(); tel = s.telemetry(sid)
@@ -66,34 +70,32 @@ def main():
                 if fails >= 3: failed("3 failed reads in a row: dropping torque"); break
                 continue
             fails = 0
-            hist.append((now, tel["pos"])); hist = hist[-6:]
-            if len(hist) >= 4:                                       # velocity from a short window (reported speed is noisy)
-                (ta, pa), (tb, pb) = hist[0], hist[-1]
-                vf = 0.6 * vf + 0.4 * ((pb - pa) / (tb - ta)) if tb > ta else vf
-            pos, err = tel["pos"], tel["pos"] - goal
-            pushing = abs(err) >= a.deadband or abs(vf) >= a.vthresh
-            if pushing:
-                d = (1 if vf > 0 else -1) if abs(vf) >= a.vthresh else (1 if err > 0 else -1)
-                push_n = push_n + 1 if (dirn in (0, d)) else 1
-                dirn = d
-            else:
-                push_n = 0
+            pos = tel["pos"]
+            hist.append((now, pos)); hist = hist[-4:]
+            vhand = abs(pos - hist[0][1]) / (now - hist[0][0]) if len(hist) == 4 and now > hist[0][0] else 0.0
+            err = pos - goal                           # + means the horn is beyond the goal in the + direction
+            push = 0
+            if state == "HOLD":
+                if abs(err) >= a.deadband: push = 1 if err > 0 else -1
+            else:                                      # ASSIST: only the hand carrying it PAST the goal counts
+                if err * dirn >= a.deadband: push = dirn
+                elif err * dirn <= -(a.lead + a.deadband): push = -dirn   # hand reversed back through the start
             if abs(tel["load"]) > a.load_max:
                 blocked_since = blocked_since or now
-                if now - blocked_since > 0.2: failed(f"load {tel['load']}: something is blocking it, dropping torque"); break
+                if now - blocked_since > 0.3: failed(f"load {tel['load']}: something is blocking it, dropping torque"); break
             else:
                 blocked_since = None
-            if push_n >= 3 and pos > lo - 5 and pos < hi + 5:
-                if state != "ASSIST": torque_limit(a.assist_torque); state = "ASSIST"
-                still_since = now
-                if now - last_write > 0.025:                        # aim ahead of the hand at slightly more than its speed
-                    goal = max(lo, min(hi, pos + dirn * a.lead))
-                    goto(goal, min(a.max_speed, 1.2 * abs(vf) + 40)); last_write = now
-            elif state == "ASSIST" and abs(vf) < 10 and now - still_since > 0.4:
-                goal = pos; goto(goal, 100); torque_limit(a.hold_torque); state, dirn, push_n = "HOLD", 0, 0
+            if push and lo - 5 < pos < hi + 5:
+                if state != "ASSIST": torque_limit(a.assist_torque)
+                state, dirn, last_push = "ASSIST", push, now
+                goal = max(lo, min(hi, pos + push * a.lead))
+                goto(goal, max(a.min_speed, min(a.max_speed, a.gain * vhand + 120)))
+            elif state == "ASSIST" and now - last_push > 0.35 and (abs(pos - goal) <= 4 or now - last_push > 0.6):
+                # arrived, or the hand is holding it short of the goal: yield and hold wherever the hand left it
+                goal = pos; goto(goal, 100); torque_limit(a.hold_torque); state, dirn = "HOLD", 0
             if now - last_print > 0.25:
-                print(f"\r{state:<6} pos {pos:>4} goal {goal:>4} err {err:>+4} v {vf:>+6.0f}/s load {tel['load']:>+4} {tel['volts']:.1f}V ", end="", flush=True); last_print = now
-            time.sleep(max(0, 0.005 - (time.time() - now)))        # ~200 Hz target
+                print(f"\r{state:<6} pos {pos:>4} goal {goal:>4} err {err:>+4} v {vhand:>4.0f}/s load {tel['load']:>+4} {tel['volts']:.1f}V ", end="", flush=True); last_print = now
+            time.sleep(max(0, 0.004 - (time.time() - now)))        # ~200 Hz target
         print()
     except KeyboardInterrupt:
         print("\nstopped")
