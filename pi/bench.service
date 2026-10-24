@@ -21,7 +21,7 @@ Environment=WEBKIT_DISABLE_DMABUF_RENDERER=1
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=BENCH_CONFIG=/home/wpurcell/bench/bench.toml
 WorkingDirectory=/home/wpurcell/bench
-ExecStart=/usr/bin/cage -s -- /home/wpurcell/bench/bench
+ExecStart=/usr/bin/cage -s -- /home/wpurcell/bench/start.sh
 Restart=on-failure
 RestartSec=3
 

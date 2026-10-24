@@ -1,0 +1,2 @@
+# Goodix panel: overlay swapxy,invy gives landscape coords; cage output transform 270 needs 180 deg flip.
+ACTION=="add|change", KERNEL=="event*", ATTRS{name}=="*Goodix*", ENV{LIBINPUT_CALIBRATION_MATRIX}="-1 0 1 0 -1 1"
