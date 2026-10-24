@@ -6,6 +6,7 @@ mod xiao;
 
 use serde::Serialize;
 use std::{collections::VecDeque, time::Duration};
+use base64::Engine;
 use tauri::Emitter;
 
 #[derive(Serialize, Clone)]
@@ -31,6 +32,14 @@ fn radar_tile(x: &xiao::XiaoState) -> Tile {
     tile("radar", "Radar", "ok", &head)
 }
 
+fn camera_tile(x: &xiao::XiaoState) -> Tile {
+    match (x.linked, x.cam_on) {
+        (false, _) => tile("camera", "Camera", "off", "No XIAO"),
+        (true, Some(true)) => tile("camera", "Camera", "ok", "Live"),
+        _ => tile("camera", "Camera", "off", "Off"),
+    }
+}
+
 fn main() {
     let xh = xiao::spawn(config::load().xiao.port);
     tauri::Builder::default()
@@ -38,6 +47,21 @@ fn main() {
         .invoke_handler(tauri::generate_handler![xiao_cmd])
         .setup(move |app| {
             let handle = app.handle().clone();
+            // camera frames (<= 15 Hz) and saved snapshots go out on their own events
+            let (fh, xf) = (app.handle().clone(), xh.clone());
+            tauri::async_runtime::spawn(async move {
+                let mut seen = 0u64;
+                let mut tick = tokio::time::interval(Duration::from_millis(66));
+                loop {
+                    tick.tick().await;
+                    let out = { let f = xf.frame.lock().unwrap(); if f.seq != seen { seen = f.seq; Some((f.seq, f.w, f.h, f.jpeg.clone())) } else { None } };
+                    if let Some((seq, w, h, jpeg)) = out {
+                        let b64 = base64::engine::general_purpose::STANDARD.encode(&jpeg);
+                        let _ = fh.emit("bench://frame", serde_json::json!({ "seq": seq, "w": w, "h": h, "len": jpeg.len(), "b64": b64 }));
+                    }
+                    for s in xf.snaps.lock().unwrap().drain(..) { let _ = fh.emit("bench://snap", s); }
+                }
+            });
             tauri::async_runtime::spawn(async move {
                 let mut logs: VecDeque<String> = VecDeque::new();
                 logs.push_back("bench started".into());
@@ -57,7 +81,7 @@ fn main() {
                     let tiles = vec![
                         tile("xiao", "XIAO link", if x.linked { "ok" } else { "off" }, &if x.linked { x.fw.clone() } else { x.error.clone() }),
                         radar_tile(&x),
-                        tile("camera", "Camera", "off", "Off"),
+                        camera_tile(&x),
                         tile("colour", "Colour sensor", "off", "Awaiting wiring"),
                         tile("servo", "Servo", "off", "Awaiting wiring"),
                         tile("radio", "Radio", "off", "Awaiting hardware"),

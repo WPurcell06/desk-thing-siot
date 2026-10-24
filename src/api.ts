@@ -19,6 +19,13 @@ export interface Xiao {
 export interface Snapshot { tiles: Tile[]; sys: SysInfo; logs: string[]; xiao: Xiao }
 type Cb = (s: Snapshot) => void;
 
+export interface Frame { seq: number; w: number; h: number; len: number; src: string }
+export interface SnapInfo { path: string; w: number; h: number; len: number }
+const frameCbs = new Set<(f: Frame) => void>();
+const snapCbs = new Set<(s: SnapInfo) => void>();
+export const onFrame = (cb: (f: Frame) => void) => { frameCbs.add(cb); return () => { frameCbs.delete(cb); }; };
+export const onSnap = (cb: (s: SnapInfo) => void) => { snapCbs.add(cb); return () => { snapCbs.delete(cb); }; };
+
 /** Send a command line to the XIAO (backend allow-lists nothing: the firmware validates). */
 export async function xiaoCmd(cmd: string): Promise<void> {
   if (isTauri) {
@@ -31,11 +38,17 @@ export async function xiaoCmd(cmd: string): Promise<void> {
 
 // Simulated XIAO for browser dev: a target walking in and out, pausing now and then.
 const mock = {
-  res: 0.75, maxGate: 8, timeout: 5, sens: 40, logs: ["mock mode: simulated devices"],
+  camOn: false, camRes: "qvga", seq: 0, res: 0.75, maxGate: 8, timeout: 5, sens: 40, logs: ["mock mode: simulated devices"],
   onCmd(c: string) {
     this.logs.push(`xiao: ${c}`);
     let m;
-    if (c === "res 0.2") this.res = 0.2; else if (c === "res 0.75") this.res = 0.75;
+    if (c === "cam on" || c === "cam off") this.camOn = c === "cam on";
+    else if ((m = c.match(/^cam res (\w+)/))) this.camRes = m[1];
+    else if (c === "snap" && this.camOn) setTimeout(() => {
+      const info = { path: "~/bench-logs/snap-mock.jpg", w: 2048, h: 1536, len: 183000 };
+      this.logs.push(`camera: saved ${info.path}`); snapCbs.forEach((cb) => cb(info));
+    }, 400);
+    else if (c === "res 0.2") this.res = 0.2; else if (c === "res 0.75") this.res = 0.75;
     else if ((m = c.match(/^set maxgate (\d+) (\d+)/))) { this.maxGate = +m[1]; this.timeout = +m[2]; }
     else if ((m = c.match(/^set sens all (\d+)/))) this.sens = +m[1];
   },
@@ -59,10 +72,30 @@ export async function subscribe(cb: Cb): Promise<void> {
   if (isTauri) {
     const { listen } = await import("@tauri-apps/api/event");
     await listen<Snapshot>("bench://snapshot", (e) => cb(e.payload));
+    await listen<{ seq: number; w: number; h: number; len: number; b64: string }>("bench://frame", (e) => {
+      const p = e.payload; const f = { seq: p.seq, w: p.w, h: p.h, len: p.len, src: "data:image/jpeg;base64," + p.b64 };
+      frameCbs.forEach((cb) => cb(f));
+    });
+    await listen<SnapInfo>("bench://snap", (e) => snapCbs.forEach((cb) => cb(e.payload)));
     return;
   }
   document.body.classList.add("dev");
   const t0 = performance.now();
+  // Mock camera: a moving test card, JPEG-encoded like the real thing, ~8 fps while "on".
+  const cv = document.createElement("canvas");
+  setInterval(() => {
+    if (!mock.camOn) return;
+    const [w, h] = mock.camRes === "svga" ? [800, 600] : mock.camRes === "vga" ? [640, 480] : [320, 240];
+    cv.width = w; cv.height = h; const c = cv.getContext("2d")!, t = performance.now() / 1000;
+    const bars = ["#fff", "#ff0", "#0ff", "#0f0", "#f0f", "#f00", "#00f", "#000"];
+    bars.forEach((col, i) => { c.fillStyle = col; c.fillRect((i * w) / 8, 0, w / 8 + 1, h * 0.7); });
+    c.fillStyle = "#222"; c.fillRect(0, h * 0.7, w, h * 0.3);
+    c.fillStyle = "#4da3ff"; c.fillRect(((t * 90) % (w + 60)) - 60, h * 0.78, 60, h * 0.14);
+    c.fillStyle = "#fff"; c.font = `${h / 12}px monospace`; c.fillText(`TEST CARD ${w}x${h}  ${t.toFixed(1)}s`, 8, h * 0.7 - 8);
+    const src = cv.toDataURL("image/jpeg", 0.7);
+    const f: Frame = { seq: ++mock.seq, w, h, len: Math.round(src.length * 0.75), src };
+    frameCbs.forEach((cb) => cb(f));
+  }, 125);
   setInterval(() => {
     const t = (performance.now() - t0) / 1000;
     const radar = mock.radar(t);
@@ -75,7 +108,7 @@ export async function subscribe(cb: Cb): Promise<void> {
     const tiles: Tile[] = [
       { id: "xiao", name: "XIAO link", status: "ok", headline: "xiao-bench 0.2.0 (mock)" },
       { id: "radar", name: "Radar", status: "ok", headline: radar.presence ? `${radar.state} ${dist.toFixed(1)} m` : "Away" },
-      { id: "camera", name: "Camera", status: "off", headline: "Off" },
+      { id: "camera", name: "Camera", status: mock.camOn ? "ok" : "off", headline: mock.camOn ? "Live" : "Off" },
       { id: "colour", name: "Colour sensor", status: "off", headline: "Awaiting wiring" },
       { id: "servo", name: "Servo", status: "off", headline: "Awaiting wiring" },
       { id: "radio", name: "Radio", status: "off", headline: "Awaiting hardware" },
@@ -85,7 +118,7 @@ export async function subscribe(cb: Cb): Promise<void> {
     const xiao: Xiao = {
       linked: true, port: "/dev/xiao (mock)", fw: "xiao-bench 0.2.0", error: "", radar, radar_age_ms: 0,
       cfg: { max_gate: mock.maxGate, timeout_s: mock.timeout, sens_move: Array(9).fill(mock.sens), sens_still: Array(9).fill(mock.sens), gate_m: mock.res },
-      cam_on: false, frames: Math.floor(t * 10), bad: 0, cam_frames: 0,
+      cam_on: mock.camOn, frames: Math.floor(t * 10), bad: 0, cam_frames: 0,
     };
     while (mock.logs.length > 30) mock.logs.shift();
     cb({ tiles, sys, logs: [...mock.logs], xiao });

@@ -71,11 +71,14 @@ class Xiao:
                 return ("frame", kind, w, h, jpg)
         return None
 
-    def request(self, cmd, want_type, timeout=2.0):
-        """Send a command and wait for the first JSON reply of `want_type`."""
+    def request(self, cmd, want_type, timeout=2.0, ack_cmd=None):
+        """Send a command and wait for the first JSON reply of `want_type`.
+        For acks the reply must carry the same cmd name (older acks may still be queued)."""
         self.send(cmd)
+        ack_cmd = ack_cmd or (cmd if want_type == "ack" else None)
         for ev in self.events(timeout):
-            if ev[0] == "json" and ev[1].get("type") == want_type: return ev[1]
+            if ev[0] == "json" and ev[1].get("type") == want_type and (ack_cmd is None or ev[1].get("cmd") == ack_cmd):
+                return ev[1]
         return None
 
 

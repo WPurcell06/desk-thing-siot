@@ -37,3 +37,13 @@ button.sel{outline:2px solid var(--accent)}
 .side{width:420px;display:flex;flex-direction:column;gap:10px}
 .side .row{flex-wrap:wrap}.side button{min-width:0;flex:1;padding:0 12px;font-size:16px}
 .lbl{color:var(--dim);font-size:14px;margin-top:4px}
+.camwrap{position:relative;width:800px;height:600px;background:#000;border-radius:14px;overflow:hidden}
+.camwrap img{width:100%;height:100%;object-fit:contain;display:block}
+.camwrap .off{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--dim);background:#0b0d12;font-size:24px}
+.camwrap .off .big{font-size:72px}
+.camwrap .live{position:absolute;top:14px;left:14px;display:flex;align-items:center;gap:8px;background:#000a;padding:6px 12px;border-radius:20px;font-weight:700;color:#fff}
+.camwrap .live i{width:12px;height:12px;border-radius:50%;background:var(--err);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.25}}
+.camwrap .toast{position:absolute;bottom:14px;left:14px;right:14px;background:#000c;padding:10px 14px;border-radius:12px;font-size:15px;opacity:0;transition:opacity .3s}
+button.big-btn{min-height:72px;background:#3a1d22;color:#ffb4b4;font-weight:700}
+button.big-btn.is-off{background:var(--ok);color:#04210f}
