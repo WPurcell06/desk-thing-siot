@@ -10,6 +10,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <ESPmDNS.h>
+#include "esp_wifi.h"
 #include "esp_camera.h"
 #include "esp_http_server.h"
 #include "wifi_secrets.h"
@@ -184,6 +185,10 @@ static void connectWifi() {
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) delay(250);
   if (WiFi.status() == WL_CONNECTED) {
+    // WiFi.begin() can re-enable modem sleep, so switch power-save off again once associated.
+    // With it on the board answers only while traffic is flowing and goes silent when idle.
+    WiFi.setSleep(false);
+    esp_wifi_set_ps(WIFI_PS_NONE);
     MDNS.begin(CAM_HOSTNAME);
     printWifi();
   } else {
@@ -207,10 +212,12 @@ static void camBegin() {
 }
 
 // Call regularly from loop(): re-joins Wi-Fi if it drops.
+static bool wifiPsFixed = true;
 static void camLoop() {
   static uint32_t lastCheck = 0;
   if (millis() - lastCheck > 10000) {
     lastCheck = millis();
-    if (strcmp(WIFI_SSID, "YOUR_SSID") && WiFi.status() != WL_CONNECTED) WiFi.reconnect();
+    if (strcmp(WIFI_SSID, "YOUR_SSID") && WiFi.status() != WL_CONNECTED) { WiFi.reconnect(); wifiPsFixed = false; }
+    else if (!wifiPsFixed && WiFi.status() == WL_CONNECTED) { esp_wifi_set_ps(WIFI_PS_NONE); wifiPsFixed = true; }
   }
 }

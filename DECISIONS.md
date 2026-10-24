@@ -5,3 +5,4 @@
 - 2026-10-24: Toolchain is PlatformIO CLI via `uv tool`; Python deps live in `.venv/` in this repo.
 - 2026-10-24: Camera preview is a separate `cam` env (Wi-Fi, MJPEG on :81, no auth) so the radar firmware stays Wi-Fi-free. Sense board has an OV3660. Credentials in git-ignored `wifi_secrets.h`.
 - 2026-10-24: Added `combo` env (radar over USB + camera over Wi-Fi) for the single dashboard; `bench` stays Wi-Fi-free for the Pi. Camera code lives in `cam_server.h`, shared by `cam` and `combo`.
+- 2026-10-24: Calibration = per-gate thresholds from an empty-room baseline (p99+8, floor 15); Apply refuses on warnings. Dashboard gets `--lan` with a secret-token cookie for phone access (plain HTTP, trusted LAN only). Fixed idle Wi-Fi unreachability by disabling modem sleep after connect.

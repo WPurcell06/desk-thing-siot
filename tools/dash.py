@@ -1,24 +1,38 @@
 #!/usr/bin/env python3
-"""Local web dashboard for the XIAO radar. USB serial in, browser out. No Wi-Fi, no cloud.
+"""Web dashboard for the XIAO radar (+ camera, + calibration). USB serial in, browser out. No cloud.
 
-    .venv/bin/python tools/dash.py            # then open http://127.0.0.1:8000
+    .venv/bin/python tools/dash.py            # this Mac only: http://127.0.0.1:8000
+    .venv/bin/python tools/dash.py --lan      # also reachable from your phone on the same Wi-Fi (token required)
     .venv/bin/python tools/dash.py --port /dev/cu.usbmodemXXXX --http 8000
 
-It owns the serial port, so stop radar_log.py first (use the dashboard's Record button instead).
-Binds to 127.0.0.1 only.
+It owns the serial port, so stop radar_log.py / calibrate.py first (use the dashboard's buttons instead).
+Without --lan it binds to 127.0.0.1 only. With --lan it binds to all interfaces and every request must carry
+the secret token (printed at start, kept in .dash_token): open the printed URL once and a cookie remembers it.
+Plain HTTP on your LAN: fine for a home network, not for anywhere untrusted.
 """
 import argparse
 import csv
 import glob
+import hmac
 import json
 import os
 import queue
+import secrets
+import socket
+import sys
 import threading
 import time
+from http.cookies import SimpleCookie
+from urllib.parse import parse_qs, urlparse
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import serial
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from calib import Calibrator  # noqa: E402
+
+TOKEN = {"v": None}  # set when --lan is used
 
 clients = []          # one queue per connected browser
 clients_lock = threading.Lock()
@@ -45,6 +59,15 @@ def send_line(cmd):
             s.write((cmd + "\n").encode())
         except (serial.SerialException, OSError):
             pass
+
+
+cal = Calibrator(send_line, broadcast, cfg_getter=lambda: last["cfg"])
+
+
+def cal_ticker():
+    while True:
+        cal.tick()
+        time.sleep(0.2)
 
 
 def record(msg):
@@ -91,6 +114,7 @@ def serial_thread(port_arg):
                 if msg.get("type") == "radar":
                     last["radar"] = msg
                     record(msg)
+                    cal.feed(msg)
                 elif msg.get("type") == "cfg":
                     last["cfg"] = msg
                 elif msg.get("type") == "wifi" and msg.get("ok"):
@@ -112,10 +136,32 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def _authed(self):
+        if not TOKEN["v"]:
+            return True
+        c = SimpleCookie(self.headers.get("Cookie", ""))
+        return "bt" in c and hmac.compare_digest(c["bt"].value, TOKEN["v"])
+
     def do_GET(self):
+        url = urlparse(self.path)
+        setcookie = None
+        if TOKEN["v"] and not self._authed():
+            k = parse_qs(url.query).get("k", [""])[0]
+            if url.path == "/" and hmac.compare_digest(k, TOKEN["v"]):
+                setcookie = "bt=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000" % TOKEN["v"]
+            else:
+                b = b"403: open the full URL printed by dash.py (it ends in ?k=<token>)"
+                self.send_response(403)
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+                return
+        self.path = url.path
         if self.path == "/":
             b = PAGE.encode()
             self.send_response(200)
+            if setcookie:
+                self.send_header("Set-Cookie", setcookie)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
@@ -148,6 +194,8 @@ class H(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if not self._authed():
+            return self._json({"error": "forbidden"}, 403)
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
         if self.path == "/cmd":
@@ -157,6 +205,27 @@ class H(BaseHTTPRequestHandler):
                 send_line(c)
                 return self._json({"ok": True})
             return self._json({"ok": False, "error": "command not allowed"}, 400)
+        if self.path == "/cal":
+            a = body.get("action")
+            ok = False
+            if a == "baseline":
+                ok = cal.start_baseline()
+            elif a == "check":
+                try:
+                    dm = float(body.get("dist", 0))
+                except (TypeError, ValueError):
+                    dm = 0
+                ok = 0.3 <= dm <= 6.75 and cal.start_check(dm)
+            elif a == "apply":
+                if cal.has_warnings() and not body.get("force"):
+                    return self._json({"ok": False, "needs_force": True}, 409)
+                ok = cal.apply(force=bool(body.get("force")))
+            elif a == "factory":
+                ok = cal.factory()
+            elif a == "cancel":
+                cal.cancel()
+                ok = True
+            return self._json({"ok": bool(ok)}, 200 if ok else 409)
         if self.path == "/record":
             if body.get("on") and not rec["w"]:
                 os.makedirs("logs", exist_ok=True)
@@ -215,6 +284,18 @@ button.rec{background:#c0392b;color:#fff}pre{margin:8px 0 0;white-space:pre-wrap
    <button onclick=camRot()>Rotate</button><a id=camsnap target=_blank style=color:var(--st)>full-res snapshot</a></div>
   <div id=camwrap style="display:flex;justify-content:center;align-items:center;height:420px;overflow:hidden;background:#000;border-radius:8px">
    <img id=camimg style="max-width:100%;max-height:420px"></div></div>
+ <div class="card span2" id=calcard>
+  <div class=row style="margin:0 0 8px;align-items:center"><b>Calibrate</b>
+   <span class=lab>tune each distance gate to this room</span></div>
+  <div class=row style="margin:0;align-items:center">
+   <button onclick="calGo('baseline')">1. Empty-room baseline</button>
+   <button onclick="calGo('apply')">2. Apply thresholds</button>
+   <input id=cald type=number step=0.25 min=0.5 max=6 value=1.5 style="width:70px;font:inherit;padding:5px">
+   <button onclick="calGo('check')">Check at distance (m)</button>
+   <button onclick="calGo('factory')">Reset to factory</button>
+   <button onclick="calGo('cancel')">Cancel</button></div>
+  <div id=calmsg style="margin-top:10px;font-weight:600">Idle. Baseline: leave the room (a 15 s countdown), 30 s recording.</div>
+  <pre id=caltab></pre></div>
  <div class="card span2"><canvas id=ts width=1000 height=220></canvas>
   <div class=lab>last 60 s: <span style=color:var(--mv)>moving energy</span>, <span style=color:var(--st)>still energy</span>, distance (grey, 0-6.75 m)</div></div>
 </div>
@@ -234,6 +315,7 @@ es.onmessage=e=>{const m=JSON.parse(e.data);
   $('state').textContent=m.state;$('state').className='pill '+m.state;
   $('dist').textContent=m.presence?(m.dist_cm/100).toFixed(2)+' m':'-';$('em').textContent=m.energy_move;$('es').textContent=m.energy_still}
  else if(m.type==='wifi'&&m.ok){setCam(m)}
+ else if(m.type==='cal'){calShow(m)}
  else if(m.type==='cfg'&&m.ok){$('cfg').textContent='radar '+m.radar_fw+'\nmax gate '+m.max_gate+', timeout '+m.timeout_s+' s\nsens move  '+m.sens_move+'\nsens still '+m.sens_still}};
 let camHost=null,rot=0;try{rot=+localStorage.camrot||0}catch(e){}
 function camRes(v){if(camHost)fetch('http://'+camHost+'/control?var=framesize&val='+v,{mode:'no-cors'})}
@@ -244,6 +326,20 @@ function setCam(m){if(camHost===m.ip)return;camHost=m.ip;$('camcard').hidden=fal
  const s=$('camres');if(!s.options.length)['QVGA','VGA','SVGA','XGA','HD','SXGA','UXGA','FHD','QXGA'].forEach(n=>s.add(new Option(n,n)));
  s.value='VGA';camRes('VGA');$('camsnap').href='http://'+m.ip+'/capture';applyRot();
  setTimeout(()=>{$('camimg').src='http://'+m.ip+':81/stream'},500)}
+async function calGo(a,force){const r=await fetch('/cal',{method:'POST',body:JSON.stringify({action:a,dist:$('cald').value,force:!!force})});
+ if(r.status===409&&a==='apply'){const j=await r.json().catch(()=>({}));if(j.needs_force){if(confirm('The baseline had warnings (the room may not have been empty). Applying could make the radar deaf. Apply anyway?'))calGo('apply',true);return}}
+ if(!r.ok)$('calmsg').textContent=a==='apply'?'Nothing to apply yet: run the baseline first (or wait for the current step).':'Busy or invalid: finish or cancel the current step.'}
+let calInstr='';
+function calShow(m){if(m.msg&&m.phase==='countdown'&&m.mode!=='idle')calInstr=m.msg.replace(/ Recording starts in \d+s\./,'');
+ if(m.phase)$('calmsg').textContent=(calInstr?calInstr+'\n':'')+(m.phase==='countdown'?'Get ready... ':'Recording... ')+Math.ceil(m.remaining)+'s  ('+m.n+' frames)';
+ else if(m.msg){$('calmsg').textContent=m.msg;if(m.mode==='idle')calInstr=''}
+ const r=m.result;if(!r)return;let s='';
+ if(r.kind==='baseline'){const p=r.proposed;s='gate  metres       noise(move/still)  now(move/still)  proposed(move/still)\n';
+  for(let g=0;g<9;g++)s+=(' '+g+'    '+(g*.75).toFixed(2)+'-'+((g+1)*.75).toFixed(2)+' m   '+String(p.p99_move[g]).padStart(5)+' /'+String(p.p99_still[g]).padStart(4)+'       '+String(r.current.move[g]).padStart(4)+' /'+String(r.current.still[g]).padStart(4)+'        '+String(p.move[g]).padStart(5)+' /'+String(p.still[g]).padStart(4)+'\n');
+  p.warnings.forEach(w=>s+='WARNING: '+w+'\n')}
+ else if(r.kind==='check'){s='mean energy per gate\nmove : '+r.mean_move.join(' ')+'\nstill: '+r.mean_still.join(' ')+'\nexpected gate '+r.expected_gate+', strongest gate '+r.peak_gate+(r.ok?'  OK':'  CHECK THIS')}
+ else if(r.kind==='applied'){s='written ('+r.label+')\nmove : '+r.move.join(' ')+'\nstill: '+r.still.join(' ')}
+ $('caltab').textContent=s}
 function fit(c){const r=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight||c.height*w/c.width;
  if(c.width!==Math.round(w*r)){c.width=Math.round(w*r);c.height=Math.round(h*r)}return[c.getContext('2d'),c.width,c.height,r]}
 function fan(){const[g,W,H,r]=fit($('fan'));g.clearRect(0,0,W,H);
@@ -277,10 +373,30 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port")
     ap.add_argument("--http", type=int, default=8000)
+    ap.add_argument("--lan", action="store_true", help="listen on all interfaces (token required)")
     a = ap.parse_args()
     threading.Thread(target=serial_thread, args=(a.port,), daemon=True).start()
-    print("dashboard: http://127.0.0.1:%d  (Ctrl-C to stop)" % a.http)
+    threading.Thread(target=cal_ticker, daemon=True).start()
+    host = "127.0.0.1"
+    if a.lan:
+        host = "0.0.0.0"
+        tf = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".dash_token")
+        if os.path.exists(tf):
+            TOKEN["v"] = open(tf).read().strip()
+        if not TOKEN["v"]:
+            TOKEN["v"] = secrets.token_urlsafe(16)
+            fd = os.open(tf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as fh:
+                fh.write(TOKEN["v"] + "\n")
+        try:
+            sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sk.connect(("192.168.1.1", 80))
+            ip = sk.getsockname()[0]
+        except OSError:
+            ip = "<this-mac-ip>"
+        print("phone/LAN URL (open once, then it is remembered): http://%s:%d/?k=%s" % (ip, a.http, TOKEN["v"]))
+    print("dashboard: http://127.0.0.1:%d%s  (Ctrl-C to stop)" % (a.http, "/?k=" + TOKEN["v"] if TOKEN["v"] else ""))
     try:
-        ThreadingHTTPServer(("127.0.0.1", a.http), H).serve_forever()
+        ThreadingHTTPServer((host, a.http), H).serve_forever()
     except KeyboardInterrupt:
         pass

@@ -9,3 +9,4 @@ logs/
 
 # Wi-Fi credentials for the camera env
 firmware/xiao/include/wifi_secrets.h
+.dash_token

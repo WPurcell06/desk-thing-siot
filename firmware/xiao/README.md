@@ -130,7 +130,42 @@ Notes from bring-up:
   `radar_log.py` reboots it and it takes ~8 s to rejoin Wi-Fi. Only one program can hold the port at a time.
 - The camera image orientation depends on how the board is held; the dashboard has a Rotate button (remembered).
 
+## Calibration (per-gate sensitivity)
+
+The radar does not learn. Each gate reports a target when its energy (0-100) exceeds a stored threshold, and the
+factory thresholds are generic. Calibrating sets each gate just above *that gate's* empty-room noise:
+threshold = 99th percentile of the baseline + 8, never below 15, capped at 100 (`tools/calib.py`).
+
+Web (works from a phone, see below) or CLI (stop the dashboard first):
+
+```bash
+.venv/bin/python tools/calibrate.py baseline            # leave the room: 15 s countdown, 30 s recording; shows proposal
+.venv/bin/python tools/calibrate.py baseline --apply    # ...and writes it to the radar (refuses if the room was not empty)
+.venv/bin/python tools/calibrate.py check 1.5           # stand 1.5 m away: confirms the expected gate lights up
+.venv/bin/python tools/calibrate.py factory             # back to factory thresholds
+```
+
+Applied results are saved to `calibration/` (`latest.json`, with the previous values, so it is undoable).
+If any gate shows strong baseline energy the proposal carries a warning (someone was in the room, or a fan or
+screen is moving) and Apply refuses unless forced, because thresholds near 100 would make the radar deaf.
+Gate 0 and 1 have no still threshold (kept at 0). Gates are 0.75 m wide: gate g covers g*0.75 to (g+1)*0.75 m.
+
+## Phone / LAN access to the dashboard
+
+```bash
+.venv/bin/python tools/dash.py --lan
+```
+
+Prints `http://<mac-ip>:8000/?k=<token>`. Open that once on the phone (same Wi-Fi); a cookie remembers it. The token
+lives in `.dash_token` (git-ignored, mode 600) and every request without it gets a 403. It is plain HTTP, so use it
+on a network you trust. macOS will ask whether Python may accept incoming connections: click Allow. The phone also
+loads the camera stream directly from the board, so the phone must be on the same network as the board, and the
+camera itself has no password.
+
+Fix found while doing this: `WiFi.begin()` can switch Wi-Fi modem sleep back on, which made the board unreachable
+whenever it was idle (ping lost 100%, or ~880 ms average). `cam_server.h` now turns power-save off after the link is up.
+
 ## Files
 
 - `src/main.cpp`: parser firmware (`bench` env). `src/raw_test.cpp`: hex dump (`raw` env). `src/cam_main.cpp`: camera over Wi-Fi (`cam` env).
-- `../../tools/radar_log.py`: CSV logger. `../../tools/dash.py`: web dashboard.
+- `../../tools/radar_log.py`: CSV logger. `../../tools/dash.py`: web dashboard. `../../tools/calibrate.py` + `calib.py`: calibration.
