@@ -51,3 +51,9 @@ pub fn presets_path() -> String {
     let base = std::env::var("BENCH_CONFIG").unwrap_or_else(|_| "bench.toml".into());
     base.replace("bench.toml", "bench.presets.toml")
 }
+
+/// Detent positions (forward / down / back) live in bench.detents.toml next to bench.toml, shared with tests/servo_detents.py.
+pub fn detents_path() -> String {
+    let base = std::env::var("BENCH_CONFIG").unwrap_or_else(|_| "bench.toml".into());
+    base.replace("bench.toml", "bench.detents.toml")
+}

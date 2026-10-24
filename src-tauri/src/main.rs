@@ -26,6 +26,14 @@ fn servo_scan(h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.sca
 #[tauri::command]
 fn servo_move(pos: u16, speed: u16, h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.mv(pos, speed) }
 #[tauri::command]
+fn servo_detents(on: bool, h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.detents(on) }
+#[tauri::command]
+fn servo_teach(on: bool, h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.teach(on) }
+#[tauri::command]
+fn servo_save(name: String, h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.save(name) }
+#[tauri::command]
+fn servo_goto_detent(idx: usize, h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.goto_detent(idx) }
+#[tauri::command]
 fn servo_preset(name: String, pos: u16, h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.preset(name, pos) }
 
 #[tauri::command]
@@ -78,7 +86,7 @@ fn main() {
     tauri::Builder::default()
         .manage(xh.clone())
         .manage(sh.clone())
-        .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset])
+        .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset, servo_detents, servo_teach, servo_save, servo_goto_detent])
         .setup(move |app| {
             let handle = app.handle().clone();
             // camera frames (<= 15 Hz) and saved snapshots go out on their own events

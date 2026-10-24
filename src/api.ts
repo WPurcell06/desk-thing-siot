@@ -24,6 +24,8 @@ export interface Servo {
   enabled: boolean; present: boolean; id: number; error: string; echo: boolean | null; pos: number; speed: number; load: number;
   volts: number; temp: number; armed: boolean; min_pos: number; max_pos: number; max_speed: number;
   scan: number[] | null; presets: Record<string, number>;
+  mode: "manual" | "detents" | "teach"; detents: { name: string; pos: number }[]; detent_idx: number;
+  detent_state: "locked" | "snap"; detent_err: number; detent_tq: number;
 }
 export interface Snapshot { tiles: Tile[]; sys: SysInfo; logs: string[]; xiao: Xiao; colour: Colour; servo: Servo }
 type Cb = (s: Snapshot) => void;
@@ -35,7 +37,7 @@ const snapCbs = new Set<(s: SnapInfo) => void>();
 export const onFrame = (cb: (f: Frame) => void) => { frameCbs.add(cb); return () => { frameCbs.delete(cb); }; };
 export const onSnap = (cb: (s: SnapInfo) => void) => { snapCbs.add(cb); return () => { snapCbs.delete(cb); }; };
 
-type ServoOp = "servo_arm" | "servo_stop" | "servo_scan" | "servo_move" | "servo_preset";
+type ServoOp = "servo_arm" | "servo_stop" | "servo_scan" | "servo_move" | "servo_preset" | "servo_detents" | "servo_teach" | "servo_save" | "servo_goto_detent";
 /** Servo commands. The backend refuses moves until armed and clamps to the soft limits in bench.toml. */
 export async function servoCall(op: ServoOp, args: Record<string, unknown> = {}): Promise<void> {
   if (isTauri) {
@@ -80,20 +82,43 @@ const mock = {
     return { enabled: true, present: true, addr: 0x44, error: "", lux, x: covered ? null : x, y: covered ? null : y,
       cct: covered ? null : k, ch: [lux * 40, lux / 2.15e-3, lux * 30, lux * 90], age_ms: 0 };
   },
-  sv: { pos: 520, target: 520, speed: 100, armed: false, scan: null as number[] | null, presets: { desk: 300, user: 520, parked: 100 } as Record<string, number> },
+  sv: {
+    pos: 520, target: 520, speed: 100, armed: false, scan: null as number[] | null, presets: { desk: 300, user: 520, parked: 100 } as Record<string, number>,
+    mode: "manual" as "manual" | "detents" | "teach", detents: [{ name: "forward", pos: 205 }, { name: "down", pos: 512 }, { name: "back", pos: 819 }],
+    idx: 1, snap: false,
+  },
   onServo(op: string, a: Record<string, unknown>) {
     const v = this.sv; this.logs.push(`servo: ${op} ${JSON.stringify(a)}`);
     if (op === "servo_arm") v.armed = true;
-    else if (op === "servo_stop") { v.armed = false; v.target = v.pos; }
+    else if (op === "servo_stop") { v.armed = false; v.target = v.pos; v.mode = "manual"; v.snap = false; }
+    else if (op === "servo_detents") {
+      if (a.on && v.armed) { v.mode = "detents"; v.snap = false; v.idx = v.detents.reduce((b, d, i) => (Math.abs(d.pos - v.pos) < Math.abs(v.detents[b].pos - v.pos) ? i : b), 0); v.target = v.detents[v.idx].pos; v.speed = 300; v.snap = Math.abs(v.pos - v.target) > 30; }
+      else v.mode = "manual";
+    }
+    else if (op === "servo_teach") v.mode = a.on && v.armed ? "teach" : "manual";
+    else if (op === "servo_save" && v.mode === "teach") { const d = v.detents.find((x) => x.name === a.name); if (d) { d.pos = Math.round(v.pos); v.detents.sort((x, y) => x.pos - y.pos); } }
+    else if (op === "servo_goto_detent" && v.mode === "detents") { v.idx = a.idx as number; v.target = v.detents[v.idx].pos; v.speed = v.target > v.pos ? 600 : 1000; v.snap = true; }
     else if (op === "servo_scan") setTimeout(() => (v.scan = [1]), 800);
     else if (op === "servo_move" && v.armed) { v.target = Math.max(200, Math.min(800, a.pos as number)); v.speed = a.speed as number; }
     else if (op === "servo_preset") v.presets[a.name as string] = a.pos as number;
   },
+  /** Browser-only: stands in for a hand nodding the horn. */
+  nod(pos: number) { this.sv.pos = pos; },
   servo(): Servo {
-    const v = this.sv, d = v.target - v.pos, step = v.speed * 0.1;
+    const v = this.sv;
+    if (v.mode === "detents") {                                   // a tiny model of the detent loop: lock, nod past 10 steps, snap to the neighbour
+      const det = v.detents[v.idx].pos, err = v.pos - det;
+      if (!v.snap && Math.abs(err) >= 10) {
+        const ni = v.idx + (err > 0 ? 1 : -1);
+        if (ni >= 0 && ni < v.detents.length) { v.idx = ni; v.target = v.detents[ni].pos; v.speed = ni > 0 && v.target > v.pos ? 700 : 500; v.snap = true; }
+      } else if (!v.snap) { v.target = det; v.speed = 300; }
+    }
+    const d = v.target - v.pos, step = v.speed * 0.1;
     v.pos = Math.abs(d) <= step ? v.target : v.pos + Math.sign(d) * step;
+    if (v.snap && Math.abs(v.target - v.pos) <= 3) v.snap = false;
     return { enabled: true, present: true, id: 1, error: "", echo: true, pos: Math.round(v.pos), speed: Math.abs(d) > step ? v.speed : 0,
-      load: Math.abs(d) > step ? 180 : 12, volts: 5.0, temp: 31, armed: v.armed, min_pos: 200, max_pos: 800, max_speed: 300, scan: v.scan, presets: v.presets };
+      load: Math.abs(d) > step ? 180 : 12, volts: 5.0, temp: 31, armed: v.armed, min_pos: 200, max_pos: 800, max_speed: 300, scan: v.scan, presets: v.presets,
+      mode: v.mode, detents: v.detents, detent_idx: v.idx, detent_state: v.snap ? "snap" : "locked", detent_err: Math.round(v.pos - v.detents[v.idx].pos), detent_tq: v.snap ? 1000 : 450 };
   },
   radar(t: number): Radar {
     const maxM = 9 * this.res, phase = t % 40;
@@ -167,3 +192,6 @@ export async function subscribe(cb: Cb): Promise<void> {
     cb({ tiles, sys, logs: [...mock.logs], xiao, colour: mock.colour(t), servo: mock.servo() });
   }, 100);
 }
+
+/** Browser mock only: simulate a hand nudging the horn to this position. */
+export const mockNod = (pos: number) => { if (!isTauri) mock.nod(pos); };
