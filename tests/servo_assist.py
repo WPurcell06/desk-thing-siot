@@ -10,7 +10,8 @@ Smoothness: hand speed drives one assist level c (0..1) through a smoothstep + p
 the lead distance and the torque together, so everything eases in as you speed up and fades out as you slow down
 (fast attack, slow release) instead of switching in steps.
 
-Safety: torque limit stays low; target clamped to the soft limits in bench.toml; high load or repeated read
+Safety: bad position readings (the pot is unreliable at the ends of travel) are rejected; no assist outside the soft
+limits; speed eases down near them; torque limit stays low; target clamped to the soft limits in bench.toml; high load or repeated read
 failures drop torque to zero; Ctrl-C, --seconds, and any error end with torque off and the torque limit restored.
 The torque limit (0x10) is an EPROM register but the servo's lock flag (0x30) stays 1, so it is NOT saved to flash.
 """
@@ -70,6 +71,7 @@ def main():
         goto(goal, 100)
         s.write(sid, ADDR_TORQUE_SW, [1])
         hist, fails, blocked_since, last_push, last_write = [], 0, None, 0.0, 0.0
+        glitches, last_good = 0, (time.time(), goal)
         c, vs, cur_tq = 0.0, 0.0, float(a.hold_torque)
         t0 = last_print = last_loop = time.time()
         print("running; push the servo by hand (Ctrl-C to stop)\n")
@@ -80,7 +82,15 @@ def main():
                 if fails >= 3: failed("3 failed reads in a row: dropping torque"); break
                 continue
             fails = 0
-            pos = tel["pos"]; dt = max(1e-3, now - last_loop); last_loop = now
+            pos = tel["pos"]
+            # Plausibility: the potentiometer reads garbage at the ends of travel. A jump no hand or servo could make
+            # in that time is a bad sample: ignore it, and drop torque if they keep coming.
+            if abs(pos - last_good[1]) > 30 + 1800 * (now - last_good[0]):
+                glitches += 1
+                if glitches >= 4: failed(f"position readings jumping ({last_good[1]} -> {pos}): dropping torque"); break
+                continue
+            glitches, last_good = 0, (now, pos)
+            dt = max(1e-3, now - last_loop); last_loop = now
             hist.append((now, pos)); hist = hist[-4:]
             v = abs(pos - hist[0][1]) / (now - hist[0][0]) if len(hist) == 4 and now > hist[0][0] else 0.0
             vs = 0.5 * vs + 0.5 * v                        # light smoothing: removes the 1-step quantisation jitter
@@ -105,15 +115,24 @@ def main():
                 if now - blocked_since > 0.3: failed(f"load {tel['load']}: something is blocking it, dropping torque"); break
             else:
                 blocked_since = None
-            if push and lo - 5 < pos < hi + 5:
+            inside = lo <= pos <= hi
+            if not inside:                                 # outside the soft limits (or at the ends of travel): no assist, no fighting
+                if state == "ASSIST" or abs(pos - goal) > 3: goal = pos; goto(goal, 100); torque_limit(a.hold_torque); cur_tq = float(a.hold_torque)
+                state, dirn, c = "HOLD", 0, 0.0
+            elif push:
                 state, dirn, last_push = "ASSIST", push, now
-                goal = max(lo, min(hi, pos + push * lead)); goto(goal, speed); last_write = now
+                room = (hi - pos) if push > 0 else (pos - lo)  # soft landing: ease the speed down over the last 60 steps
+                ease = max(0.2, min(1.0, room / 60.0)); ease = ease * ease * (3 - 2 * ease)
+                goal = max(lo, min(hi, pos + push * lead)); goto(goal, max(60, speed * max(0.25, ease))); last_write = now
             elif state == "ASSIST":
-                if now - last_write > 0.02: goto(goal, speed); last_write = now   # speed follows the curve as you slow down
+                if now - last_write > 0.02:                                   # speed follows the curve as you slow down
+                    room = (hi - pos) if dirn > 0 else (pos - lo)
+                    ease = max(0.2, min(1.0, room / 60.0)); ease = ease * ease * (3 - 2 * ease)
+                    goto(goal, max(60, speed * max(0.25, ease))); last_write = now
                 if c < 0.05 and now - last_push > 0.35 and (abs(pos - goal) <= 4 or now - last_push > 0.6):
                     goal = pos; goto(goal, 100); state, dirn = "HOLD", 0      # arrived or held still: hold where the hand left it
             if now - last_print > 0.25:
-                print(f"\r{state:<6} pos {pos:>4} goal {goal:>4} v {vs:>4.0f}/s c {c:.2f} spd {speed:>4.0f} tq {cur_tq:>3.0f} load {tel['load']:>+4} {tel['volts']:.1f}V ", end="", flush=True); last_print = now
+                print(f"\r{state:<6} pos {pos:>4} goal {int(goal):>4} v {vs:>4.0f}/s c {c:.2f} spd {speed:>4.0f} tq {cur_tq:>3.0f} load {tel['load']:>+4} {tel['volts']:.1f}V ", end="", flush=True); last_print = now
             time.sleep(max(0, 0.004 - (time.time() - now)))        # ~200 Hz target
         print()
     except KeyboardInterrupt:
