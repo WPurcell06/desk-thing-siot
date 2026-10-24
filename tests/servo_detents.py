@@ -73,7 +73,9 @@ def main():
     if not t: failed("no reply from the servo", "run test_servo.py first"); return 1
     orig = s.read(sid, ADDR_TORQUE_LIMIT, 2); orig = int.from_bytes(orig, "big") if orig else 1000
     def torque_limit(v): return s.write(sid, ADDR_TORQUE_LIMIT, be16(int(v)))
-    def goto(pos, speed): return s.write(sid, ADDR_TARGET, be16(max(lo, min(hi, int(pos)))) + [0, 0] + be16(int(speed)))
+    # detents use the servo's safe range (the pot is unreliable below ~25 and above ~1000), not the app's 200-800 soft limits,
+    # so evenly spaced 90 degree positions fit
+    def goto(pos, speed): return s.write(sid, ADDR_TARGET, be16(max(30, min(990, int(pos)))) + [0, 0] + be16(int(speed)))
 
     if a.teach:
         s.write(sid, ADDR_TORQUE_SW, [0])
@@ -88,8 +90,8 @@ def main():
             print("\ncancelled, nothing saved"); return 1
         ordered = sorted(got.values())
         if any(b - a_ < 60 for a_, b in zip(ordered, ordered[1:])): warn("two positions are closer than 60 steps (~18 degrees): they may be hard to tell apart")
-        out = [p for p in got.values() if not lo <= p <= hi]
-        if out: warn(f"positions {out} are outside the soft limits {lo}-{hi}; they will be clamped when running")
+        out = [p for p in got.values() if not 30 <= p <= 990]
+        if out: warn(f"positions {out} are outside the usable range 30-990 and will be clamped")
         with open(detents_path(), "w") as f:
             f.write("# written by tests/servo_detents.py --teach\n[detents]\n" + "".join(f"{n} = {p}\n" for n, p in got.items()))
         print(f"saved to {detents_path()}"); return 0
