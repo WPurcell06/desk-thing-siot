@@ -44,9 +44,12 @@ def main():
     ap.add_argument("--teach", action="store_true", help="record the detent positions by moving the horn by hand")
     ap.add_argument("--names", default="forward,down,back", help="detent names, comma separated (default forward,down,back)")
     ap.add_argument("--seconds", type=float, default=600, help="stop after this long (default 600)")
-    ap.add_argument("--lock-torque", type=int, default=400, help="torque limit while locked in a detent, 0-1000 (default 400): the 'click' you push against")
+    ap.add_argument("--lock-torque", type=int, default=250, help="torque limit while locked in a detent, 0-1000 (default 250): how firmly it holds")
     ap.add_argument("--snap-torque", type=int, default=900, help="torque limit while snapping (default 900, capped at 900)")
     ap.add_argument("--trigger", type=int, default=10, help="steps you must nod it out of a detent to commit to the next one (default 10, ~3 degrees)")
+    ap.add_argument("--ki", type=float, default=4.0, help="integral gain: how fast it removes a steady drift, 1/s (default 4)")
+    ap.add_argument("--trim-max", type=int, default=30, help="most the integral term may shift the target, steps (default 30)")
+    ap.add_argument("--v-nod", type=float, default=40, help="nod speed (steps/s) that commits to the next detent once past --trigger (default 40); a slow push commits at 2x trigger")
     ap.add_argument("--max-speed", type=int, default=1500, help="snap speed, steps/s (default 1500)")
     ap.add_argument("--min-speed", type=int, default=250, help="speed of the final soft landing, steps/s (default 250)")
     ap.add_argument("--ease", type=int, default=70, help="distance over which the snap slows down for the landing, steps (default 70)")
@@ -98,6 +101,7 @@ def main():
     state, snap_t0, arrived, lock_until = "LOCKED", 0.0, 0, 0.0
     goal = dets[idx][1]
     bad, bad_since, recent = [], None, []
+    hist, trim, last_loop = [], 0.0, time.time()
     try:
         s.write(sid, ADDR_TORQUE_SW, [0]); torque_limit(a.lock_torque)
         for attempt in range(5):                     # set the target to a detent and READ IT BACK before torque comes on
@@ -130,28 +134,44 @@ def main():
                 elif now - bad_since > 0.4: failed(f"position readings jumping ({last_good[1]} -> {pos}): dropping torque"); print("recent (s, pos):", recent); break
                 continue
             bad.clear(); bad_since = None; last_good, prev_edge = (now, pos), edge
+            dt = max(1e-3, now - last_loop); last_loop = now
+            if edge: hist = []
+            else: hist.append((now, pos)); hist = hist[-4:]
+            v = (pos - hist[0][1]) / (now - hist[0][0]) if len(hist) == 4 and now > hist[0][0] else 0.0   # signed steps/s
             if abs(tel["load"]) > a.load_max:
                 blocked = blocked or now
                 if now - blocked > 0.3: failed(f"load {tel['load']}: something is blocking it, dropping torque"); break
             else:
                 blocked = None
-            err = pos - goal
+            det = dets[idx][1]
+            err = pos - det                                 # how far the hand/drift has taken it from the detent
             if state == "LOCKED":
-                if now > lock_until and not edge and abs(err) >= a.trigger:
-                    nxt = idx + (1 if err > 0 else -1)      # one nod = one step to the adjacent detent
-                    if 0 <= nxt < len(dets):
-                        idx, goal = nxt, dets[nxt][1]; state, snap_t0, arrived = "SNAP", now, 0
-                        torque_limit(a.snap_torque)
+                d = 1 if err > 0 else -1
+                has_next = 0 <= idx + d < len(dets)
+                nod = abs(v) >= a.v_nod and v * d > 0       # moving away from the detent at nod speed
+                if has_next and now > lock_until and not edge and abs(err) >= a.trigger and (nod or abs(err) >= 2 * a.trigger):
+                    idx, goal = idx + d, dets[idx + d][1]; state, snap_t0, arrived, trim = "SNAP", now, 0, 0.0   # one nod = one step
+                    torque_limit(a.snap_torque)
+                else:
+                    # integral trim: remove slow drift (the servo's own loop is PD only). Only while still and close, so it never
+                    # fights a nod; it lets go as soon as the hand pushes.
+                    win = (a.trigger - 2) if has_next else 25
+                    if abs(v) < 40 and abs(err) <= win and now > lock_until + 0.2 and abs(err) > 1:
+                        trim = max(-a.trim_max, min(a.trim_max, trim - a.ki * err * dt))
+                    elif abs(err) > win:
+                        trim *= max(0.0, 1 - 3 * dt)
+                    want = round(det + trim)
+                    if want != goal: goal = want; goto(goal, 300)
             if state == "SNAP":
                 dist = abs(pos - goal)                      # fast at the start, soft landing at the end
                 spd = a.min_speed + (a.max_speed - a.min_speed) * smooth(dist / a.ease)
                 goto(goal, min(spd, 300) if gentle else spd)
                 arrived = arrived + 1 if dist <= 5 else 0
                 if arrived >= 3 or now - snap_t0 > (3.0 if gentle else 0.8):     # landed (or the hand is holding it: lock where we are heading anyway)
-                    state, lock_until, gentle = "LOCKED", now + a.lockout_ms / 1000, False
+                    state, lock_until, gentle, trim = "LOCKED", now + a.lockout_ms / 1000, False, 0.0
                     goto(goal, 300); torque_limit(a.lock_torque)
             if now - last_print > 0.2:
-                print(f"\r{state:<6} at {dets[idx][0]:<8} pos {pos:>4} goal {goal:>4} err {err:>+4} load {tel['load']:>+4}   ", end="", flush=True); last_print = now
+                print(f"\r{state:<6} at {dets[idx][0]:<8} pos {pos:>4} goal {goal:>4} err {err:>+4} trim {trim:>+5.1f} v {v:>+5.0f} load {tel['load']:>+4}   ", end="", flush=True); last_print = now
             time.sleep(max(0, 0.003 - (time.time() - now)))
         print()
     except KeyboardInterrupt:
