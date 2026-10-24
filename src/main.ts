@@ -35,8 +35,9 @@ subscribe((s) => { last = s; cur?.update?.(s); });
 go("home");
 
 // WebKitGTK ignores user-scalable/touch-action for its pinch-zoom; cancel touch + gesture events.
-for (const t of ["touchstart", "touchmove", "touchend"] as const)
-  document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+// Only cancel moves and multi-finger starts so single taps still produce clicks.
+document.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+document.addEventListener("touchstart", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 for (const g of ["gesturestart", "gesturechange", "gestureend", "contextmenu", "wheel", "dblclick"])
   document.addEventListener(g, (e) => e.preventDefault(), { passive: false });
 document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && "+-=0".includes(e.key)) e.preventDefault(); });
