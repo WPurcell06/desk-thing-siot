@@ -1,12 +1,10 @@
-.pio/
+node_modules/
+dist/
+target/
 .venv/
+.pio/
 __pycache__/
 *.pyc
+wifi_secrets.h
 .DS_Store
-logs/
-*.csv
-.vscode/
-
-# Wi-Fi credentials for the camera env
-firmware/xiao/include/wifi_secrets.h
-.dash_token
+src-tauri/gen/

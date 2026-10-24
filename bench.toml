@@ -1,0 +1,27 @@
+# Wiring and limits for the bench. Edit here; the app reads this at start.
+[display]
+width = 1280
+height = 720
+
+[xiao]
+port = "/dev/xiao"
+baud = 115200
+
+[colour]
+enabled = true
+i2c_bus = 1
+address = 0x44          # OPT4048 default; verify with i2cdetect
+
+[servo]
+enabled = true
+port = "/dev/serial0"
+baud = 1000000          # SC09 default (verify); see DECISIONS.md for UART choice
+id = 1
+min_pos = 200
+max_pos = 800
+presets = { desk = 300, user = 500, parked = 100 }
+
+[radio]
+enabled = false         # BM5602 not arrived yet
+spi_bus = 0
+cs = 0
