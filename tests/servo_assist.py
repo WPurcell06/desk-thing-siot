@@ -106,9 +106,9 @@ def main():
             # Plausibility: the potentiometer reads garbage at the ends of travel. A reading far from the last good one is
             # held back. Garbage is scattered but a real fast move is consistent, so 5 agreeing readings are accepted as
             # real; only scattered readings lasting over 0.4 s drop torque.
-            edge = pos <= 10 or pos >= 1013                 # unreliable zone: hold, don't judge
+            edge = pos <= 25 or pos >= 1000                 # beyond the servo's own angle limits (20..1003) the pot reading is unreliable: hold, don't judge
             recent.append((round(now - t0, 3), pos)); recent[:] = recent[-12:]
-            if not edge and not prev_edge and now > warm_until and abs(pos - last_good[1]) > 30 + 1800 * (now - last_good[0]):
+            if not edge and now > warm_until and abs(pos - last_good[1]) > 30 + 1800 * (now - last_good[0]) + (80 if prev_edge else 0):
                 bad.append(pos); bad[:] = bad[-5:]
                 if bad_since is None: bad_since = now
                 if len(bad) == 5 and max(bad) - min(bad) <= 15:      # consistent: the horn really is there
@@ -120,7 +120,8 @@ def main():
             bad.clear(); bad_since = None
             last_good, prev_edge = (now, pos), edge
             dt = max(1e-3, now - last_loop); last_loop = now
-            hist.append((now, pos)); hist = hist[-4:]
+            if edge: hist = []                              # no velocity from unreliable readings
+            else: hist.append((now, pos)); hist = hist[-4:]
             v = abs(pos - hist[0][1]) / (now - hist[0][0]) if len(hist) == 4 and now > hist[0][0] else 0.0
             vs = 0.5 * vs + 0.5 * v                        # light smoothing: removes the 1-step quantisation jitter
             # assist level c: smoothstep of hand speed, fast attack, slow release
@@ -130,7 +131,7 @@ def main():
             shape = c ** a.curve
             speed = a.min_speed + (a.max_speed - a.min_speed) * shape
             lead = a.lead_min + (a.lead - a.lead_min) * shape
-            want_tq = a.hold_torque + (a.assist_torque - a.hold_torque) * shape
+            want_tq = a.hold_torque + (a.assist_torque - a.hold_torque) * shape if state == "ASSIST" else a.hold_torque
             if abs(want_tq - cur_tq) >= 25: torque_limit(int(want_tq)); cur_tq = want_tq     # torque eases with c, no hard switch
             err = pos - goal                               # + means the horn is beyond the goal in the + direction
             push = 0
