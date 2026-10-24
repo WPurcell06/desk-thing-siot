@@ -6,6 +6,7 @@ import { systemPage } from "./pages/system";
 import { radarPage } from "./pages/radar";
 import { cameraPage } from "./pages/camera";
 import { colourPage } from "./pages/colour";
+import { servoPage } from "./pages/servo";
 
 export interface Page { el: HTMLElement; update?(s: Snapshot): void; destroy?(): void }
 const pages: Record<string, { title: string; make: () => Page }> = {
@@ -15,6 +16,7 @@ const pages: Record<string, { title: string; make: () => Page }> = {
   radar: { title: "Radar", make: radarPage },
   camera: { title: "Camera", make: cameraPage },
   colour: { title: "Colour sensor", make: colourPage },
+  servo: { title: "Servo", make: servoPage },
 };
 
 const app = document.getElementById("app")!;

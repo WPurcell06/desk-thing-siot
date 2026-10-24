@@ -2,7 +2,7 @@
 use serde::Deserialize;
 
 #[derive(Deserialize, Default)]
-pub struct Config { #[serde(default)] pub xiao: XiaoCfg, #[serde(default)] pub colour: ColourCfg }
+pub struct Config { #[serde(default)] pub xiao: XiaoCfg, #[serde(default)] pub colour: ColourCfg, #[serde(default)] pub servo: ServoCfg }
 
 #[derive(Deserialize)]
 pub struct XiaoCfg { #[serde(default = "port")] pub port: String }
@@ -24,3 +24,30 @@ impl Default for ColourCfg { fn default() -> Self { Self { enabled: true, i2c_bu
 fn yes() -> bool { true }
 fn bus() -> u8 { 1 }
 fn addr() -> u16 { 0x44 }
+
+#[derive(Deserialize, Clone)]
+pub struct ServoCfg {
+    #[serde(default = "yes")] pub enabled: bool,
+    #[serde(default = "sport")] pub port: String,
+    #[serde(default = "sbaud")] pub baud: u32,
+    #[serde(default = "sid")] pub id: u8,
+    #[serde(default = "smin")] pub min_pos: u16,
+    #[serde(default = "smax")] pub max_pos: u16,
+    #[serde(default = "sspeed")] pub max_speed: u16,
+    #[serde(default)] pub presets: std::collections::BTreeMap<String, u16>,
+}
+impl Default for ServoCfg {
+    fn default() -> Self { Self { enabled: true, port: sport(), baud: sbaud(), id: 1, min_pos: 200, max_pos: 800, max_speed: 300, presets: Default::default() } }
+}
+fn sport() -> String { "/dev/serial0".into() }
+fn sbaud() -> u32 { 1_000_000 }
+fn sid() -> u8 { 1 }
+fn smin() -> u16 { 200 }
+fn smax() -> u16 { 800 }
+fn sspeed() -> u16 { 300 }
+
+/// Presets edited on the touchscreen are saved next to bench.toml so the hand-written config is never rewritten.
+pub fn presets_path() -> String {
+    let base = std::env::var("BENCH_CONFIG").unwrap_or_else(|_| "bench.toml".into());
+    base.replace("bench.toml", "bench.presets.toml")
+}

@@ -20,7 +20,12 @@ export interface Colour {
   enabled: boolean; present: boolean; addr: number; error: string; lux: number;
   x: number | null; y: number | null; cct: number | null; ch: number[]; age_ms: number;
 }
-export interface Snapshot { tiles: Tile[]; sys: SysInfo; logs: string[]; xiao: Xiao; colour: Colour }
+export interface Servo {
+  enabled: boolean; present: boolean; id: number; error: string; echo: boolean | null; pos: number; speed: number; load: number;
+  volts: number; temp: number; armed: boolean; min_pos: number; max_pos: number; max_speed: number;
+  scan: number[] | null; presets: Record<string, number>;
+}
+export interface Snapshot { tiles: Tile[]; sys: SysInfo; logs: string[]; xiao: Xiao; colour: Colour; servo: Servo }
 type Cb = (s: Snapshot) => void;
 
 export interface Frame { seq: number; w: number; h: number; len: number; src: string }
@@ -29,6 +34,17 @@ const frameCbs = new Set<(f: Frame) => void>();
 const snapCbs = new Set<(s: SnapInfo) => void>();
 export const onFrame = (cb: (f: Frame) => void) => { frameCbs.add(cb); return () => { frameCbs.delete(cb); }; };
 export const onSnap = (cb: (s: SnapInfo) => void) => { snapCbs.add(cb); return () => { snapCbs.delete(cb); }; };
+
+type ServoOp = "servo_arm" | "servo_stop" | "servo_scan" | "servo_move" | "servo_preset";
+/** Servo commands. The backend refuses moves until armed and clamps to the soft limits in bench.toml. */
+export async function servoCall(op: ServoOp, args: Record<string, unknown> = {}): Promise<void> {
+  if (isTauri) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke(op, args);
+  } else {
+    mock.onServo(op, args);
+  }
+}
 
 /** Send a command line to the XIAO (backend allow-lists nothing: the firmware validates). */
 export async function xiaoCmd(cmd: string): Promise<void> {
@@ -63,6 +79,21 @@ const mock = {
     const lux = covered ? 0.2 : 250 + 120 * Math.sin(t / 3);
     return { enabled: true, present: true, addr: 0x44, error: "", lux, x: covered ? null : x, y: covered ? null : y,
       cct: covered ? null : k, ch: [lux * 40, lux / 2.15e-3, lux * 30, lux * 90], age_ms: 0 };
+  },
+  sv: { pos: 520, target: 520, speed: 100, armed: false, scan: null as number[] | null, presets: { desk: 300, user: 520, parked: 100 } as Record<string, number> },
+  onServo(op: string, a: Record<string, unknown>) {
+    const v = this.sv; this.logs.push(`servo: ${op} ${JSON.stringify(a)}`);
+    if (op === "servo_arm") v.armed = true;
+    else if (op === "servo_stop") { v.armed = false; v.target = v.pos; }
+    else if (op === "servo_scan") setTimeout(() => (v.scan = [1]), 800);
+    else if (op === "servo_move" && v.armed) { v.target = Math.max(200, Math.min(800, a.pos as number)); v.speed = a.speed as number; }
+    else if (op === "servo_preset") v.presets[a.name as string] = a.pos as number;
+  },
+  servo(): Servo {
+    const v = this.sv, d = v.target - v.pos, step = v.speed * 0.1;
+    v.pos = Math.abs(d) <= step ? v.target : v.pos + Math.sign(d) * step;
+    return { enabled: true, present: true, id: 1, error: "", echo: true, pos: Math.round(v.pos), speed: Math.abs(d) > step ? v.speed : 0,
+      load: Math.abs(d) > step ? 180 : 12, volts: 5.0, temp: 31, armed: v.armed, min_pos: 200, max_pos: 800, max_speed: 300, scan: v.scan, presets: v.presets };
   },
   radar(t: number): Radar {
     const maxM = 9 * this.res, phase = t % 40;
@@ -122,7 +153,7 @@ export async function subscribe(cb: Cb): Promise<void> {
       { id: "radar", name: "Radar", status: "ok", headline: radar.presence ? `${radar.state} ${dist.toFixed(1)} m` : "Away" },
       { id: "camera", name: "Camera", status: mock.camOn ? "ok" : "off", headline: mock.camOn ? "Live" : "Off" },
       { id: "colour", name: "Colour sensor", status: "ok", headline: `${mock.colour(t).lux.toFixed(0)} lx (mock)` },
-      { id: "servo", name: "Servo", status: "off", headline: "Awaiting wiring" },
+      { id: "servo", name: "Servo", status: "ok", headline: `${Math.round(mock.sv.pos)} · 5.0 V (mock)` },
       { id: "radio", name: "Radio", status: "off", headline: "Awaiting hardware" },
       { id: "touch", name: "Touch", status: "ok", headline: "Multi-touch test" },
       { id: "system", name: "System", status: "ok", headline: `${sys.cpu_temp.toFixed(0)} °C` },
@@ -133,6 +164,6 @@ export async function subscribe(cb: Cb): Promise<void> {
       cam_on: mock.camOn, frames: Math.floor(t * 10), bad: 0, cam_frames: 0,
     };
     while (mock.logs.length > 30) mock.logs.shift();
-    cb({ tiles, sys, logs: [...mock.logs], xiao, colour: mock.colour(t) });
+    cb({ tiles, sys, logs: [...mock.logs], xiao, colour: mock.colour(t), servo: mock.servo() });
   }, 100);
 }

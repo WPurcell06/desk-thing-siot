@@ -48,3 +48,5 @@ button.sel{outline:2px solid var(--accent)}
 button.big-btn{min-height:72px;background:#3a1d22;color:#ffb4b4;font-weight:700}
 button.big-btn.is-off{background:var(--ok);color:#04210f}
 .swatch{height:170px;border-radius:16px;display:flex;align-items:center;justify-content:center;color:#777;font-size:20px;transition:background .15s;border:1px solid #2a3242}
+button.stop{min-height:110px;background:#c62828;color:#fff;font-size:28px;font-weight:800;letter-spacing:.5px}
+button.stop:active{background:#ff4d4d}

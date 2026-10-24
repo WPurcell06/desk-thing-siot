@@ -29,7 +29,7 @@ def stop_app():
     """The XIAO has one owner. Stop the kiosk app while testing and restart it afterwards."""
     if subprocess.run(["systemctl", "is-active", "--quiet", "bench"]).returncode == 0:
         if subprocess.run(["sudo", "-n", "systemctl", "stop", "bench"]).returncode == 0:
-            info("stopped the bench app to free /dev/xiao (restarts when this script ends)")
+            info("stopped the bench app to free the serial ports (restarts when this script ends)")
             atexit.register(lambda: subprocess.run(["sudo", "-n", "systemctl", "start", "bench"]))
         else:
             warn("bench app is running and could not be stopped (sudo); readings may be split with the app")

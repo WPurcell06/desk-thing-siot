@@ -1,6 +1,7 @@
 // Bench backend: one module per component, each pushes into a shared snapshot
 // that is emitted to the UI at 10 Hz. A missing device shows grey, never a crash.
 mod colour;
+mod servo;
 mod config;
 mod system;
 mod xiao;
@@ -14,7 +15,18 @@ use tauri::Emitter;
 struct Tile { id: &'static str, name: &'static str, status: &'static str, headline: String }
 
 #[derive(Serialize, Clone)]
-struct Snapshot { tiles: Vec<Tile>, sys: system::SysInfo, logs: Vec<String>, xiao: xiao::XiaoState, colour: colour::ColourState }
+struct Snapshot { tiles: Vec<Tile>, sys: system::SysInfo, logs: Vec<String>, xiao: xiao::XiaoState, colour: colour::ColourState, servo: servo::ServoState }
+
+#[tauri::command]
+fn servo_arm(h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.arm() }
+#[tauri::command]
+fn servo_stop(h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.stop() }
+#[tauri::command]
+fn servo_scan(h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.scan() }
+#[tauri::command]
+fn servo_move(pos: u16, speed: u16, h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.mv(pos, speed) }
+#[tauri::command]
+fn servo_preset(name: String, pos: u16, h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.preset(name, pos) }
 
 #[tauri::command]
 fn xiao_cmd(cmd: String, h: tauri::State<xiao::XiaoHandle>) -> Result<(), String> { h.send(&cmd) }
@@ -43,6 +55,13 @@ fn colour_tile(c: &colour::ColourState) -> Tile {
     tile("colour", "Colour sensor", "ok", &h)
 }
 
+fn servo_tile(s: &servo::ServoState) -> Tile {
+    if !s.enabled { return tile("servo", "Servo", "off", "Disabled"); }
+    if !s.present { return tile("servo", "Servo", "off", if s.echo == Some(false) { "Awaiting wiring" } else { "No reply" }); }
+    let st = if s.volts < 4.5 || s.temp > 60 { "warn" } else { "ok" };
+    tile("servo", "Servo", st, &format!("{} · {:.1} V", s.pos, s.volts))
+}
+
 fn camera_tile(x: &xiao::XiaoState) -> Tile {
     match (x.linked, x.cam_on) {
         (false, _) => tile("camera", "Camera", "off", "No XIAO"),
@@ -55,9 +74,11 @@ fn main() {
     let cfg = config::load();
     let xh = xiao::spawn(cfg.xiao.port);
     let ch = colour::spawn(cfg.colour);
+    let sh = servo::spawn(cfg.servo);
     tauri::Builder::default()
         .manage(xh.clone())
-        .invoke_handler(tauri::generate_handler![xiao_cmd])
+        .manage(sh.clone())
+        .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset])
         .setup(move |app| {
             let handle = app.handle().clone();
             // camera frames (<= 15 Hz) and saved snapshots go out on their own events
@@ -86,6 +107,7 @@ fn main() {
                     for e in xh.drain_events() { logs.push_back(e); if logs.len() > 30 { logs.pop_front(); } }
                     let x = xh.snapshot();
                     let col = ch.lock().unwrap().clone();
+                    let srv = sh.snapshot();
                     if n % 10 == 0 { sys = system::read(n % 50 == 0).await; }
                     n += 1;
                     if sys.undervolt && logs.back().map(|l| !l.contains("under-voltage")).unwrap_or(true) {
@@ -97,12 +119,12 @@ fn main() {
                         radar_tile(&x),
                         camera_tile(&x),
                         colour_tile(&col),
-                        tile("servo", "Servo", "off", "Awaiting wiring"),
+                        servo_tile(&srv),
                         tile("radio", "Radio", "off", "Awaiting hardware"),
                         tile("touch", "Touch", "ok", "Multi-touch test"),
                         tile("system", "System", if sys.undervolt { "warn" } else { "ok" }, &format!("{:.0} °C", sys.cpu_temp)),
                     ];
-                    let _ = handle.emit("bench://snapshot", Snapshot { tiles, sys: sys.clone(), logs: logs.iter().cloned().collect(), xiao: x, colour: col });
+                    let _ = handle.emit("bench://snapshot", Snapshot { tiles, sys: sys.clone(), logs: logs.iter().cloned().collect(), xiao: x, colour: col, servo: srv });
                 }
             });
             Ok(())
