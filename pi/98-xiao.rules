@@ -1,0 +1,2 @@
+# Espressif (VID 303a) native USB CDC -> stable /dev/xiao
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", SYMLINK+="xiao", GROUP="dialout", MODE="0660"

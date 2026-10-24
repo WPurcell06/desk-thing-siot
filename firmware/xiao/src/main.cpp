@@ -11,9 +11,12 @@
 #ifdef WITH_CAM
 #include "cam_server.h"  // env `combo` only: adds the Wi-Fi camera. `bench` never includes it.
 #endif
+#ifdef WITH_USBCAM
+#include "cam_usb.h"  // env `bench`: camera over USB for the Pi, off until `cam on`
+#endif
 
 #define FW_NAME "xiao-bench"
-#define FW_VERSION "0.1.0"
+#define FW_VERSION "0.2.0"
 
 static const uint32_t RADAR_BAUD = 256000;
 static const uint32_t EMIT_MIN_MS = 100;  // cap JSON output at 10 Hz
@@ -410,15 +413,24 @@ static void hello() {
   Serial.printf("{\"type\":\"hello\",\"fw\":\"%s\",\"version\":\"%s\"}\n", FW_NAME, FW_VERSION);
 }
 
+static const char* camState() {
+#ifdef WITH_USBCAM
+  return usbCamOn ? "true" : "false";
+#else
+  return "null";
+#endif
+}
+
 static void handleLine(String line) {
   line.trim();
   if (!line.length()) return;
   String lc = line;
   lc.toLowerCase();
+  if (lc.startsWith("radar ")) lc = lc.substring(6);  // "radar raw on", "radar cfg?" aliases
 
   if (lc == "ping") {
-    Serial.printf("{\"type\":\"pong\",\"t\":%lu,\"frames\":%lu,\"bad\":%lu}\n", millis(),
-                  (unsigned long)goodFrames, (unsigned long)badFrames);
+    Serial.printf("{\"type\":\"pong\",\"t\":%lu,\"frames\":%lu,\"bad\":%lu,\"cam\":%s}\n", millis(),
+                  (unsigned long)goodFrames, (unsigned long)badFrames, camState());
   } else if (lc == "hello") {
     hello();
   } else if (lc == "raw on" || lc == "raw off") {
@@ -485,12 +497,20 @@ static void handleLine(String line) {
 #else
     Serial.println("{\"type\":\"wifi\",\"ok\":false,\"msg\":\"this firmware has no Wi-Fi\"}");
 #endif
+#ifdef WITH_USBCAM
+  } else if (lc == "cam on" || lc == "cam off") {
+    usbCamSet(lc == "cam on");
+  } else if (lc.startsWith("cam res ")) {
+    usbCamRes(lc.substring(8));
+  } else if (lc.startsWith("cam ") && usbCamTune(lc)) {
   } else if (lc == "snap") {
-    // TODO(camera): init OV2640/OV5640 here and return a JPEG (e.g. length-prefixed
-    // binary on a dedicated framing, or base64 in an NDJSON line). Camera is not touched yet.
-    Serial.println("{\"type\":\"error\",\"msg\":\"snap not implemented yet\"}");
+    usbSnap();
+#else
+  } else if (lc == "snap") {
+    Serial.println("{\"type\":\"error\",\"msg\":\"no USB camera in this firmware\"}");
+#endif
   } else {
-    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|res?|res 0.2|res 0.75|ares?|ares on|off|ares ENTER LEAVE DWELL|filt?|filt on|off|filt T A D ON OFF TRAVEL|wifi?|snap\"}\n");
+    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|res?|res 0.2|res 0.75|ares?|ares on|off|ares ENTER LEAVE DWELL|filt?|filt on|off|filt T A D ON OFF TRAVEL|wifi?|cam on|cam off|cam res qvga|vga|svga|cam fps N|cam q N|cam bright N|cam contrast N|snap\"}\n");
   }
 }
 
@@ -500,6 +520,7 @@ void setup() {
   while (!Serial && millis() - t0 < 2000) delay(10);
   Serial1.setRxBufferSize(1024);
   Serial1.begin(RADAR_BAUD, SERIAL_8N1, RADAR_RX, RADAR_TX);
+  Serial.setTxTimeoutMs(200);  // never wedge the radar loop if the host stops reading
   hello();
 #ifdef WITH_CAM
   camBegin();
@@ -509,6 +530,9 @@ void setup() {
 void loop() {
   pumpRadar();
   autoResTick();
+#ifdef WITH_USBCAM
+  usbCamLoop();
+#endif
 #ifdef WITH_CAM
   camLoop();
 #endif
