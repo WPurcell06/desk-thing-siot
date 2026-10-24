@@ -143,9 +143,11 @@ def main():
             if edge: hist = []
             else: hist.append((now, pos)); hist = hist[-4:]
             v = (pos - hist[0][1]) / (now - hist[0][0]) if len(hist) == 4 and now > hist[0][0] else 0.0   # signed steps/s
-            if abs(tel["load"]) > a.load_max:
+            # Blocked = high drive AND not moving. A hard snap legitimately drives at 100% load while it is moving (the servo's
+            # slow direction does), so speed must be near zero for the alarm to count.
+            if abs(tel["load"]) > a.load_max and abs(v) < 40:
                 blocked = blocked or now
-                if now - blocked > 0.3: failed(f"load {tel['load']}: something is blocking it, dropping torque"); break
+                if now - blocked > 0.5: failed(f"load {tel['load']} with no movement: something is blocking it, dropping torque"); break
             else:
                 blocked = None
             det = dets[idx][1]
