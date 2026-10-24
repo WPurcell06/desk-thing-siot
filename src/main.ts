@@ -3,12 +3,14 @@ import { subscribe, isTauri, Snapshot } from "./api";
 import { homePage } from "./pages/home";
 import { touchPage } from "./pages/touch";
 import { systemPage } from "./pages/system";
+import { radarPage } from "./pages/radar";
 
 export interface Page { el: HTMLElement; update?(s: Snapshot): void; destroy?(): void }
 const pages: Record<string, { title: string; make: () => Page }> = {
   home: { title: "Desk Hub Bench", make: homePage },
   touch: { title: "Touch test", make: touchPage },
   system: { title: "System", make: systemPage },
+  radar: { title: "Radar", make: radarPage },
 };
 
 const app = document.getElementById("app")!;

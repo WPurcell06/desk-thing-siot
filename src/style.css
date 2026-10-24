@@ -27,3 +27,13 @@ transition:transform .1s,background .15s}
 .stats{display:flex;flex-wrap:wrap;gap:12px}
 canvas{background:var(--panel);border-radius:14px;display:block}
 pre.log{flex:1;margin:0;background:var(--panel);border-radius:14px;padding:12px;font:13px/1.4 ui-monospace,monospace;overflow:hidden;color:var(--dim)}
+.modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:10}
+.modal .card{background:var(--panel2);border-radius:20px;padding:28px;width:560px;display:flex;flex-direction:column;gap:12px}
+.modal h2{margin:0}.modal p{margin:0;color:var(--dim)}.modal .row{justify-content:flex-end;margin-top:8px}
+button.primary{background:var(--accent);color:#04101f;font-weight:700}
+button.sel{outline:2px solid var(--accent)}
+.state{font-size:44px;font-weight:800;line-height:1}
+.state.moving{color:var(--warn)}.state.still{color:var(--accent)}.state.none{color:var(--dim)}
+.side{width:420px;display:flex;flex-direction:column;gap:10px}
+.side .row{flex-wrap:wrap}.side button{min-width:0;flex:1;padding:0 12px;font-size:16px}
+.lbl{color:var(--dim);font-size:14px;margin-top:4px}

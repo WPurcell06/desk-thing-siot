@@ -6,7 +6,7 @@ export function homePage(): Page {
   const el = document.createElement("div");
   el.className = "grid";
   const tiles = new Map<string, HTMLElement>();
-  const routable = new Set(["touch", "system"]);
+  const routable = new Set(["touch", "system", "radar"]);
   return {
     el,
     update(s: Snapshot) {

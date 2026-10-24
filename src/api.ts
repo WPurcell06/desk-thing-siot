@@ -6,8 +6,52 @@ export interface SysInfo {
   throttled: string; undervolt: boolean; ip: string; ssid: string; rssi: number;
   uptime_s: number; app_rss_mb: number;
 }
-export interface Snapshot { tiles: Tile[]; sys: SysInfo; logs: string[] }
+export interface Radar {
+  presence: boolean; state: "none" | "moving" | "still" | "both"; dist_cm: number;
+  energy_move: number; energy_still: number; dist_move_cm: number; dist_still_cm: number;
+  gate_m: number | null; gate_move?: number[]; gate_still?: number[];
+}
+export interface Xiao {
+  linked: boolean; port: string; fw: string; error: string; radar: Radar | null; radar_age_ms: number;
+  cfg: { max_gate?: number; timeout_s?: number; sens_move?: number[]; sens_still?: number[]; gate_m?: number } | null;
+  cam_on: boolean | null; frames: number; bad: number; cam_frames: number;
+}
+export interface Snapshot { tiles: Tile[]; sys: SysInfo; logs: string[]; xiao: Xiao }
 type Cb = (s: Snapshot) => void;
+
+/** Send a command line to the XIAO (backend allow-lists nothing: the firmware validates). */
+export async function xiaoCmd(cmd: string): Promise<void> {
+  if (isTauri) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("xiao_cmd", { cmd });
+  } else {
+    mock.onCmd(cmd);
+  }
+}
+
+// Simulated XIAO for browser dev: a target walking in and out, pausing now and then.
+const mock = {
+  res: 0.75, maxGate: 8, timeout: 5, sens: 40, logs: ["mock mode: simulated devices"],
+  onCmd(c: string) {
+    this.logs.push(`xiao: ${c}`);
+    let m;
+    if (c === "res 0.2") this.res = 0.2; else if (c === "res 0.75") this.res = 0.75;
+    else if ((m = c.match(/^set maxgate (\d+) (\d+)/))) { this.maxGate = +m[1]; this.timeout = +m[2]; }
+    else if ((m = c.match(/^set sens all (\d+)/))) this.sens = +m[1];
+  },
+  radar(t: number): Radar {
+    const maxM = 9 * this.res, phase = t % 40;
+    const walking = phase < 14 || (phase > 22 && phase < 34);
+    const dist = Math.min(maxM - 0.1, Math.max(0.4, maxM * (0.5 + 0.4 * Math.sin(t / 4.5))));
+    const away = phase >= 34;
+    const gates = (e: number) => Array.from({ length: 9 }, (_, i) => away ? 0 : Math.max(0, Math.round(e * Math.exp(-Math.pow(i * this.res - dist, 2) / 0.3) + Math.random() * 3)));
+    return {
+      presence: !away, state: away ? "none" : walking ? "moving" : "still", dist_cm: away ? 0 : Math.round(dist * 100),
+      energy_move: walking ? 80 : 0, energy_still: away ? 0 : 60, dist_move_cm: Math.round(dist * 100), dist_still_cm: Math.round(dist * 100),
+      gate_m: this.res, gate_move: gates(walking ? 90 : 5), gate_still: gates(60),
+    };
+  },
+};
 
 export const isTauri = "__TAURI_INTERNALS__" in window;
 
@@ -19,18 +63,18 @@ export async function subscribe(cb: Cb): Promise<void> {
   }
   document.body.classList.add("dev");
   const t0 = performance.now();
-  const logs: string[] = ["mock mode: simulated devices"];
   setInterval(() => {
     const t = (performance.now() - t0) / 1000;
-    const dist = 1.5 + Math.sin(t / 3) * 1.1;
+    const radar = mock.radar(t);
+    const dist = radar.dist_cm / 100;
     const sys: SysInfo = {
       cpu_temp: 52 + Math.sin(t / 5) * 4, cpu_load: 0.3 + Math.abs(Math.sin(t / 7)) * 0.4,
       ram_used_mb: 240 + Math.sin(t) * 5, ram_total_mb: 906, throttled: "0x0", undervolt: false,
       ip: "192.0.2.10", ssid: "mock-wifi", rssi: -55, uptime_s: t + 3600, app_rss_mb: 95,
     };
     const tiles: Tile[] = [
-      { id: "xiao", name: "XIAO link", status: "off", headline: "Not connected" },
-      { id: "radar", name: "Radar", status: "off", headline: `${dist.toFixed(2)} m (mock)` },
+      { id: "xiao", name: "XIAO link", status: "ok", headline: "xiao-bench 0.2.0 (mock)" },
+      { id: "radar", name: "Radar", status: "ok", headline: radar.presence ? `${radar.state} ${dist.toFixed(1)} m` : "Away" },
       { id: "camera", name: "Camera", status: "off", headline: "Off" },
       { id: "colour", name: "Colour sensor", status: "off", headline: "Awaiting wiring" },
       { id: "servo", name: "Servo", status: "off", headline: "Awaiting wiring" },
@@ -38,7 +82,12 @@ export async function subscribe(cb: Cb): Promise<void> {
       { id: "touch", name: "Touch", status: "ok", headline: "Multi-touch test" },
       { id: "system", name: "System", status: "ok", headline: `${sys.cpu_temp.toFixed(0)} °C` },
     ];
-    if (logs.length > 30) logs.shift();
-    cb({ tiles, sys, logs: [...logs] });
+    const xiao: Xiao = {
+      linked: true, port: "/dev/xiao (mock)", fw: "xiao-bench 0.2.0", error: "", radar, radar_age_ms: 0,
+      cfg: { max_gate: mock.maxGate, timeout_s: mock.timeout, sens_move: Array(9).fill(mock.sens), sens_still: Array(9).fill(mock.sens), gate_m: mock.res },
+      cam_on: false, frames: Math.floor(t * 10), bad: 0, cam_frames: 0,
+    };
+    while (mock.logs.length > 30) mock.logs.shift();
+    cb({ tiles, sys, logs: [...mock.logs], xiao });
   }, 100);
 }
