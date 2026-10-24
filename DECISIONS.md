@@ -1,0 +1,5 @@
+# Decisions
+
+- 2026-10-24: Radar parser is hand-written from the manual rather than using Seeed's `mmwave_for_XIAO` library (SoftwareSerial at 9600 via phone app, stack-array overrun in `getStatus()`). Radar on D2 (RX) / D3 (TX) at 256000 baud, verified.
+- 2026-10-24: XIAO talks USB serial only (NDJSON, 10 Hz cap); Wi-Fi/BT never initialised so it can be a Pi co-processor. Camera stays untouched; `snap` is a stub.
+- 2026-10-24: Toolchain is PlatformIO CLI via `uv tool`; Python deps live in `.venv/` in this repo.

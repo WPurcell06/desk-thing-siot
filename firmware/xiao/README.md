@@ -1,0 +1,99 @@
+# XIAO ESP32S3 Sense + 24GHz mmWave bench firmware
+
+Reads the Seeed "24GHz mmWave for XIAO" (Human Static Presence, LD2410-family) radar and prints
+newline-delimited JSON over USB serial. No Wi-Fi, no Bluetooth (neither stack is initialised).
+
+## Findings (verified on the bench, 24 Oct 2026)
+
+| Item | Value |
+|---|---|
+| Radar | Seeed 24GHz mmWave for XIAO, FMCW 24-24.25 GHz, LD2410-style protocol. Radar firmware reports `V2.04.23022511` |
+| UART | **256000 baud, 8N1**, 3.3V TTL |
+| Pins | **XIAO RX = D2, XIAO TX = D3** (worked first time, no swap needed) |
+| Output rate | ~10 frames/s, 0 bad frames in testing |
+| Gates | 9 range gates (0-8); resolution index read back as `0` = 0.75 m/gate (so ~6.75 m max) |
+| Sources | [Seeed wiki](https://wiki.seeedstudio.com/mmwave_for_xiao/), [Arduino page](https://wiki.seeedstudio.com/mmwave_for_xiao_arduino/), [User Manual PDF](https://files.seeedstudio.com/wiki/mmwave-for-xiao/24GHz_mmWave_for_XIAO-Usermanual-V1.00.pdf) |
+
+### Frames (all multi-byte values little-endian)
+
+```
+data    F4 F3 F2 F1 | len(2) | body                          | F8 F7 F6 F5
+command FD FC FB FA | len(2) | cmd word(2) + value          | 04 03 02 01   (ACK word = cmd | 0x0100)
+
+basic body (type 0x02, len 0x0D):
+  02 AA | status | move_cm(2) | move_energy | still_cm(2) | still_energy | detect_cm(2) | 55 00
+status: 0 none, 1 moving, 2 still, 3 both
+engineering body (type 0x01, len 0x23): same, then max_move_gate, max_still_gate,
+  9 x move energy, 9 x still energy, 2 extra bytes, 55 00
+```
+
+Example from the dump: `F4F3F2F1 0D00 02 AA 02 4E00 00 4E00 4E 3700 55 00 F8F7F6F5` =
+still target, moving 78 cm / energy 0, still 78 cm / energy 78, detect 55 cm.
+
+Config commands used: `FF` enable config, `FE` end config, `60` max gate + timeout, `61` read params,
+`62`/`63` engineering on/off, `64` per-gate sensitivity, `A0` firmware version, `AB` resolution.
+Config values are stored in the radar (survive power cycles) except engineering mode.
+
+### Quirks
+
+- **The "detection distance" field is often 0 or differs from the per-target distances** (e.g. detect 55 cm
+  vs target 78 cm). `dist_cm` uses detect if non-zero, otherwise moving, otherwise still. The raw values are
+  also emitted as `detect_cm`, `dist_move_cm`, `dist_still_cm`.
+- The manual contradicts itself on the resolution default (Table 8 vs its footnote); read it with `cfg?`.
+- Gates 0 and 1 cannot have a still sensitivity (reads back 0).
+- While a config command is being processed the radar pauses data frames for a moment; the output has a
+  short gap after `cfg?` / `set ...`.
+- Seeed's Arduino library (`limengdu/mmwave_for_XIAO`) was **not used**: it needs SoftwareSerial at 9600
+  (reconfigured with a phone app), and `getStatus()` copies a frame into a stack array with indices that
+  start at `startIndex`, which overruns when a frame does not start at byte 0. This parser is ~100 lines.
+
+## Build and flash
+
+PlatformIO CLI (installed with `uv tool install platformio --with intelhex`).
+
+```bash
+cd firmware/xiao
+pio run -e bench -t upload --upload-port /dev/cu.usbmodemXXXX    # parser firmware
+pio run -e raw   -t upload --upload-port /dev/cu.usbmodemXXXX    # raw hex dump + RX/TX auto-swap
+```
+
+Board config: `seeed_xiao_esp32s3`, USB CDC on boot, PSRAM `qio_opi` (8 MB OPI, reserved for the camera).
+If upload cannot find the board: hold **B**, tap **R**, release **B**; after flashing press **R**.
+
+## Serial protocol (115200, USB CDC; baud is ignored)
+
+Output, one JSON object per line:
+
+```json
+{"type":"hello","fw":"xiao-bench","version":"0.1.0"}
+{"t":2182,"type":"radar","presence":true,"state":"still","dist_cm":55,"energy_move":0,"energy_still":73,"dist_move_cm":78,"dist_still_cm":78,"detect_cm":55}
+```
+
+With `eng on` each radar line also has `"gate_move":[9 values]` and `"gate_still":[9 values]` (0-100 energy per 0.75 m gate).
+
+Commands (one per line):
+
+| Command | Does |
+|---|---|
+| `ping` | `{"type":"pong","t":..,"frames":..,"bad":..}` |
+| `hello` | re-print the hello line |
+| `raw on` / `raw off` | also emit every valid frame as `{"type":"raw","hex":"F4F3..."}` |
+| `cfg?` | read radar firmware, max gates, per-gate sensitivities, timeout, resolution |
+| `eng on` / `eng off` | engineering mode (per-gate energies in every frame) |
+| `set maxgate <2-8> <timeout_s>` | max range gate and no-one delay (stored in radar) |
+| `set sens <0-8\|all> <move 0-100> <still 0-100>` | per-gate sensitivity (stored in radar) |
+| `snap` | placeholder: camera not implemented. See `TODO(camera)` in `src/main.cpp` |
+
+## Tuning (what each setting does)
+
+- **Presence flickers / false positives** (fan, curtain, ceiling): raise `set sens all 40 40` or aim the board away.
+- **Misses a still person**: lower still sensitivity on the gates where you sit, e.g. `set sens 2 40 25`.
+- **Ignore the far side of the room**: `set maxgate 4 5` limits to ~3 m.
+- **"None" takes too long after leaving**: the timeout (default 5 s) is the second argument of `set maxgate`.
+- Energy is 0-100 and a gate triggers when energy exceeds its sensitivity, so *lower number = more sensitive*;
+  100 disables a gate.
+
+## Files
+
+- `src/main.cpp`: parser firmware (`bench` env). `src/raw_test.cpp`: hex dump (`raw` env).
+- `../../tools/radar_log.py`: CSV logger. `../../tools/dash.py`: web dashboard.

@@ -1,0 +1,301 @@
+// XIAO ESP32S3 Sense bench firmware: 24GHz mmWave radar (LD2410-family) -> NDJSON over USB.
+//
+// Protocol source: "24GHz mmWave Sensor for XIAO - Human Static Presence User Manual V1.00"
+//   https://files.seeedstudio.com/wiki/mmwave-for-xiao/24GHz_mmWave_for_XIAO-Usermanual-V1.00.pdf
+//   data frames   F4 F3 F2 F1 | len(2, LE) | body | F8 F7 F6 F5
+//   command/ACK   FD FC FB FA | len(2, LE) | body | 04 03 02 01
+// UART: 256000 8N1. Verified on this board: XIAO RX = D2, XIAO TX = D3.
+//
+// No Wi-Fi and no Bluetooth: neither stack is ever initialised. USB CDC only.
+#include <Arduino.h>
+
+#define FW_NAME "xiao-bench"
+#define FW_VERSION "0.1.0"
+
+static const uint32_t RADAR_BAUD = 256000;
+static const uint32_t EMIT_MIN_MS = 100;  // cap JSON output at 10 Hz
+static const int RADAR_RX = D2;
+static const int RADAR_TX = D3;
+
+static const uint8_t HDR_DATA[4] = {0xF4, 0xF3, 0xF2, 0xF1};
+static const uint8_t TAIL_DATA[4] = {0xF8, 0xF7, 0xF6, 0xF5};
+static const uint8_t HDR_CMD[4] = {0xFD, 0xFC, 0xFB, 0xFA};
+static const uint8_t TAIL_CMD[4] = {0x04, 0x03, 0x02, 0x01};
+
+// ---- frame parser -----------------------------------------------------------
+
+static const size_t MAX_BODY = 80;  // longest real frame is 35 bytes
+static uint8_t fbuf[4 + 2 + MAX_BODY + 4];
+
+enum ParseState { SYNC, LEN, BODY, TAIL };
+static ParseState st = SYNC;
+static bool frameIsCmd = false;
+static size_t fidx = 0, flen = 0;
+static uint8_t win[4];
+
+static bool rawOn = false;
+static uint32_t badFrames = 0, goodFrames = 0, lastEmit = 0;
+
+// last command ACK (word & status filled by handleCmdFrame)
+static volatile bool ackReady = false;
+static uint16_t ackWord = 0;
+static uint8_t ackBody[MAX_BODY];
+static size_t ackLen = 0;
+
+static bool match4(const uint8_t* a, const uint8_t* b) { return memcmp(a, b, 4) == 0; }
+
+static void printHex(const uint8_t* p, size_t n) {
+  for (size_t i = 0; i < n; i++) Serial.printf("%02X", p[i]);
+}
+
+static void emitRadar(const uint8_t* b, size_t len, bool eng) {
+  uint8_t status = b[2];
+  uint16_t mvCm = b[3] | (b[4] << 8);
+  uint8_t mvEn = b[5];
+  uint16_t stCm = b[6] | (b[7] << 8);
+  uint8_t stEn = b[8];
+  uint16_t detCm = b[9] | (b[10] << 8);
+
+  const char* state = status == 0 ? "none" : status == 1 ? "moving" : status == 2 ? "still" : "both";
+  // The "detection distance" field is often 0 even with a target, so fall back to the
+  // per-target distances (moving wins when both are present).
+  uint16_t dist = detCm;
+  if (dist == 0 && (status & 1)) dist = mvCm;
+  if (dist == 0 && (status & 2)) dist = stCm;
+
+  Serial.printf(
+      "{\"t\":%lu,\"type\":\"radar\",\"presence\":%s,\"state\":\"%s\",\"dist_cm\":%u,"
+      "\"energy_move\":%u,\"energy_still\":%u,\"dist_move_cm\":%u,\"dist_still_cm\":%u,"
+      "\"detect_cm\":%u",
+      millis(), status ? "true" : "false", state, dist, mvEn, stEn, mvCm, stCm, detCm);
+  if (eng && len >= 31) {
+    Serial.printf(",\"gate_move\":[");
+    for (int i = 0; i < 9; i++) Serial.printf(i ? ",%u" : "%u", b[13 + i]);
+    Serial.printf("],\"gate_still\":[");
+    for (int i = 0; i < 9; i++) Serial.printf(i ? ",%u" : "%u", b[22 + i]);
+    Serial.printf("]");
+  }
+  Serial.println("}");
+}
+
+static void handleDataFrame(const uint8_t* body, size_t len) {
+  // body: type, 0xAA, <target data>, 0x55, 0x00
+  if (len < 13 || body[1] != 0xAA || body[len - 2] != 0x55) { badFrames++; return; }
+  bool eng = body[0] == 0x01;
+  if (!eng && body[0] != 0x02) { badFrames++; return; }
+  goodFrames++;
+  uint32_t now = millis();
+  if (now - lastEmit < EMIT_MIN_MS) return;
+  lastEmit = now;
+  emitRadar(body, len, eng);
+}
+
+static void handleCmdFrame(const uint8_t* body, size_t len) {
+  if (len < 4) { badFrames++; return; }
+  ackWord = body[0] | (body[1] << 8);
+  ackLen = len;
+  memcpy(ackBody, body, len);
+  ackReady = true;
+}
+
+static void feed(uint8_t b) {
+  switch (st) {
+    case SYNC:
+      memmove(win, win + 1, 3);
+      win[3] = b;
+      if (match4(win, HDR_DATA) || match4(win, HDR_CMD)) {
+        frameIsCmd = match4(win, HDR_CMD);
+        memcpy(fbuf, win, 4);
+        fidx = 4;
+        st = LEN;
+      }
+      break;
+    case LEN:
+      fbuf[fidx++] = b;
+      if (fidx == 6) {
+        flen = fbuf[4] | (fbuf[5] << 8);
+        if (flen < 2 || flen > MAX_BODY) { badFrames++; st = SYNC; memset(win, 0, 4); }
+        else st = BODY;
+      }
+      break;
+    case BODY:
+      fbuf[fidx++] = b;
+      if (fidx == 6 + flen) st = TAIL;
+      break;
+    case TAIL:
+      fbuf[fidx++] = b;
+      if (fidx == 6 + flen + 4) {
+        const uint8_t* tail = frameIsCmd ? TAIL_CMD : TAIL_DATA;
+        if (match4(fbuf + 6 + flen, tail)) {
+          if (rawOn) {
+            Serial.printf("{\"t\":%lu,\"type\":\"raw\",\"hex\":\"", millis());
+            printHex(fbuf, fidx);
+            Serial.println("\"}");
+          }
+          if (frameIsCmd) handleCmdFrame(fbuf + 6, flen);
+          else handleDataFrame(fbuf + 6, flen);
+        } else {
+          badFrames++;
+        }
+        st = SYNC;
+        memset(win, 0, 4);
+      }
+      break;
+  }
+}
+
+static void pumpRadar() {
+  while (Serial1.available()) feed((uint8_t)Serial1.read());
+}
+
+// ---- radar commands (manual section 2.2) ----------------------------------------
+
+static void sendCmd(uint16_t word, const uint8_t* val, size_t n) {
+  uint16_t len = 2 + n;
+  Serial1.write(HDR_CMD, 4);
+  Serial1.write((uint8_t)(len & 0xFF));
+  Serial1.write((uint8_t)(len >> 8));
+  Serial1.write((uint8_t)(word & 0xFF));
+  Serial1.write((uint8_t)(word >> 8));
+  if (n) Serial1.write(val, n);
+  Serial1.write(TAIL_CMD, 4);
+  Serial1.flush();
+}
+
+// Send a command and wait for its ACK. Returns true if the radar ACKed with status 0.
+static bool cmd(uint16_t word, const uint8_t* val = nullptr, size_t n = 0, uint32_t waitMs = 400) {
+  ackReady = false;
+  sendCmd(word, val, n);
+  uint32_t t0 = millis();
+  while (millis() - t0 < waitMs) {
+    pumpRadar();
+    if (ackReady && ackWord == (word | 0x0100)) return ackLen >= 4 && ackBody[2] == 0 && ackBody[3] == 0;
+    if (ackReady) ackReady = false;  // stale ACK for another word
+  }
+  return false;
+}
+
+static bool cfgBegin() {
+  const uint8_t v[2] = {0x01, 0x00};
+  return cmd(0x00FF, v, 2);
+}
+static bool cfgEnd() { return cmd(0x00FE); }
+
+static void printCfg() {
+  if (!cfgBegin()) {
+    Serial.println("{\"type\":\"cfg\",\"ok\":false,\"error\":\"no ACK to enable-config (radar busy or not responding)\"}");
+    return;
+  }
+  Serial.printf("{\"t\":%lu,\"type\":\"cfg\",\"ok\":true", millis());
+
+  if (cmd(0x00A0) && ackLen >= 12) {  // body: word(2) status(2) fwtype(2) major(2) minor(4)
+    uint32_t minor = ackBody[8] | (ackBody[9] << 8) | (ackBody[10] << 16) | ((uint32_t)ackBody[11] << 24);
+    Serial.printf(",\"radar_fw\":\"V%X.%02X.%08lX\"", ackBody[7], ackBody[6], (unsigned long)minor);
+  }
+  if (cmd(0x0061) && ackLen >= 28) {  // status(2) 0xAA N maxMove maxStill moveSens[9] stillSens[9] dur(2)
+    const uint8_t* p = ackBody + 4;
+    if (p[0] == 0xAA) {
+      Serial.printf(",\"max_gate\":%u,\"max_move_gate\":%u,\"max_still_gate\":%u", p[1], p[2], p[3]);
+      Serial.print(",\"sens_move\":[");
+      for (int i = 0; i < 9; i++) Serial.printf(i ? ",%u" : "%u", p[4 + i]);
+      Serial.print("],\"sens_still\":[");
+      for (int i = 0; i < 9; i++) Serial.printf(i ? ",%u" : "%u", p[13 + i]);
+      Serial.printf("],\"timeout_s\":%u", p[22] | (p[23] << 8));
+    }
+  }
+  if (cmd(0x00AB) && ackLen >= 6) {
+    uint16_t r = ackBody[4] | (ackBody[5] << 8);
+    Serial.printf(",\"resolution_idx\":%u", r);
+  }
+  Serial.println("}");
+  cfgEnd();
+}
+
+// Engineering mode adds per-gate energies to every frame (needed for the radar visualisation).
+static void setEngineering(bool on) {
+  bool ok = cfgBegin() && cmd(on ? 0x0062 : 0x0063);
+  cfgEnd();
+  Serial.printf("{\"type\":\"ack\",\"cmd\":\"eng\",\"ok\":%s,\"on\":%s}\n", ok ? "true" : "false", on ? "true" : "false");
+}
+
+// set maxgate <2-8> <timeout_s>
+static void setMaxGate(int gate, uint32_t timeoutS) {
+  uint8_t v[18] = {0x00, 0x00, (uint8_t)gate, 0, 0, 0, 0x01, 0x00, (uint8_t)gate, 0, 0, 0,
+                   0x02, 0x00, (uint8_t)timeoutS, (uint8_t)(timeoutS >> 8), 0, 0};
+  bool ok = cfgBegin() && cmd(0x0060, v, sizeof v);
+  cfgEnd();
+  Serial.printf("{\"type\":\"ack\",\"cmd\":\"set maxgate\",\"ok\":%s}\n", ok ? "true" : "false");
+}
+
+// set sens <gate 0-8|all> <move 0-100> <still 0-100>
+static void setSens(int gate, int mv, int st2) {
+  uint32_t g = gate < 0 ? 0xFFFF : gate;
+  uint8_t v[18] = {0x00, 0x00, (uint8_t)g, (uint8_t)(g >> 8), 0, 0, 0x01, 0x00, (uint8_t)mv, 0, 0, 0,
+                   0x02, 0x00, (uint8_t)st2, 0, 0, 0};
+  bool ok = cfgBegin() && cmd(0x0064, v, sizeof v);
+  cfgEnd();
+  Serial.printf("{\"type\":\"ack\",\"cmd\":\"set sens\",\"ok\":%s}\n", ok ? "true" : "false");
+}
+
+// ---- USB serial commands ------------------------------------------------------------
+
+static void hello() {
+  Serial.printf("{\"type\":\"hello\",\"fw\":\"%s\",\"version\":\"%s\"}\n", FW_NAME, FW_VERSION);
+}
+
+static void handleLine(String line) {
+  line.trim();
+  if (!line.length()) return;
+  String lc = line;
+  lc.toLowerCase();
+
+  if (lc == "ping") {
+    Serial.printf("{\"type\":\"pong\",\"t\":%lu,\"frames\":%lu,\"bad\":%lu}\n", millis(),
+                  (unsigned long)goodFrames, (unsigned long)badFrames);
+  } else if (lc == "hello") {
+    hello();
+  } else if (lc == "raw on" || lc == "raw off") {
+    rawOn = lc == "raw on";
+    Serial.printf("{\"type\":\"ack\",\"cmd\":\"raw\",\"on\":%s}\n", rawOn ? "true" : "false");
+  } else if (lc == "cfg?") {
+    printCfg();
+  } else if (lc == "eng on" || lc == "eng off") {
+    setEngineering(lc == "eng on");
+  } else if (lc.startsWith("set maxgate ")) {
+    int g = 0; unsigned long s = 0;
+    if (sscanf(lc.c_str(), "set maxgate %d %lu", &g, &s) == 2 && g >= 2 && g <= 8) setMaxGate(g, s);
+    else Serial.println("{\"type\":\"error\",\"msg\":\"usage: set maxgate <2-8> <timeout_s>\"}");
+  } else if (lc.startsWith("set sens ")) {
+    char gs[8]; int m = 0, s = 0;
+    if (sscanf(lc.c_str(), "set sens %7s %d %d", gs, &m, &s) == 3 && m >= 0 && m <= 100 && s >= 0 && s <= 100) {
+      int g = strcmp(gs, "all") == 0 ? -1 : atoi(gs);
+      if (g >= -1 && g <= 8) { setSens(g, m, s); return; }
+    }
+    Serial.println("{\"type\":\"error\",\"msg\":\"usage: set sens <0-8|all> <move 0-100> <still 0-100>\"}");
+  } else if (lc == "snap") {
+    // TODO(camera): init OV2640/OV5640 here and return a JPEG (e.g. length-prefixed
+    // binary on a dedicated framing, or base64 in an NDJSON line). Camera is not touched yet.
+    Serial.println("{\"type\":\"error\",\"msg\":\"snap not implemented yet\"}");
+  } else {
+    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|snap\"}\n");
+  }
+}
+
+void setup() {
+  Serial.begin(115200);  // USB CDC; baud is ignored
+  uint32_t t0 = millis();
+  while (!Serial && millis() - t0 < 2000) delay(10);
+  Serial1.setRxBufferSize(1024);
+  Serial1.begin(RADAR_BAUD, SERIAL_8N1, RADAR_RX, RADAR_TX);
+  hello();
+}
+
+void loop() {
+  pumpRadar();
+  static String line;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') { handleLine(line); line = ""; }
+    else if (line.length() < 80) line += c;
+  }
+}
