@@ -5,6 +5,7 @@ import { touchPage } from "./pages/touch";
 import { systemPage } from "./pages/system";
 import { radarPage } from "./pages/radar";
 import { cameraPage } from "./pages/camera";
+import { colourPage } from "./pages/colour";
 
 export interface Page { el: HTMLElement; update?(s: Snapshot): void; destroy?(): void }
 const pages: Record<string, { title: string; make: () => Page }> = {
@@ -13,6 +14,7 @@ const pages: Record<string, { title: string; make: () => Page }> = {
   system: { title: "System", make: systemPage },
   radar: { title: "Radar", make: radarPage },
   camera: { title: "Camera", make: cameraPage },
+  colour: { title: "Colour sensor", make: colourPage },
 };
 
 const app = document.getElementById("app")!;

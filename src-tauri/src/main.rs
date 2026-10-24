@@ -1,5 +1,6 @@
 // Bench backend: one module per component, each pushes into a shared snapshot
 // that is emitted to the UI at 10 Hz. A missing device shows grey, never a crash.
+mod colour;
 mod config;
 mod system;
 mod xiao;
@@ -13,7 +14,7 @@ use tauri::Emitter;
 struct Tile { id: &'static str, name: &'static str, status: &'static str, headline: String }
 
 #[derive(Serialize, Clone)]
-struct Snapshot { tiles: Vec<Tile>, sys: system::SysInfo, logs: Vec<String>, xiao: xiao::XiaoState }
+struct Snapshot { tiles: Vec<Tile>, sys: system::SysInfo, logs: Vec<String>, xiao: xiao::XiaoState, colour: colour::ColourState }
 
 #[tauri::command]
 fn xiao_cmd(cmd: String, h: tauri::State<xiao::XiaoHandle>) -> Result<(), String> { h.send(&cmd) }
@@ -32,6 +33,16 @@ fn radar_tile(x: &xiao::XiaoState) -> Tile {
     tile("radar", "Radar", "ok", &head)
 }
 
+fn colour_tile(c: &colour::ColourState) -> Tile {
+    if !c.enabled { return tile("colour", "Colour sensor", "off", "Disabled"); }
+    if !c.present {
+        let off = c.error.is_empty() || c.error == "not detected";
+        return tile("colour", "Colour sensor", if off { "off" } else { "err" }, if off { "Not detected" } else { &c.error });
+    }
+    let h = match c.cct { Some(k) => format!("{:.0} lx · {:.0} K", c.lux, k), None => format!("{:.1} lx", c.lux) };
+    tile("colour", "Colour sensor", "ok", &h)
+}
+
 fn camera_tile(x: &xiao::XiaoState) -> Tile {
     match (x.linked, x.cam_on) {
         (false, _) => tile("camera", "Camera", "off", "No XIAO"),
@@ -41,7 +52,9 @@ fn camera_tile(x: &xiao::XiaoState) -> Tile {
 }
 
 fn main() {
-    let xh = xiao::spawn(config::load().xiao.port);
+    let cfg = config::load();
+    let xh = xiao::spawn(cfg.xiao.port);
+    let ch = colour::spawn(cfg.colour);
     tauri::Builder::default()
         .manage(xh.clone())
         .invoke_handler(tauri::generate_handler![xiao_cmd])
@@ -72,6 +85,7 @@ fn main() {
                     tick.tick().await;
                     for e in xh.drain_events() { logs.push_back(e); if logs.len() > 30 { logs.pop_front(); } }
                     let x = xh.snapshot();
+                    let col = ch.lock().unwrap().clone();
                     if n % 10 == 0 { sys = system::read(n % 50 == 0).await; }
                     n += 1;
                     if sys.undervolt && logs.back().map(|l| !l.contains("under-voltage")).unwrap_or(true) {
@@ -82,13 +96,13 @@ fn main() {
                         tile("xiao", "XIAO link", if x.linked { "ok" } else { "off" }, &if x.linked { x.fw.clone() } else { x.error.clone() }),
                         radar_tile(&x),
                         camera_tile(&x),
-                        tile("colour", "Colour sensor", "off", "Awaiting wiring"),
+                        colour_tile(&col),
                         tile("servo", "Servo", "off", "Awaiting wiring"),
                         tile("radio", "Radio", "off", "Awaiting hardware"),
                         tile("touch", "Touch", "ok", "Multi-touch test"),
                         tile("system", "System", if sys.undervolt { "warn" } else { "ok" }, &format!("{:.0} °C", sys.cpu_temp)),
                     ];
-                    let _ = handle.emit("bench://snapshot", Snapshot { tiles, sys: sys.clone(), logs: logs.iter().cloned().collect(), xiao: x });
+                    let _ = handle.emit("bench://snapshot", Snapshot { tiles, sys: sys.clone(), logs: logs.iter().cloned().collect(), xiao: x, colour: col });
                 }
             });
             Ok(())

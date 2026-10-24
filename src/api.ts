@@ -16,7 +16,11 @@ export interface Xiao {
   cfg: { max_gate?: number; timeout_s?: number; sens_move?: number[]; sens_still?: number[]; gate_m?: number } | null;
   cam_on: boolean | null; frames: number; bad: number; cam_frames: number;
 }
-export interface Snapshot { tiles: Tile[]; sys: SysInfo; logs: string[]; xiao: Xiao }
+export interface Colour {
+  enabled: boolean; present: boolean; addr: number; error: string; lux: number;
+  x: number | null; y: number | null; cct: number | null; ch: number[]; age_ms: number;
+}
+export interface Snapshot { tiles: Tile[]; sys: SysInfo; logs: string[]; xiao: Xiao; colour: Colour }
 type Cb = (s: Snapshot) => void;
 
 export interface Frame { seq: number; w: number; h: number; len: number; src: string }
@@ -51,6 +55,14 @@ const mock = {
     else if (c === "res 0.2") this.res = 0.2; else if (c === "res 0.75") this.res = 0.75;
     else if ((m = c.match(/^set maxgate (\d+) (\d+)/))) { this.maxGate = +m[1]; this.timeout = +m[2]; }
     else if ((m = c.match(/^set sens all (\d+)/))) this.sens = +m[1];
+  },
+  // Simulated lamp: CCT drifts between warm and cool, with a "cover the sensor" gap every 30 s.
+  colour(t: number): Colour {
+    const covered = t % 30 > 24, k = 4200 + 2300 * Math.sin(t / 7);
+    const x = 0.3127 + (k < 6500 ? 0.12 : 0.0) * (6500 - k) / 2300 * 0.9, y = 0.329 + (x - 0.3127) * 0.25;
+    const lux = covered ? 0.2 : 250 + 120 * Math.sin(t / 3);
+    return { enabled: true, present: true, addr: 0x44, error: "", lux, x: covered ? null : x, y: covered ? null : y,
+      cct: covered ? null : k, ch: [lux * 40, lux / 2.15e-3, lux * 30, lux * 90], age_ms: 0 };
   },
   radar(t: number): Radar {
     const maxM = 9 * this.res, phase = t % 40;
@@ -109,7 +121,7 @@ export async function subscribe(cb: Cb): Promise<void> {
       { id: "xiao", name: "XIAO link", status: "ok", headline: "xiao-bench 0.2.0 (mock)" },
       { id: "radar", name: "Radar", status: "ok", headline: radar.presence ? `${radar.state} ${dist.toFixed(1)} m` : "Away" },
       { id: "camera", name: "Camera", status: mock.camOn ? "ok" : "off", headline: mock.camOn ? "Live" : "Off" },
-      { id: "colour", name: "Colour sensor", status: "off", headline: "Awaiting wiring" },
+      { id: "colour", name: "Colour sensor", status: "ok", headline: `${mock.colour(t).lux.toFixed(0)} lx (mock)` },
       { id: "servo", name: "Servo", status: "off", headline: "Awaiting wiring" },
       { id: "radio", name: "Radio", status: "off", headline: "Awaiting hardware" },
       { id: "touch", name: "Touch", status: "ok", headline: "Multi-touch test" },
@@ -121,6 +133,6 @@ export async function subscribe(cb: Cb): Promise<void> {
       cam_on: mock.camOn, frames: Math.floor(t * 10), bad: 0, cam_frames: 0,
     };
     while (mock.logs.length > 30) mock.logs.shift();
-    cb({ tiles, sys, logs: [...mock.logs], xiao });
+    cb({ tiles, sys, logs: [...mock.logs], xiao, colour: mock.colour(t) });
   }, 100);
 }
