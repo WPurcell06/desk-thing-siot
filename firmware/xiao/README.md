@@ -148,6 +148,22 @@ Tried on the bench, person typing about 75 cm away:
 Use 0.2 m for desk and close-range work, 0.75 m for room presence. After switching, re-run the baseline calibration:
 thresholds are per gate and the gates now mean different distances.
 
+## Adaptive resolution (`ares`)
+
+On by default. Starts wide (0.75 m gates, whole room, 0-6.75 m). When someone has been closer than `enter_cm` (160)
+for 1.5 s it switches to fine (0.2 m gates, 0-1.8 m, still detection from ~0.4 m). It returns to wide after `leave_s`
+(20) seconds with nobody detected. Fine mode cannot see past 1.8 m, so "nobody" there can also mean "across the room";
+wide mode then picks them up again. Presence is held across the ~4 s radar restart, so the indicator does not flicker.
+
+Every switch restarts the radar and rewrites its flash, so there are at least `dwell_s` (30) seconds between switches
+and at most 20 per hour. Commands: `ares?`, `ares on|off`, `ares <enter_cm 50-400> <leave_s 5-600> <dwell_s 10-3600>`.
+A manual `res 0.2|0.75` turns adaptive mode off (dashboard "Auto" button or `ares on` re-enables it). Calibration
+pauses it while it runs. Every radar line carries `gate_m` (0.2 or 0.75).
+
+Known blind spot: in wide mode a completely motionless person within ~1.5 m is invisible (gates 0-1 have no still
+energy). Walking in triggers the switch, so this only bites if the board boots, or leaves fine mode, while you sit
+perfectly still at the desk: move or wave once and it switches.
+
 ## Output filter (damping + n-tap)
 
 Raw frames flicker for someone sitting still and typing (distance spikes, `moving`/`both` flips). The firmware filters

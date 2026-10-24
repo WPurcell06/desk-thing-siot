@@ -20,7 +20,7 @@ import serial
 
 FIELDS = ["iso_time", "unix_time", "device_ms", "presence", "state", "dist_cm",
           "energy_move", "energy_still", "dist_move_cm", "dist_still_cm", "detect_cm",
-          "state_raw", "dist_raw_cm", "gate_move", "gate_still", "note"]
+          "state_raw", "dist_raw_cm", "gate_m", "gate_move", "gate_still", "note"]
 
 
 def find_port():
@@ -86,7 +86,7 @@ def main():
                     "gate_still": json.dumps(msg["gate_still"]) if "gate_still" in msg else "",
                     "note": args.note,
                 }
-                for k in ("dist_cm", "energy_move", "energy_still", "dist_move_cm", "dist_still_cm", "detect_cm", "state_raw", "dist_raw_cm"):
+                for k in ("dist_cm", "energy_move", "energy_still", "dist_move_cm", "dist_still_cm", "detect_cm", "state_raw", "dist_raw_cm", "gate_m"):
                     row[k] = msg.get(k)
                 w.writerow(row)
                 fh.flush()

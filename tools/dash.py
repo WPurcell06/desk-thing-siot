@@ -38,10 +38,11 @@ clients = []          # one queue per connected browser
 clients_lock = threading.Lock()
 ser_holder = {"ser": None}
 rec = {"fh": None, "w": None, "path": None, "rows": 0}
-last = {"radar": None, "cfg": None, "wifi": None}
+last = {"radar": None, "cfg": None, "wifi": None, "ares": None}
+ares_pref = {"on": False}
 
 FIELDS = ["iso_time", "device_ms", "presence", "state", "dist_cm", "energy_move", "energy_still",
-          "dist_move_cm", "dist_still_cm", "detect_cm", "state_raw", "dist_raw_cm", "gate_move", "gate_still"]
+          "dist_move_cm", "dist_still_cm", "detect_cm", "state_raw", "dist_raw_cm", "gate_m", "gate_move", "gate_still"]
 
 
 def broadcast(obj):
@@ -61,7 +62,23 @@ def send_line(cmd):
             pass
 
 
-cal = Calibrator(send_line, broadcast, cfg_getter=lambda: last["cfg"])
+_cal_busy = {"v": False}
+
+
+def cal_emit(d):
+    # adaptive resolution would change the gate size mid-calibration, so pause it while one runs
+    busy = d.get("mode") not in (None, "idle")
+    if busy != _cal_busy["v"]:
+        _cal_busy["v"] = busy
+        if busy:
+            ares_pref["on"] = bool((last["ares"] or {}).get("on", False))
+            send_line("ares off")
+        elif ares_pref["on"]:
+            send_line("ares on")
+    broadcast(d)
+
+
+cal = Calibrator(send_line, cal_emit, cfg_getter=lambda: last["cfg"])
 
 
 def cal_ticker():
@@ -102,6 +119,7 @@ def serial_thread(port_arg):
         send_line("eng on")
         send_line("cfg?")
         send_line("wifi?")
+        send_line("ares?")
         try:
             while True:
                 line = s.readline().decode(errors="replace").strip()
@@ -119,6 +137,11 @@ def serial_thread(port_arg):
                     last["cfg"] = msg
                 elif msg.get("type") == "wifi" and msg.get("ok"):
                     last["wifi"] = msg
+                elif msg.get("type") == "ares":
+                    last["ares"] = msg
+                elif msg.get("type") == "ack" and msg.get("cmd") == "res":
+                    send_line("cfg?")  # gate size changed: refresh what the calibrator reads
+                    send_line("ares?")
                 broadcast(msg)
         except (serial.SerialException, OSError):
             ser_holder["ser"] = None
@@ -175,7 +198,7 @@ class H(BaseHTTPRequestHandler):
             with clients_lock:
                 clients.append(q)
             try:
-                for k in ("cfg", "wifi"):
+                for k in ("cfg", "wifi", "ares"):
                     if last[k]:
                         q.put(json.dumps(last[k]))
                 self.wfile.write(b": hi\n\n")
@@ -200,7 +223,7 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         if self.path == "/cmd":
             c = str(body.get("cmd", ""))[:60]
-            allowed = ("ping", "cfg?", "wifi?", "res?", "res 0.2", "res 0.75", "filt?", "filt on", "filt off", "filt ", "eng on", "eng off", "raw on", "raw off", "set maxgate ", "set sens ")
+            allowed = ("ping", "cfg?", "wifi?", "ares?", "ares on", "ares off", "ares ", "res?", "res 0.2", "res 0.75", "filt?", "filt on", "filt off", "filt ", "eng on", "eng off", "raw on", "raw off", "set maxgate ", "set sens ")
             if any(c == a or (a.endswith(" ") and c.startswith(a)) for a in allowed):
                 send_line(c)
                 return self._json({"ok": True})
@@ -260,9 +283,19 @@ canvas{width:100%;display:block}
 button{font:inherit;background:var(--line);color:var(--ink);border:0;border-radius:8px;padding:6px 12px;cursor:pointer}
 button.rec{background:#c0392b;color:#fff}pre{margin:8px 0 0;white-space:pre-wrap;color:var(--mut);font-size:12px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.span2{grid-column:1/-1}
+.pres{display:flex;align-items:center;gap:16px;border-width:2px;transition:background .3s,border-color .3s}
+.pres .pdot{width:28px;height:28px;border-radius:50%;background:#7a8594;flex:none}
+.pres .ptxt{font-size:30px;font-weight:700;letter-spacing:.02em;line-height:1.1}.pres .psub{color:var(--mut);margin-top:2px}
+.pres.on{background:rgba(61,220,151,.14);border-color:var(--ok)}.pres.on .pdot{background:var(--ok);box-shadow:0 0 0 6px rgba(61,220,151,.25)}
+.pres.far{background:rgba(255,196,61,.14);border-color:#ffc43d}.pres.far .pdot{background:#ffc43d;box-shadow:0 0 0 6px rgba(255,196,61,.25)}
+.pres.off .ptxt{color:var(--mut)}.pres .pbadge{margin-left:auto;text-align:right;color:var(--mut);font-size:12px}
+input[type=range]{vertical-align:middle;width:140px}
 </style>
 <h1><span class=dot id=dot></span>Bench radar <span class=lab id=conn>connecting...</span></h1>
 <div class=grid>
+ <div class="card span2 pres off" id=pres><div class=pdot></div>
+  <div><div class=ptxt id=ptxt>NOT PRESENT</div><div class=psub id=psub>waiting for data</div></div>
+  <div class=pbadge><div>gate size <b id=resb>-</b></div><div id=aresb></div></div></div>
  <div class=card><canvas id=fan width=700 height=420></canvas></div>
  <div class=card>
   <div class=stats>
@@ -296,16 +329,27 @@ button.rec{background:#c0392b;color:#fff}pre{margin:8px 0 0;white-space:pre-wrap
    <button onclick="calGo('cancel')">Cancel</button></div>
   <div class=row style="margin:8px 0 0;align-items:center"><span class=lab>Gate resolution (stored in the radar, restarts it):</span>
    <button onclick="cmd('res 0.2')">0.2 m (close range, max 1.8 m)</button>
-   <button onclick="cmd('res 0.75')">0.75 m (room, max 6.75 m)</button></div>
+   <button onclick="cmd('res 0.75')">0.75 m (room, max 6.75 m)</button>
+   <button onclick="cmd('ares on')">Auto (wide until you are within 1.6 m)</button></div>
   <div id=calmsg style="margin-top:10px;font-weight:600">Idle. Baseline: leave the room (a 15 s countdown), 30 s recording.</div>
   <pre id=caltab></pre></div>
  <div class="card span2"><canvas id=ts width=1000 height=220></canvas>
-  <div class=lab>last 60 s: <span style=color:var(--mv)>moving energy</span>, <span style=color:var(--st)>still energy</span>, distance (grey, full range)</div></div>
+  <div class=lab>last 60 s, faint = raw, bold = running average: <span style=color:var(--mv)>moving energy</span>, <span style=color:var(--st)>still energy</span>, distance (grey, full range).
+   Smoothing <input id=nsl type=range min=1 max=60 value=15 oninput="nv.textContent=this.value"> <b id=nv>15</b> samples (~<span id=nsec>1.5</span> s)</div></div>
 </div>
 <script>
 const $=id=>document.getElementById(id),cs=getComputedStyle(document.documentElement);
 const col=n=>cs.getPropertyValue(n).trim();let GATE=75,MAXCM=675;
-let cur=null,hist=[],trail=[],recording=false;
+let cur=null,hist=[],trail=[],recording=false,aresOn=null,aresInfo=null,pSince=performance.now(),pLast=null,pZone=null;
+const fmtDur=s=>s<60?Math.round(s)+' s':Math.floor(s/60)+' m '+Math.round(s%60)+' s';
+function showRes(){$('resb').textContent=GATE===20?'0.2 m':'0.75 m';
+ $('aresb').textContent=aresOn===null?'':aresOn?'adaptive resolution ON (desk <'+(aresInfo&&aresInfo.enter_cm||160)/100+' m)':'adaptive resolution off (manual)'}
+function presence(m){const near=m.dist_cm<=180,zone=!m.presence?'off':near?'on':'far';
+ if(zone!==pZone||(m.presence!==pLast)){if(m.presence!==pLast)pSince=performance.now();pZone=zone;pLast=m.presence}
+ const el=$('pres');el.className='card span2 pres '+zone;const d=fmtDur((performance.now()-pSince)/1000);
+ if(!m.presence){$('ptxt').textContent='NOT PRESENT';$('psub').textContent='for '+d+(GATE===20?'  ·  desk mode only sees 0-1.8 m':'')}
+ else{$('ptxt').textContent='PRESENT';$('psub').textContent=(near?'at the desk':'in the room, further away')+'  ·  '+(m.dist_cm/100).toFixed(2)+' m  ·  '+m.state+'  ·  for '+d}
+ document.title=(m.presence?'● PRESENT':'○ away')+' · Bench radar';showRes()}
 function cmd(c){fetch('/cmd',{method:'POST',body:JSON.stringify({cmd:c})})}
 async function toggleRec(){const r=await(await fetch('/record',{method:'POST',body:JSON.stringify({on:!recording})})).json();
  recording=r.recording;$('recb').textContent=recording?'Stop ('+r.path+')':'Record CSV';$('recb').className=recording?'rec':''}
@@ -314,12 +358,15 @@ es.onmessage=e=>{const m=JSON.parse(e.data);
  if(m.type==='status'){$('dot').className='dot'+(m.connected?' on':'');$('conn').textContent=m.connected?'connected '+(m.port||''):'no board on USB'}
  else if(m.type==='radar'){cur=m;const now=performance.now();hist.push([now,m]);while(hist.length&&now-hist[0][0]>60000)hist.shift();
   if(m.presence)trail.push([now,m.dist_cm]);while(trail.length&&now-trail[0][0]>3000)trail.shift();
+  if(m.gate_m){const g=Math.round(m.gate_m*100);if(g!==GATE){GATE=g;MAXCM=GATE*9}}
+  presence(m);
   $('dot').className='dot on';$('conn').textContent='live';
   $('state').textContent=m.state;$('state').className='pill '+m.state;
   $('dist').textContent=m.presence?(m.dist_cm/100).toFixed(2)+' m':'-';$('em').textContent=m.energy_move;$('es').textContent=m.energy_still}
  else if(m.type==='wifi'&&m.ok){setCam(m)}
  else if(m.type==='cal'){calShow(m)}
- else if(m.type==='ack'&&m.cmd==='res'){cmd('cfg?')}
+ else if(m.type==='ares'){aresOn=m.on;aresInfo=m;showRes()}
+ else if(m.type==='ack'&&m.cmd==='res'){cmd('cfg?');cmd('ares?')}
  else if(m.type==='cfg'&&m.ok){if(m.gate_m){GATE=Math.round(m.gate_m*100);MAXCM=GATE*9}$('cfg').textContent='radar '+m.radar_fw+'\nmax gate '+m.max_gate+', timeout '+m.timeout_s+' s\nsens move  '+m.sens_move+'\nsens still '+m.sens_still}};
 let camHost=null,rot=0;try{rot=+localStorage.camrot||0}catch(e){}
 function camRes(v){if(camHost)fetch('http://'+camHost+'/control?var=framesize&val='+v,{mode:'no-cors'})}
@@ -366,9 +413,16 @@ function bars(){const[g,W,H,r]=fit($('bars'));g.clearRect(0,0,W,H);if(!cur||!cur
   g.fillStyle=col('--mut');g.fillText((i*GATE/100).toFixed(1),x+bw/2-8*r,H-4*r)}}
 function ts(){const[g,W,H,r]=fit($('ts'));g.clearRect(0,0,W,H);g.strokeStyle=col('--line');g.lineWidth=r;
  for(let i=0;i<=4;i++){g.beginPath();g.moveTo(0,H*i/4);g.lineTo(W,H*i/4);g.stroke()}
- const now=performance.now(),line=(f,c)=>{g.beginPath();g.strokeStyle=c;g.lineWidth=2*r;let s=false;
-  for(const[t,m]of hist){const x=W-(now-t)/60000*W,y=H-f(m)*H;s?g.lineTo(x,y):g.moveTo(x,y);s=true}g.stroke()};
- line(m=>m.presence?Math.min(m.dist_cm,MAXCM)/MAXCM:0,col('--mut'));line(m=>m.energy_move/100,col('--mv'));line(m=>m.energy_still/100,col('--st'))}
+ const N=+$('nsl').value;$('nsec').textContent=(N/10).toFixed(1);const now=performance.now();
+ const avg=a=>{const o=[];let s=0;for(let i=0;i<a.length;i++){s+=a[i];if(i>=N)s-=a[i-N];o.push(s/Math.min(i+1,N))}return o};
+ const series=(raw,smooth,c)=>{const ra=hist.map(([t,m])=>raw(m)),sa=avg(hist.map(([t,m])=>smooth(m)));
+  const draw=(a,w,al)=>{g.beginPath();g.strokeStyle=c;g.globalAlpha=al;g.lineWidth=w*r;let s=false;
+   hist.forEach(([t],i)=>{const x=W-(now-t)/60000*W,y=H-Math.max(0,Math.min(1,a[i]))*H;s?g.lineTo(x,y):g.moveTo(x,y);s=true});g.stroke();g.globalAlpha=1};
+  draw(ra,1,.28);draw(sa,3,1)};
+ const dn=v=>Math.min(v,MAXCM)/MAXCM;
+ series(m=>m.presence?dn(m.dist_raw_cm??m.dist_cm):0,m=>m.presence?dn(m.dist_cm):0,col('--mut'));
+ series(m=>m.energy_move/100,m=>m.energy_move/100,col('--mv'));series(m=>m.energy_still/100,m=>m.energy_still/100,col('--st'));
+ g.fillStyle=col('--mut');g.font=11*r+'px system-ui';g.fillText('100 / '+(MAXCM/100).toFixed(2)+' m',4*r,12*r);g.fillText('0',4*r,H-4*r)}
 (function loop(){fan();bars();ts();requestAnimationFrame(loop)})();
 </script>"""
 

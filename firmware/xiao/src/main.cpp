@@ -72,6 +72,8 @@ static bool movingF = false;
 static int shownD = 0;
 static const char* fState = "none";
 static bool fPresent = false;
+static int curRes = -1;           // radar gate resolution index: 0 = 0.75 m, 1 = 0.2 m, -1 unknown
+static uint32_t holdUntil = 0;    // after a radar restart, ignore its empty frames until this time (ms)
 
 static void filterReset() {
   dcount = dpos = tcount = tpos = 0;
@@ -93,6 +95,7 @@ static uint16_t medianOf(const uint16_t* a, int n) {
 
 static void filterStep(const uint8_t* b) {
   uint8_t status = b[2];
+  if (!status && millis() < holdUntil) return;  // radar just restarted: keep the previous presence/state
   uint16_t mvCm = b[3] | (b[4] << 8), stCm = b[6] | (b[7] << 8), detCm = b[9] | (b[10] << 8);
   uint8_t mvEn = b[5];
   noneRun = status ? 0 : noneRun + 1;
@@ -155,8 +158,9 @@ static void emitRadar(const uint8_t* b, size_t len, bool eng) {
   Serial.printf(
       "{\"t\":%lu,\"type\":\"radar\",\"presence\":%s,\"state\":\"%s\",\"dist_cm\":%u,"
       "\"energy_move\":%u,\"energy_still\":%u,\"dist_move_cm\":%u,\"dist_still_cm\":%u,"
-      "\"detect_cm\":%u,\"state_raw\":\"%s\",\"dist_raw_cm\":%u",
-      millis(), outPresent ? "true" : "false", outState, outDist, mvEn, stEn, mvCm, stCm, detCm, state, dist);
+      "\"detect_cm\":%u,\"state_raw\":\"%s\",\"dist_raw_cm\":%u,\"gate_m\":%s",
+      millis(), outPresent ? "true" : "false", outState, outDist, mvEn, stEn, mvCm, stCm, detCm, state, dist,
+      curRes == 1 ? "0.2" : curRes == 0 ? "0.75" : "null");
   if (eng && len >= 31) {
     Serial.printf(",\"gate_move\":[");
     for (int i = 0; i < 9; i++) Serial.printf(i ? ",%u" : "%u", b[13 + i]);
@@ -335,8 +339,50 @@ static void setRes(int idx) {
     if (engOn) setEngineering(true);
   }
   int now = ok ? readRes() : -1;
+  if (now >= 0) curRes = now;
   Serial.printf("{\"type\":\"ack\",\"cmd\":\"res\",\"ok\":%s,\"resolution_idx\":%d,\"gate_m\":%s}\n", ok ? "true" : "false", now,
                 now == 1 ? "0.2" : now == 0 ? "0.75" : "null");
+}
+
+// ---- adaptive resolution ---------------------------------------------------------------------------
+// Start wide (0.75 m gates, sees the whole room) and switch to fine (0.2 m gates, 0-1.8 m, good at the desk) once
+// someone has been closer than enterCm for 1.5 s. Go back to wide after leaveS seconds with nobody detected (fine mode
+// cannot see past 1.8 m, so "absent" there can also mean "across the room"). Every switch restarts the radar and
+// rewrites its flash, so: at least dwellS between switches and at most 20 switches per hour.
+struct AutoRes { bool on = true; uint16_t enterCm = 160, leaveS = 20, dwellS = 30; };
+static AutoRes ar;
+static uint32_t arLastSwitch = 0, arEnterSince = 0, arAbsentSince = 0, arTimes[20];
+static int arSwitches = 0;
+
+static void autoResTick() {
+  static uint32_t lastRun = 0;
+  uint32_t now = millis();
+  if (now - lastRun < 500) return;
+  lastRun = now;
+  if (!ar.on || now < 4000) return;
+  if (curRes < 0) { curRes = readRes(); return; }
+  bool close = fPresent && shownD > 0 && shownD < ar.enterCm;
+  arEnterSince = close ? (arEnterSince ? arEnterSince : now) : 0;
+  arAbsentSince = !fPresent ? (arAbsentSince ? arAbsentSince : now) : 0;
+  if (arLastSwitch && now - arLastSwitch < ar.dwellS * 1000UL) return;
+  if (arSwitches >= 20 && now - arTimes[arSwitches % 20] < 3600000UL) return;  // flash wear guard
+  int want = -1;
+  if (curRes == 0 && arEnterSince && now - arEnterSince > 1500) want = 1;
+  else if (curRes == 1 && arAbsentSince && now - arAbsentSince > ar.leaveS * 1000UL) want = 0;
+  if (want < 0) return;
+  setRes(want);
+  arLastSwitch = millis();
+  arTimes[arSwitches % 20] = arLastSwitch;
+  arSwitches++;
+  arEnterSince = arAbsentSince = 0;
+  holdUntil = millis() + 4000;
+  noneRun = 0;
+}
+
+static void printAres() {
+  Serial.printf("{\"type\":\"ares\",\"on\":%s,\"enter_cm\":%u,\"leave_s\":%u,\"dwell_s\":%u,\"switches\":%d,\"gate_m\":%s}\n",
+                ar.on ? "true" : "false", ar.enterCm, ar.leaveS, ar.dwellS, arSwitches,
+                curRes == 1 ? "0.2" : curRes == 0 ? "0.75" : "null");
 }
 
 // set maxgate <2-8> <timeout_s>
@@ -396,10 +442,27 @@ static void handleLine(String line) {
     } else {
       Serial.println("{\"type\":\"error\",\"msg\":\"usage: filt <taps 1-31> <alpha% 1-100> <deadband cm> <move_on> <move_off> <travel cm> [absent frames] | filt on|off | filt?\"}");
     }
+  } else if (lc == "ares?") {
+    printAres();
+  } else if (lc == "ares on" || lc == "ares off") {
+    ar.on = lc == "ares on";
+    arEnterSince = arAbsentSince = 0;
+    printAres();
+  } else if (lc.startsWith("ares ")) {
+    // ares <enter_cm 50-400> <leave_s 5-600> <dwell_s 10-3600>
+    int e, l, d;
+    if (sscanf(lc.c_str(), "ares %d %d %d", &e, &l, &d) == 3 && e >= 50 && e <= 400 && l >= 5 && l <= 600 && d >= 10 && d <= 3600) {
+      ar.enterCm = e; ar.leaveS = l; ar.dwellS = d;
+      printAres();
+    } else {
+      Serial.println("{\"type\":\"error\",\"msg\":\"usage: ares on|off | ares <enter_cm 50-400> <leave_s 5-600> <dwell_s 10-3600> | ares?\"}");
+    }
   } else if (lc == "res?") {
     int r = readRes();
+    if (r >= 0) curRes = r;
     Serial.printf("{\"type\":\"res\",\"resolution_idx\":%d,\"gate_m\":%s}\n", r, r == 1 ? "0.2" : r == 0 ? "0.75" : "null");
   } else if (lc == "res 0.2" || lc == "res 0.75") {
+    ar.on = false;  // a manual choice switches adaptive resolution off ("ares on" turns it back on)
     setRes(lc == "res 0.2" ? 1 : 0);
   } else if (lc == "cfg?") {
     printCfg();
@@ -427,7 +490,7 @@ static void handleLine(String line) {
     // binary on a dedicated framing, or base64 in an NDJSON line). Camera is not touched yet.
     Serial.println("{\"type\":\"error\",\"msg\":\"snap not implemented yet\"}");
   } else {
-    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|res?|res 0.2|res 0.75|filt?|filt on|off|filt T A D ON OFF TRAVEL|wifi?|snap\"}\n");
+    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|res?|res 0.2|res 0.75|ares?|ares on|off|ares ENTER LEAVE DWELL|filt?|filt on|off|filt T A D ON OFF TRAVEL|wifi?|snap\"}\n");
   }
 }
 
@@ -445,6 +508,7 @@ void setup() {
 
 void loop() {
   pumpRadar();
+  autoResTick();
 #ifdef WITH_CAM
   camLoop();
 #endif
