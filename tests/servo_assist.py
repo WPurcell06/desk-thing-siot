@@ -79,10 +79,13 @@ def main():
     goal, state, dirn = t["pos"], "HOLD", 0
     try:
         torque_limit(a.hold_torque)                  # weaken first, then take over the target
+        fresh = s.telemetry(sid)                     # position NOW (the horn may already be moving)
+        if fresh: goal = fresh["pos"]
         goto(goal, 100)
         s.write(sid, ADDR_TORQUE_SW, [1])
         hist, fails, blocked_since, last_push, last_write = [], 0, None, 0.0, 0.0
         glitches, last_good, prev_edge = 0, (time.time(), goal), False
+        warm_until = time.time() + 0.5               # no jump check while the first readings settle
         c, vs, cur_tq = 0.0, 0.0, float(a.hold_torque)
         t0 = last_print = last_loop = time.time()
         print("running; push the servo by hand (Ctrl-C to stop)\n")
@@ -97,7 +100,7 @@ def main():
             # Plausibility: the potentiometer reads garbage at the ends of travel. A jump no hand or servo could make
             # in that time is a bad sample: ignore it, and drop torque if they keep coming.
             edge = pos <= 10 or pos >= 1013                 # the pot is unreliable at the ends of travel: hold, don't judge
-            if not edge and not prev_edge and abs(pos - last_good[1]) > 30 + 1800 * (now - last_good[0]):
+            if not edge and not prev_edge and now > warm_until and abs(pos - last_good[1]) > 30 + 1800 * (now - last_good[0]):
                 glitches += 1
                 if glitches >= 4: failed(f"position readings jumping ({last_good[1]} -> {pos}): dropping torque"); break
                 continue
