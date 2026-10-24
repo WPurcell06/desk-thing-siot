@@ -79,12 +79,18 @@ def main():
     goal, state, dirn = t["pos"], "HOLD", 0
     try:
         torque_limit(a.hold_torque)                  # weaken first, then take over the target
-        fresh = s.telemetry(sid)                     # position NOW (the horn may already be moving)
-        if fresh: goal = fresh["pos"]
-        goto(goal, 100)
+        s.write(sid, ADDR_TORQUE_SW, [0])            # free while we set up: torque must never come on with a stale target
+        for attempt in range(5):                     # set the hold target to the position NOW and READ IT BACK before torque
+            fresh = s.telemetry(sid)
+            if not fresh: continue
+            goal = fresh["pos"]; goto(goal, 100)
+            back = s.read(sid, ADDR_TARGET, 2)
+            if back and abs(int.from_bytes(back, "big") - goal) <= 1: break
+        else:
+            failed("could not confirm the hold target on the servo", "check the data wiring / run test_servo.py"); return 1
         s.write(sid, ADDR_TORQUE_SW, [1])
         hist, fails, blocked_since, last_push, last_write = [], 0, None, 0.0, 0.0
-        glitches, last_good, prev_edge = 0, (time.time(), goal), False
+        bad, bad_since, recent, last_good, prev_edge = [], None, [], (time.time(), goal), False
         warm_until = time.time() + 0.5               # no jump check while the first readings settle
         c, vs, cur_tq = 0.0, 0.0, float(a.hold_torque)
         t0 = last_print = last_loop = time.time()
@@ -97,14 +103,22 @@ def main():
                 continue
             fails = 0
             pos = tel["pos"]
-            # Plausibility: the potentiometer reads garbage at the ends of travel. A jump no hand or servo could make
-            # in that time is a bad sample: ignore it, and drop torque if they keep coming.
-            edge = pos <= 10 or pos >= 1013                 # the pot is unreliable at the ends of travel: hold, don't judge
+            # Plausibility: the potentiometer reads garbage at the ends of travel. A reading far from the last good one is
+            # held back. Garbage is scattered but a real fast move is consistent, so 5 agreeing readings are accepted as
+            # real; only scattered readings lasting over 0.4 s drop torque.
+            edge = pos <= 10 or pos >= 1013                 # unreliable zone: hold, don't judge
+            recent.append((round(now - t0, 3), pos)); recent[:] = recent[-12:]
             if not edge and not prev_edge and now > warm_until and abs(pos - last_good[1]) > 30 + 1800 * (now - last_good[0]):
-                glitches += 1
-                if glitches >= 4: failed(f"position readings jumping ({last_good[1]} -> {pos}): dropping torque"); break
+                bad.append(pos); bad[:] = bad[-5:]
+                if bad_since is None: bad_since = now
+                if len(bad) == 5 and max(bad) - min(bad) <= 15:      # consistent: the horn really is there
+                    last_good = (now, sorted(bad)[2]); bad.clear(); bad_since = None
+                elif now - bad_since > 0.4:
+                    failed(f"position readings jumping ({last_good[1]} -> {pos}): dropping torque")
+                    print("recent (s, pos):", recent); break
                 continue
-            glitches, last_good, prev_edge = 0, (now, pos), edge
+            bad.clear(); bad_since = None
+            last_good, prev_edge = (now, pos), edge
             dt = max(1e-3, now - last_loop); last_loop = now
             hist.append((now, pos)); hist = hist[-4:]
             v = abs(pos - hist[0][1]) / (now - hist[0][0]) if len(hist) == 4 and now > hist[0][0] else 0.0
