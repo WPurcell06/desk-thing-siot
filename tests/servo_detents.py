@@ -47,9 +47,10 @@ def main():
     ap.add_argument("--lock-torque", type=int, default=450, help="torque limit while locked in a detent, 0-1000 (default 450): how firmly it holds")
     ap.add_argument("--snap-torque", type=int, default=1000, help="torque limit while snapping (default 1000)")
     ap.add_argument("--trigger", type=int, default=10, help="steps you must nod it out of a detent to commit to the next one (default 10, ~3 degrees)")
+    ap.add_argument("--notch", type=int, default=5, help="steps either side of a detent that count as 'there': the integrators do nothing inside it (default 5)")
     ap.add_argument("--ki", type=float, default=8.0, help="position integral gain: how fast it removes a steady drift, 1/s (default 8)")
     ap.add_argument("--kt", type=float, default=150, help="torque integral: how fast the lock torque rises to reach the detent when it is torque-limited (default 150)")
-    ap.add_argument("--tq-trim-max", type=int, default=500, help="most extra torque the integral may add on top of --lock-torque (default 500)")
+    ap.add_argument("--tq-trim-max", type=int, default=350, help="most extra torque the integral may add on top of --lock-torque (default 350)")
     ap.add_argument("--trim-max", type=int, default=25, help="most the position integral may shift the target, steps (default 25)")
     ap.add_argument("--v-nod", type=float, default=40, help="nod speed (steps/s) that commits to the next detent once past --trigger (default 40); a slow push commits at 2x trigger")
     ap.add_argument("--max-speed", type=int, default=1000, help="snap speed toward higher positions, steps/s (default 1000: the servo tops out near there)")
@@ -165,16 +166,16 @@ def main():
                     # integral trim: remove slow drift (the servo's own loop is PD only). Only while still and close, so it never
                     # fights a nod; it lets go as soon as the hand pushes.
                     win = (2 * a.trigger - 2) if has_next else 25   # stationary drift is corrected up to just under the slow-push commit distance
-                    if abs(v) < 40 and abs(err) <= win and now > lock_until + 0.2 and abs(err) > 1:
+                    if abs(v) < 40 and abs(err) <= win and now > lock_until + 0.2 and abs(err) > a.notch:
                         trim = max(-a.trim_max, min(a.trim_max, trim - a.ki * err * dt))
                     elif abs(err) > win:
                         trim *= max(0.0, 1 - 3 * dt)
                     want = round(det + trim)
                     if want != goal: goal = want; goto(goal, 300)
                     # torque integral: if it is stuck short of the detent at its torque limit, let the limit creep up just enough
-                    if abs(v) < 40 and 2 < abs(err) <= win and now > lock_until + 0.2:
-                        tq_trim = min(a.tq_trim_max, tq_trim + a.kt * (abs(err) - 2) * dt)
-                    tq_trim *= max(0.0, 1 - 0.15 * dt)                           # and relax slowly once it is there
+                    if abs(v) < 40 and a.notch < abs(err) <= win and now > lock_until + 0.2:
+                        tq_trim = min(a.tq_trim_max, tq_trim + a.kt * (abs(err) - a.notch) * dt)
+                    tq_trim *= max(0.0, 1 - (0.15 if abs(err) > a.notch else 0.6) * dt)                           # and relax slowly once it is there
                     want_tq = min(a.snap_torque, a.lock_torque + tq_trim)
                     if abs(want_tq - cur_tq) >= 20: torque_limit(int(want_tq)); cur_tq = want_tq
             if state == "SNAP":
@@ -189,14 +190,14 @@ def main():
                     goal = round(dets[idx][1] + trim); goto(goal, 300)
                     cur_tq = min(a.snap_torque, a.lock_torque + tq_trim); torque_limit(int(cur_tq))
             if now - last_print > 0.2:
-                print(f"\r{state:<6} at {dets[idx][0]:<8} pos {pos:>4} goal {goal:>4} err {err:>+4} trim {trim:>+5.1f} tq {cur_tq:>3.0f} v {v:>+5.0f} load {tel['load']:>+4}   ", end="", flush=True); last_print = now
+                print(f"\r{state:<6} {dets[idx][0]:<7} p{pos:>4} g{goal:>4} e{err:>+4} t{trim:>+5.1f} q{cur_tq:>4.0f} v{v:>+5.0f} l{tel['load']:>+5}    ", end="", flush=True); last_print = now
             time.sleep(max(0, 0.003 - (time.time() - now)))
         print()
     except KeyboardInterrupt:
         print("\nstopped")
     finally:
-        s.write(sid, ADDR_TORQUE_SW, [0]); torque_limit(orig)
-        print(f"torque off, torque limit restored to {orig}")
+        ok_t, ok_l = s.release(sid, orig)            # free the servo and restore the torque limit (retries: this must not fail silently)
+        print(f"torque off, torque limit restored to {orig}" if ok_t and ok_l else f"WARNING: cleanup incomplete (torque off {ok_t}, limit restored {ok_l}): run tests/servo_safe.py")
     return 0
 
 

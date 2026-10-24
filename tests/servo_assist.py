@@ -168,8 +168,8 @@ def main():
     except KeyboardInterrupt:
         print("\nstopped")
     finally:
-        s.write(sid, ADDR_TORQUE_SW, [0]); torque_limit(orig)       # free the servo and restore full torque limit
-        print(f"torque off, torque limit restored to {orig}")
+        ok_t, ok_l = s.release(sid, orig)            # free the servo and restore the torque limit (retries: this must not fail silently)
+        print(f"torque off, torque limit restored to {orig}" if ok_t and ok_l else f"WARNING: cleanup incomplete (torque off {ok_t}, limit restored {ok_l}): run tests/servo_safe.py")
     return 0
 
 

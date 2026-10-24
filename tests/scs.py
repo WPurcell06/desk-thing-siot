@@ -34,7 +34,10 @@ class SCS:
         buf, end = b"", time.time() + timeout
         while time.time() < end:
             if select.select([self.fd], [], [], 0.005)[0]:
-                buf += os.read(self.fd, 256)
+                try:
+                    buf += os.read(self.fd, 256)
+                except BlockingIOError:          # select said readable but there was nothing (UART race): just try again
+                    continue
                 # stop early once we have the echo plus a complete reply
                 rest = buf[len(pkt):] if buf.startswith(pkt) else buf
                 if rest[:2] == b"\xff\xff" and len(rest) > 3 and len(rest) >= rest[3] + 4:
@@ -85,3 +88,16 @@ class SCS:
 
     def torque_off(self, sid):
         return self.write(sid, 0x28, [0])
+
+    def release(self, sid, limit=1000, tries=6):
+        """Make the servo safe: torque off and the torque limit restored. Retries, because this must not fail silently."""
+        ok_t = ok_l = False
+        for _ in range(tries):
+            try:
+                ok_t = ok_t or self.write(sid, 0x28, [0])
+                ok_l = ok_l or self.write(sid, 0x10, [(limit >> 8) & 0xFF, limit & 0xFF])
+            except OSError:
+                pass
+            if ok_t and ok_l: break
+            time.sleep(0.02)
+        return ok_t, ok_l
