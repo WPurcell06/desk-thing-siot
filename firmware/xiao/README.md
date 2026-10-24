@@ -130,6 +130,23 @@ Notes from bring-up:
   `radar_log.py` reboots it and it takes ~8 s to rejoin Wi-Fi. Only one program can hold the port at a time.
 - The camera image orientation depends on how the board is held; the dashboard has a Rotate button (remembered).
 
+## Output filter (damping + n-tap)
+
+Raw frames flicker for someone sitting still and typing (distance spikes, `moving`/`both` flips). The firmware filters
+every frame (`state`, `presence`, `dist_cm` are filtered; `state_raw` and `dist_raw_cm` are the unfiltered values):
+
+- **distance:** median of the last `taps` (15) per-target distances, then EMA damping (`alpha` 20%), then a deadband (8 cm).
+  Uses the *still* target's distance when there is one (your torso), else the moving target's.
+- **state:** `moving` needs the smoothed motion score above `move_on` (60) **and** the shown distance to have travelled
+  at least `travel` (40 cm) within ~2 s; so typing in place stays `still`, walking becomes `moving`. `both` is folded in.
+- **presence:** lost only after `absent` (15) consecutive empty frames (~1.5 s), on top of the radar's own 5 s timeout.
+
+On a 20 s typing capture: state changes 18 -> 0, distance changes 29 -> 2. Trade-off: waving an arm in place without
+moving your body reads as `still`, and tracking lags about a second. Tune live (over serial or the dashboard command box):
+`filt?`, `filt off`, `filt <taps 1-31> <alpha%> <deadband cm> <move_on> <move_off> <travel cm> [absent]`.
+Caveat: the filtered distance follows the still target, while the old raw `dist_cm` preferred the radar's "detect"
+field, and they disagreed by ~15 cm. Check against a tape measure before trusting either.
+
 ## Calibration (per-gate sensitivity)
 
 The radar does not learn. Each gate reports a target when its energy (0-100) exceeds a stored threshold, and the

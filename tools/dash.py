@@ -41,7 +41,7 @@ rec = {"fh": None, "w": None, "path": None, "rows": 0}
 last = {"radar": None, "cfg": None, "wifi": None}
 
 FIELDS = ["iso_time", "device_ms", "presence", "state", "dist_cm", "energy_move", "energy_still",
-          "dist_move_cm", "dist_still_cm", "detect_cm", "gate_move", "gate_still"]
+          "dist_move_cm", "dist_still_cm", "detect_cm", "state_raw", "dist_raw_cm", "gate_move", "gate_still"]
 
 
 def broadcast(obj):
@@ -200,7 +200,7 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         if self.path == "/cmd":
             c = str(body.get("cmd", ""))[:60]
-            allowed = ("ping", "cfg?", "wifi?", "eng on", "eng off", "raw on", "raw off", "set maxgate ", "set sens ")
+            allowed = ("ping", "cfg?", "wifi?", "filt?", "filt on", "filt off", "filt ", "eng on", "eng off", "raw on", "raw off", "set maxgate ", "set sens ")
             if any(c == a or (a.endswith(" ") and c.startswith(a)) for a in allowed):
                 send_line(c)
                 return self._json({"ok": True})

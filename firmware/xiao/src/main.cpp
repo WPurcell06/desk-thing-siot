@@ -51,6 +51,87 @@ static void printHex(const uint8_t* p, size_t n) {
   for (size_t i = 0; i < n; i++) Serial.printf("%02X", p[i]);
 }
 
+// ---- output filter -----------------------------------------------------------------------------
+// Raw radar frames flicker for a person sitting still and typing: distance spikes, and "moving"/"both"
+// flips on hand motion. Per radar frame (~10 Hz) we apply:
+//   distance: median of the last `taps` per-target distances (kills spikes) -> EMA (damping)
+//             -> deadband (output only changes when it moves by more than `deadband` cm)
+//   state:    "moving" needs a smoothed motion score above moveOn AND the shown distance to have travelled at
+//             least `travel` cm within ~2 s (walking changes distance, typing does not); it drops back to
+//             "still" when the score falls below moveOff or travel shrinks. "both" is folded into still/moving.
+//   presence: lost only after `absent` consecutive empty frames (the radar's own timeout is separate).
+// Raw values stay available as state_raw / dist_raw_cm. `filt off` bypasses everything.
+struct FiltCfg { uint8_t taps = 15, alphaPct = 20, deadband = 8, moveOn = 60, moveOff = 35, travel = 40, absent = 15; };
+static FiltCfg fc;
+static bool filtOn = true;
+static const int MAX_TAPS = 31, TRAVEL_WIN = 20;
+static uint16_t dwin[MAX_TAPS], thist[TRAVEL_WIN];
+static int dcount = 0, dpos = 0, tcount = 0, tpos = 0, noneRun = 0;
+static float emaD = 0, mscore = 0;
+static bool movingF = false;
+static int shownD = 0;
+static const char* fState = "none";
+static bool fPresent = false;
+
+static void filterReset() {
+  dcount = dpos = tcount = tpos = 0;
+  emaD = mscore = 0;
+  movingF = false;
+  shownD = 0;
+}
+
+static uint16_t medianOf(const uint16_t* a, int n) {
+  uint16_t t[MAX_TAPS];
+  for (int i = 0; i < n; i++) {
+    int j = i;
+    uint16_t v = a[i];
+    while (j > 0 && t[j - 1] > v) { t[j] = t[j - 1]; j--; }
+    t[j] = v;
+  }
+  return t[n / 2];
+}
+
+static void filterStep(const uint8_t* b) {
+  uint8_t status = b[2];
+  uint16_t mvCm = b[3] | (b[4] << 8), stCm = b[6] | (b[7] << 8), detCm = b[9] | (b[10] << 8);
+  uint8_t mvEn = b[5];
+  noneRun = status ? 0 : noneRun + 1;
+  if (noneRun >= fc.absent) {
+    if (fPresent) filterReset();
+    fPresent = false;
+    fState = "none";
+    return;
+  }
+  fPresent = true;
+  if (status) {
+    // torso = still target when there is one; otherwise the moving target; detect distance as last resort
+    uint16_t d = (status & 2) ? stCm : (status & 1) ? mvCm : detCm;
+    if (d == 0) d = detCm;
+    int taps = min<int>(fc.taps, MAX_TAPS);
+    dwin[dpos] = d;
+    dpos = (dpos + 1) % taps;
+    if (dcount < taps) dcount++;
+    float med = medianOf(dwin, dcount);
+    emaD = dcount == 1 && shownD == 0 ? med : emaD + (fc.alphaPct / 100.0f) * (med - emaD);
+    if (shownD == 0 || abs((int)emaD - shownD) > fc.deadband) shownD = (int)(emaD + 0.5f);
+  }
+  thist[tpos] = shownD;
+  tpos = (tpos + 1) % TRAVEL_WIN;
+  if (tcount < TRAVEL_WIN) tcount++;
+  uint16_t lo = 0xFFFF, hi = 0;
+  for (int i = 0; i < tcount; i++) { lo = min(lo, thist[i]); hi = max(hi, thist[i]); }
+  int trav = hi - lo;
+  mscore += 0.3f * (((status & 1) ? mvEn : 0) - mscore);
+  if (!movingF && mscore >= fc.moveOn && trav >= fc.travel) movingF = true;
+  else if (movingF && (mscore <= fc.moveOff || trav < fc.travel / 2)) movingF = false;
+  fState = movingF ? "moving" : "still";
+}
+
+static void printFilt() {
+  Serial.printf("{\"type\":\"filt\",\"on\":%s,\"taps\":%u,\"alpha_pct\":%u,\"deadband_cm\":%u,\"move_on\":%u,\"move_off\":%u,\"travel_cm\":%u,\"absent_frames\":%u}\n",
+                filtOn ? "true" : "false", fc.taps, fc.alphaPct, fc.deadband, fc.moveOn, fc.moveOff, fc.travel, fc.absent);
+}
+
 static void emitRadar(const uint8_t* b, size_t len, bool eng) {
   uint8_t status = b[2];
   uint16_t mvCm = b[3] | (b[4] << 8);
@@ -66,11 +147,16 @@ static void emitRadar(const uint8_t* b, size_t len, bool eng) {
   if (dist == 0 && (status & 1)) dist = mvCm;
   if (dist == 0 && (status & 2)) dist = stCm;
 
+  // state / presence / dist_cm are the filtered values (or the raw ones with `filt off`).
+  bool outPresent = filtOn ? fPresent : status != 0;
+  const char* outState = filtOn ? fState : state;
+  unsigned outDist = filtOn ? (fPresent ? shownD : 0) : dist;
+
   Serial.printf(
       "{\"t\":%lu,\"type\":\"radar\",\"presence\":%s,\"state\":\"%s\",\"dist_cm\":%u,"
       "\"energy_move\":%u,\"energy_still\":%u,\"dist_move_cm\":%u,\"dist_still_cm\":%u,"
-      "\"detect_cm\":%u",
-      millis(), status ? "true" : "false", state, dist, mvEn, stEn, mvCm, stCm, detCm);
+      "\"detect_cm\":%u,\"state_raw\":\"%s\",\"dist_raw_cm\":%u",
+      millis(), outPresent ? "true" : "false", outState, outDist, mvEn, stEn, mvCm, stCm, detCm, state, dist);
   if (eng && len >= 31) {
     Serial.printf(",\"gate_move\":[");
     for (int i = 0; i < 9; i++) Serial.printf(i ? ",%u" : "%u", b[13 + i]);
@@ -87,6 +173,7 @@ static void handleDataFrame(const uint8_t* body, size_t len) {
   bool eng = body[0] == 0x01;
   if (!eng && body[0] != 0x02) { badFrames++; return; }
   goodFrames++;
+  filterStep(body);  // every frame, so the filter keeps its timing even when output is throttled
   uint32_t now = millis();
   if (now - lastEmit < EMIT_MIN_MS) return;
   lastEmit = now;
@@ -260,6 +347,24 @@ static void handleLine(String line) {
   } else if (lc == "raw on" || lc == "raw off") {
     rawOn = lc == "raw on";
     Serial.printf("{\"type\":\"ack\",\"cmd\":\"raw\",\"on\":%s}\n", rawOn ? "true" : "false");
+  } else if (lc == "filt?") {
+    printFilt();
+  } else if (lc == "filt on" || lc == "filt off") {
+    filtOn = lc == "filt on";
+    filterReset();
+    printFilt();
+  } else if (lc.startsWith("filt ")) {
+    // filt <taps 1-31> <alpha% 1-100> <deadband cm> <move_on 0-100> <move_off 0-100> <travel cm> [absent frames]
+    int t, a, d, on, off, tr, ab = fc.absent;
+    int n = sscanf(lc.c_str(), "filt %d %d %d %d %d %d %d", &t, &a, &d, &on, &off, &tr, &ab);
+    if (n >= 6 && t >= 1 && t <= MAX_TAPS && a >= 1 && a <= 100 && d >= 0 && d <= 100 && on >= 0 && on <= 100 &&
+        off >= 0 && off <= 100 && tr >= 0 && tr <= 500 && ab >= 1 && ab <= 255) {
+      fc.taps = t; fc.alphaPct = a; fc.deadband = d; fc.moveOn = on; fc.moveOff = off; fc.travel = tr; fc.absent = ab;
+      filterReset();
+      printFilt();
+    } else {
+      Serial.println("{\"type\":\"error\",\"msg\":\"usage: filt <taps 1-31> <alpha% 1-100> <deadband cm> <move_on> <move_off> <travel cm> [absent frames] | filt on|off | filt?\"}");
+    }
   } else if (lc == "cfg?") {
     printCfg();
   } else if (lc == "eng on" || lc == "eng off") {
@@ -286,7 +391,7 @@ static void handleLine(String line) {
     // binary on a dedicated framing, or base64 in an NDJSON line). Camera is not touched yet.
     Serial.println("{\"type\":\"error\",\"msg\":\"snap not implemented yet\"}");
   } else {
-    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|wifi?|snap\"}\n");
+    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|filt?|filt on|off|filt T A D ON OFF TRAVEL|wifi?|snap\"}\n");
   }
 }
 
