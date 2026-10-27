@@ -75,3 +75,69 @@ def signature(dump):
     bad = [(a, REGS[a][0], v, REGS[a][1]) for a, v in dump.items() if a not in VOLATILE and v != REGS[a][1]]
     total = sum(1 for a in dump if a not in VOLATILE)
     return total - len(bad), total, bad
+
+
+# ---- radio bring-up (datasheet Rev 1.20): strobes, banks, recommended RF settings, address, FIFOs --------------------------
+STROBE = dict(reset=0x08, flush_tx=0x09, deep_sleep=0x0A, middle_sleep=0x0B, light_sleep=0x0C, standby=0x0D, tx=0x0E, rx=0x8E, flush_rx=0x89)
+# Recommended initial values (datasheet): common bank 0Dh/0Fh/16h-18h, bank 1, bank 2. Bank registers share addresses 20h-3Fh.
+REC_COMMON = {0x0D: 0x20, 0x0F: 0x14, 0x16: 0x66, 0x17: 0xAA, 0x18: 0x45}
+REC_BANK1 = {0x20: 0x0C, 0x21: 0x03, 0x23: 0x10, 0x25: 0xCC, 0x26: 0x4C, 0x27: 0x80}
+REC_BANK2 = {0x28: 0xA0, 0x2D: 0x18, 0x2E: 0xEC, 0x36: 0x03, 0x38: 0x0A, 0x39: 0x12, 0x3B: 0x94, 0x3C: 0x43}
+# bank 0 control registers
+R_CFG1, R_MASK, R_IRQ1, R_STATUS, R_IO1, R_PKT1, R_RFCH, R_DM1, R_RT1, R_CE = 0x00, 0x03, 0x04, 0x05, 0x06, 0x09, 0x10, 0x11, 0x13, 0x15
+B0_OM, B0_CFO1, B0_STA1, B0_RSSI1, B0_RSSI2, B0_RSSI3, B0_DPL1, B0_DPL2, B0_RXPW0, B0_ENAA, B0_PEN = 0x20, 0x21, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x32, 0x37
+
+
+def _strobe(self, name): self._msg([STROBE[name]], 0)
+def _set_bank(self, n):
+    cfg = self.read_reg(R_CFG1); self.write_reg(R_CFG1, (cfg & ~0x03) | (n & 3))
+def _init_rf(self):
+    """Datasheet recommended settings. Leaves bank 0 selected and the chip in Light Sleep. Writes configuration only; never transmits."""
+    self.strobe("light_sleep")
+    import time; time.sleep(0.002)
+    for a, v in REC_COMMON.items(): self.write_reg(a, v)
+    self.set_bank(1)
+    for a, v in REC_BANK1.items(): self.write_reg(a, v)
+    self.set_bank(2)
+    for a, v in REC_BANK2.items(): self.write_reg(a, v)
+    self.set_bank(0)
+def _calibrate(self, timeout=0.2):
+    """VCO calibration (Light Sleep only): set ACAL_EN and wait for hardware to clear it. Call after setting the channel."""
+    import time
+    self.write_reg(B0_OM, self.read_reg(B0_OM) | 0x08)
+    end = time.time() + timeout
+    while time.time() < end:
+        if not self.read_reg(B0_OM) & 0x08: return True
+    return False
+def _write_addr(self, lsb_first):
+    """Sync word / PTX address (3-5 bytes). The datasheet transmits the address MSByte first; bytes are written LSByte first."""
+    self._msg([0x10] + list(lsb_first), 0)
+def _read_addr(self):
+    return self._msg([0x90], 5)
+def _rssi_db(self):
+    """Real-time RSSI as a negative dB-ish value (RSSI_NEGDB): smaller number = stronger signal."""
+    return self.read_reg(B0_RSSI2)
+def _read_rx_fifo(self, n): return self._msg([0xBF], n)
+
+BC5602.strobe, BC5602.set_bank, BC5602.init_rf, BC5602.calibrate = _strobe, _set_bank, _init_rf, _calibrate
+BC5602.write_addr, BC5602.read_addr, BC5602.rssi, BC5602.read_rx_fifo = _write_addr, _read_addr, _rssi_db, _read_rx_fifo
+
+
+def setup_rx(r, channel=5, sync_lsb_first=(0x55, 0x0F, 0x0A), static_len=14, rate="125k"):
+    """RECEIVE-only configuration: PRM_RX=1 (receiver role), Auto-ACK off (so nothing is ever sent back), dynamic payload off,
+    CRC off, static payload length. 3-byte sync (AW=01). Then Standby -> RX strobe. This cannot transmit."""
+    r.init_rf()
+    r.write_reg(R_RFCH, channel)
+    r.calibrate()
+    sdr = {"500k": 0b000, "250k": 0b001, "125k": 0b010}[rate]
+    r.write_reg(R_DM1, (0b01 << 6) | sdr)                       # AW=01 -> 3-byte sync word
+    r.write_reg(R_MASK, 0x01 | (r.read_reg(R_MASK) & 0xFE))      # PRM_RX = 1: receiver role
+    r.write_reg(R_PKT1, 0x00)                                    # CRC off
+    r.set_bank(0)
+    r.write_reg(B0_ENAA, 0x00)                                   # no Auto-ACK on any pipe: the radio never answers
+    r.write_reg(B0_DPL1, 0x00); r.write_reg(B0_DPL2, 0x00)       # static payload length
+    r.write_reg(B0_RXPW0, static_len & 0x3F)
+    r.write_reg(B0_PEN, 0x01)                                    # pipe 0 only
+    r.write_addr(sync_lsb_first)
+    r.strobe("flush_rx")
+    r.strobe("rx")                                               # RX mode (sets CE automatically)
