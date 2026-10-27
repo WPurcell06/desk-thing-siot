@@ -88,9 +88,21 @@ R_CFG1, R_MASK, R_IRQ1, R_STATUS, R_IO1, R_PKT1, R_RFCH, R_DM1, R_RT1, R_CE = 0x
 B0_OM, B0_CFO1, B0_STA1, B0_RSSI1, B0_RSSI2, B0_RSSI3, B0_DPL1, B0_DPL2, B0_RXPW0, B0_ENAA, B0_PEN = 0x20, 0x21, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x32, 0x37
 
 
+class NoAnswer(Exception):
+    """A read came back as all ones: the chip is not driving the data line (4-wire without IO1 set, or no power)."""
+
+
+def _rmw(self, addr, clear=0, setb=0):
+    """Read-modify-write that refuses to write junk back if the read did not come from the chip."""
+    v = self.read_reg(addr)
+    if v == 0xFF and addr not in (R_CE,) and self.read_reg(addr) == 0xFF and self.read_reg(R_CFG1 if addr != R_CFG1 else R_PKT1) == 0xFF:
+        raise NoAnswer(f"register 0x{addr:02X} reads 0xFF three times: the chip is not answering")
+    self.write_reg(addr, (v & ~clear) | setb)
+    return v
+
+
 def _strobe(self, name): self._msg([STROBE[name]], 0)
-def _set_bank(self, n):
-    cfg = self.read_reg(R_CFG1); self.write_reg(R_CFG1, (cfg & ~0x03) | (n & 3))
+def _set_bank(self, n): self.rmw(R_CFG1, clear=0x03, setb=n & 3)
 def _init_rf(self):
     """Datasheet recommended settings. Leaves bank 0 selected and the chip in Light Sleep. Writes configuration only; never transmits."""
     self.strobe("light_sleep")
@@ -104,7 +116,7 @@ def _init_rf(self):
 def _calibrate(self, timeout=0.2):
     """VCO calibration (Light Sleep only): set ACAL_EN and wait for hardware to clear it. Call after setting the channel."""
     import time
-    self.write_reg(B0_OM, self.read_reg(B0_OM) | 0x08)
+    self.rmw(B0_OM, setb=0x08)
     end = time.time() + timeout
     while time.time() < end:
         if not self.read_reg(B0_OM) & 0x08: return True
@@ -119,6 +131,7 @@ def _rssi_db(self):
     return self.read_reg(B0_RSSI2)
 def _read_rx_fifo(self, n): return self._msg([0xBF], n)
 
+BC5602.rmw = _rmw
 BC5602.strobe, BC5602.set_bank, BC5602.init_rf, BC5602.calibrate = _strobe, _set_bank, _init_rf, _calibrate
 BC5602.write_addr, BC5602.read_addr, BC5602.rssi, BC5602.read_rx_fifo = _write_addr, _read_addr, _rssi_db, _read_rx_fifo
 
@@ -131,7 +144,7 @@ def setup_rx(r, channel=5, sync_lsb_first=(0x55, 0x0F, 0x0A), static_len=14, rat
     r.calibrate()
     sdr = {"500k": 0b000, "250k": 0b001, "125k": 0b010}[rate]
     r.write_reg(R_DM1, (0b01 << 6) | sdr)                       # AW=01 -> 3-byte sync word
-    r.write_reg(R_MASK, 0x01 | (r.read_reg(R_MASK) & 0xFE))      # PRM_RX = 1: receiver role
+    r.rmw(R_MASK, setb=0x01)                                     # PRM_RX = 1: receiver role
     r.write_reg(R_PKT1, 0x00)                                    # CRC off
     r.set_bank(0)
     r.write_reg(B0_ENAA, 0x00)                                   # no Auto-ACK on any pipe: the radio never answers
