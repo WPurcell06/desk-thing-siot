@@ -2,7 +2,7 @@
 use serde::Deserialize;
 
 #[derive(Deserialize, Default)]
-pub struct Config { #[serde(default)] pub xiao: XiaoCfg, #[serde(default)] pub colour: ColourCfg, #[serde(default)] pub servo: ServoCfg }
+pub struct Config { #[serde(default)] pub xiao: XiaoCfg, #[serde(default)] pub colour: ColourCfg, #[serde(default)] pub servo: ServoCfg, #[serde(default)] pub radio: RadioCfg }
 
 #[derive(Deserialize)]
 pub struct XiaoCfg { #[serde(default = "port")] pub port: String }
@@ -57,3 +57,14 @@ pub fn detents_path() -> String {
     let base = std::env::var("BENCH_CONFIG").unwrap_or_else(|_| "bench.toml".into());
     base.replace("bench.toml", "bench.detents.toml")
 }
+
+#[derive(Deserialize, Clone)]
+pub struct RadioCfg {
+    #[serde(default)] pub enabled: bool,
+    #[serde(default)] pub spi_bus: u8,
+    #[serde(default)] pub cs: u8,
+    #[serde(default = "yes")] pub three_wire: bool,
+    #[serde(default = "rspeed")] pub speed_hz: u32,
+}
+impl Default for RadioCfg { fn default() -> Self { Self { enabled: false, spi_bus: 0, cs: 0, three_wire: true, speed_hz: 1_000_000 } } }
+fn rspeed() -> u32 { 1_000_000 }

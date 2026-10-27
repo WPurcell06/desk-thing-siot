@@ -1,6 +1,7 @@
 // Bench backend: one module per component, each pushes into a shared snapshot
 // that is emitted to the UI at 10 Hz. A missing device shows grey, never a crash.
 mod colour;
+mod radio;
 mod servo;
 mod config;
 mod system;
@@ -15,8 +16,12 @@ use tauri::Emitter;
 struct Tile { id: &'static str, name: &'static str, status: &'static str, headline: String }
 
 #[derive(Serialize, Clone)]
-struct Snapshot { tiles: Vec<Tile>, sys: system::SysInfo, logs: Vec<String>, xiao: xiao::XiaoState, colour: colour::ColourState, servo: servo::ServoState }
+struct Snapshot { tiles: Vec<Tile>, sys: system::SysInfo, logs: Vec<String>, xiao: xiao::XiaoState, colour: colour::ColourState, servo: servo::ServoState, radio: radio::RadioState }
 
+#[tauri::command]
+fn radio_peek(addr: u8, h: tauri::State<radio::RadioHandle>) -> Result<(), String> { h.peek(addr) }
+#[tauri::command]
+fn radio_write(addr: u8, val: u8, h: tauri::State<radio::RadioHandle>) -> Result<(), String> { h.write(addr, val) }
 #[tauri::command]
 fn servo_arm(h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.arm() }
 #[tauri::command]
@@ -70,6 +75,13 @@ fn servo_tile(s: &servo::ServoState) -> Tile {
     tile("servo", "Servo", st, &format!("{} · {:.1} V", s.pos, s.volts))
 }
 
+fn radio_tile(r: &radio::RadioState) -> Tile {
+    if !r.enabled { return tile("radio", "Radio", "off", "Awaiting hardware"); }
+    if !r.present { return tile("radio", "Radio", if r.error.is_empty() { "off" } else { "err" }, if r.error.is_empty() { "Not detected" } else { &r.error }); }
+    let st = if r.match_ok + 3 >= r.match_total { "ok" } else { "warn" };
+    tile("radio", "Radio", st, &format!("BC5602 {}", r.chip_version))
+}
+
 fn camera_tile(x: &xiao::XiaoState) -> Tile {
     match (x.linked, x.cam_on) {
         (false, _) => tile("camera", "Camera", "off", "No XIAO"),
@@ -83,10 +95,12 @@ fn main() {
     let xh = xiao::spawn(cfg.xiao.port);
     let ch = colour::spawn(cfg.colour);
     let sh = servo::spawn(cfg.servo);
+    let rh = radio::spawn(cfg.radio);
     tauri::Builder::default()
         .manage(xh.clone())
         .manage(sh.clone())
-        .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset, servo_detents, servo_teach, servo_save, servo_goto_detent])
+        .manage(rh.clone())
+        .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset, servo_detents, servo_teach, servo_save, servo_goto_detent, radio_peek, radio_write])
         .setup(move |app| {
             let handle = app.handle().clone();
             // camera frames (<= 15 Hz) and saved snapshots go out on their own events
@@ -116,6 +130,7 @@ fn main() {
                     let x = xh.snapshot();
                     let col = ch.lock().unwrap().clone();
                     let srv = sh.snapshot();
+                    let rad = rh.snapshot();
                     if n % 10 == 0 { sys = system::read(n % 50 == 0).await; }
                     n += 1;
                     if sys.undervolt && logs.back().map(|l| !l.contains("under-voltage")).unwrap_or(true) {
@@ -128,11 +143,11 @@ fn main() {
                         camera_tile(&x),
                         colour_tile(&col),
                         servo_tile(&srv),
-                        tile("radio", "Radio", "off", "Awaiting hardware"),
+                        radio_tile(&rad),
                         tile("touch", "Touch", "ok", "Multi-touch test"),
                         tile("system", "System", if sys.undervolt { "warn" } else { "ok" }, &format!("{:.0} °C", sys.cpu_temp)),
                     ];
-                    let _ = handle.emit("bench://snapshot", Snapshot { tiles, sys: sys.clone(), logs: logs.iter().cloned().collect(), xiao: x, colour: col, servo: srv });
+                    let _ = handle.emit("bench://snapshot", Snapshot { tiles, sys: sys.clone(), logs: logs.iter().cloned().collect(), xiao: x, colour: col, servo: srv, radio: rad });
                 }
             });
             Ok(())

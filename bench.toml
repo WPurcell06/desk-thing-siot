@@ -22,6 +22,9 @@ max_pos = 800
 presets = { desk = 300, user = 500, parked = 100 }
 
 [radio]
-enabled = false         # BM5602 not arrived yet
+enabled = true          # BM5602-60-1 (Holtek BC5602 inside), wired 2026-10-27
 spi_bus = 0
-cs = 0
+cs = 0                  # CE0 = GPIO8 = pin 24 -> module CSN
+# Module -> Pi header: VSS 20, VDD 17 (3V3 only), GIO1 21 (MISO), CSN 24, SCK 23, GIO2 22 (GPIO25, IRQ), SDIO 19 (MOSI). GIO3/GIO4 unused.
+three_wire = true       # read via SDIO (works from power-up); 4-wire needs IO1 set to route data-out to GIO1
+speed_hz = 1000000
