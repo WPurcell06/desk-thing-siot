@@ -44,7 +44,8 @@ def main():
         while time.time() < t_end:
             st = r.read_reg(R_STATUS); irq0 = r.read_reg(R_IRQ1)
             if st == 0xFF and irq0 == 0xFF: raise NoAnswer("the radio stopped answering")
-            if not st & 0x01 or irq0 & 0x40:                                       # RX_EMPTY = 0 or RX_DR -> a packet is waiting
+            asleep = st == 0x00 and irq0 == 0x00                                   # a sleeping chip reads all zeros: NOT a packet
+            if not asleep and ((irq0 & 0x40) or (st & 0x11) == 0x10):              # RX_DR set, or RX FIFO not empty with TX FIFO empty
                 data = r.read_rx_fifo(a.len); irq = r.read_reg(R_IRQ1)
                 packets += 1; line = f"{time.strftime('%H:%M:%S')} #{packets} rssi {r.read_reg(B0_RSSI3)} irq {irq:#04x}: {data.hex(' ')}"
                 print(line); log.write(line + "\n"); log.flush()

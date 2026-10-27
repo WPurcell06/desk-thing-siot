@@ -63,7 +63,11 @@ class BC5602:
         return self._msg([CMD_READ | (addr & 0x3F)], 1)[0]
 
     def write_reg(self, addr, value):
-        """A register WRITE. Callers must have asked the user first."""
+        """A register WRITE. Callers must have asked the user first.
+        RC1 bit 0 is RSTLL (core logic reset). Setting it leaves the analog side needing a full power cycle (found the hard way:
+        calibration and RX stop working), so it can never be written from here."""
+        if addr == 0x01 and (value & 0x01):
+            raise ValueError("refusing to set RC1 bit 0 (RSTLL, core logic reset): it needs a full power cycle to recover")
         self._msg([CMD_WRITE | (addr & 0x3F), value & 0xFF], 0)
 
     def dump(self):
@@ -103,23 +107,34 @@ def _rmw(self, addr, clear=0, setb=0):
 
 def _strobe(self, name): self._msg([STROBE[name]], 0)
 def _set_bank(self, n): self.rmw(R_CFG1, clear=0x03, setb=n & 3)
+def _wake(self, timeout=0.3):
+    """Light Sleep strobe, then wait for the crystal-ready flag (RC1 bit 5). Coming out of Deep Sleep the crystal can take a while,
+    and VCO calibration silently does nothing until it is up."""
+    import time
+    self.strobe("light_sleep")
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if (self.read_reg(0x01) >> 5) & 1: return time.time() - t0
+    return None
 def _init_rf(self):
     """Datasheet recommended settings. Leaves bank 0 selected and the chip in Light Sleep. Writes configuration only; never transmits."""
-    self.strobe("light_sleep")
-    import time; time.sleep(0.002)
+    self.wake()
     for a, v in REC_COMMON.items(): self.write_reg(a, v)
     self.set_bank(1)
     for a, v in REC_BANK1.items(): self.write_reg(a, v)
     self.set_bank(2)
     for a, v in REC_BANK2.items(): self.write_reg(a, v)
     self.set_bank(0)
-def _calibrate(self, timeout=0.2):
-    """VCO calibration (Light Sleep only): set ACAL_EN and wait for hardware to clear it. Call after setting the channel."""
+def _calibrate(self, timeout=0.05, tries=6):
+    """VCO calibration (Light Sleep only, crystal must be ready): set ACAL_EN and wait for hardware to clear it; retry if it hangs."""
     import time
-    self.rmw(B0_OM, setb=0x08)
-    end = time.time() + timeout
-    while time.time() < end:
-        if not self.read_reg(B0_OM) & 0x08: return True
+    for _ in range(tries):
+        if self.wake() is None: continue
+        self.write_reg(B0_OM, 0x08)
+        end = time.time() + timeout
+        while time.time() < end:
+            if not self.read_reg(B0_OM) & 0x08: return True
+        self.write_reg(B0_OM, 0x00)
     return False
 def _write_addr(self, lsb_first):
     """Sync word / PTX address (3-5 bytes). The datasheet transmits the address MSByte first; bytes are written LSByte first."""
@@ -132,6 +147,7 @@ def _rssi_db(self):
 def _read_rx_fifo(self, n): return self._msg([0xBF], n)
 
 BC5602.rmw = _rmw
+BC5602.wake = _wake
 BC5602.strobe, BC5602.set_bank, BC5602.init_rf, BC5602.calibrate = _strobe, _set_bank, _init_rf, _calibrate
 BC5602.write_addr, BC5602.read_addr, BC5602.rssi, BC5602.read_rx_fifo = _write_addr, _read_addr, _rssi_db, _read_rx_fifo
 
