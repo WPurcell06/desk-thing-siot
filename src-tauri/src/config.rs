@@ -70,7 +70,7 @@ pub struct RadioCfg {
     #[serde(default = "rpower")] pub power_dbm: i32,
     /// Copies of each command frame sent back to back (1 = send once; the app then reads the lamp back and resends if it didn't apply).
     #[serde(default = "rcopies")] pub tx_copies: u8,
-    /// Read the lamp back after each command and resend if it did not apply: 0 = off (the default), 1 = check only, 2+ = resend up to that many tries.
+    /// Read the lamp back after each command and resend if it did not apply: 0 = off, 1 = check only, 2+ = resend up to that many tries (default 3: this is the version that worked on the real lamp).
     #[serde(default = "rtries")] pub verify_tries: u8,
     /// Seconds between automatic state polls (FD 00 / FE 00 / FF 00 queries); 0 turns polling off entirely.
     #[serde(default = "rpoll")] pub poll_secs: u32,
@@ -81,7 +81,7 @@ pub struct RadioCfg {
     #[serde(default = "rctmax")] pub ct_max: u8,
 }
 impl Default for RadioCfg {
-    fn default() -> Self { Self { enabled: false, spi_bus: 0, cs: 0, speed_hz: 1_000_000, address: raddr(), freq_mhz: 2405.0, power_dbm: -20, tx_copies: 3, verify_tries: 0, poll_secs: 10, brightness_min: 0x4C, brightness_max: 0xFE, ct_min: 0x00, ct_max: 0x64 } }
+    fn default() -> Self { Self { enabled: false, spi_bus: 0, cs: 0, speed_hz: 1_000_000, address: raddr(), freq_mhz: 2405.0, power_dbm: -20, tx_copies: 3, verify_tries: 3, poll_secs: 10, brightness_min: 0x4C, brightness_max: 0xFE, ct_min: 0x00, ct_max: 0x64 } }
 }
 impl RadioCfg {
     pub fn addr(&self) -> [u8; 4] {
@@ -94,7 +94,7 @@ fn rfreq() -> f32 { 2405.0 }
 fn rpower() -> i32 { -20 }
 fn rpoll() -> u32 { 10 }
 fn rcopies() -> u8 { 3 }
-fn rtries() -> u8 { 0 }
+fn rtries() -> u8 { 3 }
 fn rbmin() -> u8 { 0x4C }
 fn rbmax() -> u8 { 0xFE }
 fn rctmin() -> u8 { 0x00 }

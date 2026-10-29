@@ -46,7 +46,7 @@ export function radioPage(): Page {
     <div class="lbl">Raw frame: function byte, value byte</div>
     <div class="rawrow" id="raw0"></div><div class="rawrow" id="raw1"></div>
     <button id="rawsend" class="primary" style="min-height:56px;flex:none">Send raw frame</button>
-    <div class="lbl">Sent (each command goes out 3 times)</div>
+    <div class="lbl">Sent (3 copies per command, read back and resent up to 3 times)</div>
     <div class="lograw" id="log"></div>
   </div>`;
   const $ = <T extends HTMLElement>(s: string) => el.querySelector(s) as T;
