@@ -14,6 +14,7 @@ use crate::config::RadioCfg;
 use serde::Serialize;
 use std::{
     collections::VecDeque,
+    sync::atomic::{AtomicUsize, Ordering},
     fs::OpenOptions,
     io,
     os::unix::io::AsRawFd,
@@ -35,7 +36,10 @@ pub struct LampState {
     pub known: bool,
     pub brightness: Option<u8>,   // reply to FD 00: FB <value>
     pub colour: Option<u8>,       // reply to FE 00: FC <value>
-    pub flags: Option<u8>,        // reply to FF 00: FA <value>  (meaning not decoded yet)
+    pub flags: Option<u8>,        // reply to FF 00: FA <value>
+    pub on: Option<bool>,         // flags bit 7: power
+    pub front: Option<bool>,      // flags bit 3: front light selected (kept while the lamp is off)
+    pub back: Option<bool>,       // flags bit 4: back light selected (kept while the lamp is off)
     pub polls: u32,
     pub age_s: f32,               // filled in by snapshot()
     pub error: String,
@@ -63,7 +67,7 @@ pub struct RadioState {
 enum Cmd { Send(Vec<u8>), Poll }
 
 #[derive(Clone)]
-pub struct RadioHandle { pub state: Arc<Mutex<RadioState>>, tx: mpsc::Sender<Cmd> }
+pub struct RadioHandle { pub state: Arc<Mutex<RadioState>>, tx: mpsc::Sender<Cmd>, queued: Arc<AtomicUsize> }
 impl RadioHandle {
     pub fn snapshot(&self) -> RadioState {
         let mut s = self.state.lock().unwrap().clone();
@@ -77,6 +81,7 @@ impl RadioHandle {
         if !s.enabled || !s.present { return Err("radio not ready".into()); }
         if !s.armed { return Err("transmit is not armed: hold the Arm button first".into()); }
         drop(s);                                                  // a command waits in the queue behind a poll in progress (under a second); it is never refused
+        self.queued.fetch_add(1, Ordering::SeqCst);
         self.tx.send(Cmd::Send(payload)).map_err(|e| e.to_string())
     }
     pub fn poll(&self) -> Result<(), String> {
@@ -150,6 +155,34 @@ pub fn find_frames(data: &[u8], addr: &[u8; 4]) -> Vec<Reply> {
         i += 1;
     }
     out
+}
+
+/// The lamp's FLAGS word (reply FA xx to the FF 00 poll), decoded from the state-script run on 2026-10-29:
+/// bit 7 = powered on, bit 4 = back light, bit 3 = front light (OFF 78 / 68, FRONT E8, BACK F0, BOTH F8). The light bits keep their value while the lamp is off.
+pub fn decode_flags(v: u8) -> (bool, bool, bool) { (v & 0x80 != 0, v & 0x08 != 0, v & 0x10 != 0) }
+
+/// What a command should make the lamp report afterwards, so the app can confirm it landed and resend if not.
+#[derive(Debug, PartialEq)]
+pub enum Expect { Lights { on: bool, front: Option<bool>, back: Option<bool> }, Brightness(u8) }
+
+pub fn expectation(payload: &[u8]) -> Option<Expect> {
+    match payload {
+        [0x43, _] => Some(Expect::Lights { on: false, front: None, back: None }),
+        [0xC2, _] => Some(Expect::Lights { on: true, front: Some(true), back: Some(false) }),
+        [0x83, _] => Some(Expect::Lights { on: true, front: Some(false), back: Some(true) }),
+        [0xC3, _] => Some(Expect::Lights { on: true, front: Some(true), back: Some(true) }),
+        [0xC4, b] | [0xC5, b] | [0xC6, b] => Some(Expect::Brightness(*b)),
+        _ => None,
+    }
+}
+
+impl Expect {
+    pub fn met(&self, l: &LampState) -> bool {
+        match self {
+            Expect::Lights { on, front, back } => l.on == Some(*on) && front.map_or(true, |f| l.front == Some(f)) && back.map_or(true, |b| l.back == Some(b)),
+            Expect::Brightness(b) => l.brightness == Some(*b),
+        }
+    }
 }
 
 fn power_byte(dbm: i32) -> u8 {                                   // TI CC2500 datasheet Table 31 (nearest entry at or below)
@@ -271,7 +304,11 @@ fn poll_state(spi: &Spi, c: &RadioCfg, pid: &mut u8, prev: &LampState) -> LampSt
                 Ok(frames) => {
                     if let Some(r) = frames.iter().find(|r| r.no_ack && r.len == 2 && r.payload[0] == expect) {
                         let v = Some(r.payload[1]);
-                        match expect { 0xFB => s.brightness = v, 0xFC => s.colour = v, _ => s.flags = v }
+                        match expect {
+                            0xFB => s.brightness = v,
+                            0xFC => s.colour = v,
+                            _ => { s.flags = v; let (on, front, back) = decode_flags(r.payload[1]); s.on = Some(on); s.front = Some(front); s.back = Some(back); }
+                        }
                         heard += 1;
                         break;
                     }
@@ -293,7 +330,8 @@ pub fn spawn(cfg: RadioCfg) -> RadioHandle {
     };
     let state = Arc::new(Mutex::new(base.clone()));
     let (tx, rx) = mpsc::channel::<Cmd>();
-    let h = RadioHandle { state: state.clone(), tx };
+    let queued = Arc::new(AtomicUsize::new(0));
+    let h = RadioHandle { state: state.clone(), tx, queued: queued.clone() };
     if !cfg.enabled { return h; }
     std::thread::spawn(move || {
         let started = Instant::now();
@@ -332,17 +370,38 @@ pub fn spawn(cfg: RadioCfg) -> RadioHandle {
                 let mut do_poll = false;
                 match rx.recv_timeout(Duration::from_millis(500)) {
                     Ok(Cmd::Send(payload)) => {
+                        queued.fetch_sub(1, Ordering::SeqCst);
                         state.lock().unwrap().busy = true;
                         pid = (pid + 1) & 3;
-                        let r = transmit(&spi, &cfg, pid, &payload);
+                        let mut r = transmit(&spi, &cfg, pid, &payload);
                         sent += 1;
+                        // Closed loop: read the lamp back and resend (up to 3 tries) until it reports what the command should have done. While more commands are
+                        // waiting (a slider being dragged) only the last one is checked.
+                        let mut tries = 1; let mut verdict = String::new();
+                        if r.is_ok() {
+                            if let Some(exp) = expectation(&payload) {
+                                loop {
+                                    if queued.load(Ordering::SeqCst) > 0 { verdict = "superseded".into(); break; }
+                                    std::thread::sleep(Duration::from_millis(350));
+                                    lamp = poll_state(&spi, &cfg, &mut pid, &lamp);
+                                    { let mut s = state.lock().unwrap(); s.lamp = lamp.clone(); s.polled_at = Some(Instant::now()); }
+                                    if exp.met(&lamp) { verdict = if tries == 1 { "lamp confirmed".into() } else { format!("lamp confirmed after {tries} tries") }; break; }
+                                    if tries >= 3 { verdict = "lamp did NOT confirm after 3 tries".into(); break; }
+                                    pid = (pid + 1) & 3; tries += 1;
+                                    r = transmit(&spi, &cfg, pid, &payload);
+                                    if r.is_err() { break; }
+                                }
+                            }
+                        }
                         let hex = payload.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ");
-                        eprintln!("radio: sent {hex} pid {pid} x{COPIES}: {}", r.as_ref().map(|_| "ok".to_string()).unwrap_or_else(|e| e.clone()));
-                        log.push_front(LampLog { t: format!("{:.1}s", started.elapsed().as_secs_f32()), payload: hex, pid, copies: COPIES, ok: r.is_ok(), note: r.err().unwrap_or_default() });
+                        let note = r.as_ref().err().cloned().unwrap_or(verdict.clone());
+                        eprintln!("radio: sent {hex} pid {pid} x{COPIES}: {}", if note.is_empty() { "ok".to_string() } else { note.clone() });
+                        let ok = r.is_ok() && !verdict.contains("NOT");
+                        log.push_front(LampLog { t: format!("{:.1}s", started.elapsed().as_secs_f32()), payload: hex, pid, copies: COPIES, ok, note });
                         log.truncate(MAX_LOG);
                         { let mut s = state.lock().unwrap(); s.busy = false; s.sent = sent; s.pid = pid; s.log = log.iter().cloned().collect(); }
-                        next_poll = Instant::now() + Duration::from_millis(400);   // read back what the lamp did
-                        second_read = Some(Instant::now() + Duration::from_millis(1800));   // ...and again, in case it was slow to apply (Auto brightness)
+                        next_poll = Instant::now() + Duration::from_millis(1500);
+                        second_read = None;
                     }
                     Ok(Cmd::Poll) => do_poll = true,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -408,6 +467,25 @@ mod tests {
                 assert_eq!(got, vec![Reply { len: 2, pid, no_ack: true, payload: payload.to_vec() }], "shift {shift}");
             }
         }
+    }
+
+    #[test]
+    fn flags_decode_matches_the_state_script_run() {
+        // real replies from tests/halo2_state.py: (flags, on, front, back)
+        for (v, want) in [(0x78u8, (false, true, true)), (0x68, (false, true, false)), (0xE8, (true, true, false)), (0xF0, (true, false, true)), (0xF8, (true, true, true))] {
+            assert_eq!(decode_flags(v), want, "flags {v:02X}");
+        }
+    }
+
+    #[test]
+    fn commands_know_what_the_lamp_should_report() {
+        let mut l = LampState::default();
+        let (on, front, back) = decode_flags(0xE8); l.on = Some(on); l.front = Some(front); l.back = Some(back); l.brightness = Some(0x80);
+        assert!(expectation(&[0xC2, 0x20]).unwrap().met(&l));       // front only, on
+        assert!(!expectation(&[0xC3, 0x20]).unwrap().met(&l));      // both is not what it reports
+        assert!(!expectation(&[0x43, 0x3A]).unwrap().met(&l));
+        assert!(expectation(&[0xC4, 0x80]).unwrap().met(&l));
+        assert_eq!(expectation(&[0xE1, 0x01]), None);               // Auto: nothing to verify yet
     }
 
     #[test]

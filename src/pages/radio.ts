@@ -52,8 +52,10 @@ export function radioPage(): Page {
   const $ = <T extends HTMLElement>(s: string) => el.querySelector(s) as T;
   let rd: Radio | null = null;
   let bFrac: number | null = null, cFrac: number | null = null;
-  let lights: Light | null = null;                              // what we last asked for: the lamp's real state can't be read yet
-  const target = (): Exclude<Light, "off"> => (lights && lights !== "off" ? lights : "both");
+  let lights: Light | null = null;                              // highlighted button: the lamp's own report once known, otherwise what we last asked for
+  let sel: Exclude<Light, "off"> | null = null;                 // which light(s) the sliders address (the lamp keeps this even while it is off)
+  const target = (): Exclude<Light, "off"> => sel ?? (lights && lights !== "off" ? lights : "both");
+  const mark = (l: Light) => { lights = l; el.querySelectorAll<HTMLElement>("[data-light]").forEach((x) => x.classList.toggle("sel", x.dataset.light === l)); };
   const raw = [0xc5, 0xd0];
   let toastT = 0, touching = false, lastTouch = 0, lastPolls = -1;
 
@@ -99,8 +101,8 @@ export function radioPage(): Page {
   const showTarget = () => { const t = `→ ${LABEL[target()].toLowerCase()}`; $("#b-tgt").textContent = t; $("#c-tgt").textContent = t; };
   el.querySelectorAll<HTMLElement>("[data-light]").forEach((b) => (b.onclick = () => {
     const l = b.dataset.light as Light;
-    lights = l;
-    el.querySelectorAll<HTMLElement>("[data-light]").forEach((x) => x.classList.toggle("sel", x === b));
+    if (l !== "off") sel = l;
+    mark(l); lastTouch = Date.now();
     showTarget(); showB(); showC();
     send(l === "off" ? [0x43, 0x3a] : [SELECT[l], cFrac === null ? 0x24 : cByte(cFrac)]);
   }));
@@ -134,11 +136,17 @@ export function radioPage(): Page {
       const l = r.lamp, pct = (v: number, lo: number, hi: number) => Math.round(Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 100);
       if (l.known) {
         const b = l.brightness, c = l.colour;
-        $("#lamp-head").textContent = `Lamp: ${b === null ? "brightness ?" : `brightness ${pct(b, r.b_min, r.b_max)}%`} · ${c === null ? "colour ?" : `colour ${pct(c, r.ct_min, r.ct_max)}% warm`}`;
+        const power = l.on === null ? "" : l.on ? "ON" : "OFF", which = l.front === null || l.back === null ? "" : l.front && l.back ? "both lights" : l.front ? "front light" : l.back ? "back light" : "no light";
+        $("#lamp-head").textContent = `Lamp ${power}${which ? " · " + which : ""}: ${b === null ? "brightness ?" : `brightness ${pct(b, r.b_min, r.b_max)}%`} · ${c === null ? "colour ?" : `colour ${pct(c, r.ct_min, r.ct_max)}% warm`}`;
         $("#lamp-sub").textContent = `raw FB ${b === null ? "??" : hx(b)} · FC ${c === null ? "??" : hx(c)} · flags FA ${l.flags === null ? "??" : hx(l.flags)} · read ${l.age_s < 0 ? "never" : Math.round(l.age_s) + " s ago"}${l.error ? " · " + l.error : ""}`;
         if (l.polls !== lastPolls) {                                            // a fresh reading: move the sliders to the lamp's real values unless the user is mid-touch
           lastPolls = l.polls;
           if (!touching && Date.now() - lastTouch > 2500) {
+            if (l.on !== null && l.front !== null && l.back !== null) {          // the lamp's own power and lights, not just what was last pressed
+              const pick: Exclude<Light, "off"> | null = l.front && l.back ? "both" : l.front ? "front" : l.back ? "back" : null;
+              if (pick) sel = pick;
+              mark(!l.on ? "off" : pick ?? "off"); showTarget();
+            }
             if (b !== null) { bFrac = Math.max(0, Math.min(1, (b - r.b_min) / (r.b_max - r.b_min))); showB(); }
             if (c !== null) { cFrac = Math.max(0, Math.min(1, (c - r.ct_min) / (r.ct_max - r.ct_min))); showC(); }
           }

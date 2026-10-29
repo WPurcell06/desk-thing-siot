@@ -28,7 +28,7 @@ export interface Servo {
   detent_state: "locked" | "snap"; detent_err: number; detent_tq: number;
 }
 export interface LampLog { t: string; payload: string; pid: number; copies: number; ok: boolean; note: string }
-export interface LampState { known: boolean; brightness: number | null; colour: number | null; flags: number | null; polls: number; age_s: number; error: string }
+export interface LampState { known: boolean; brightness: number | null; colour: number | null; flags: number | null; on: boolean | null; front: boolean | null; back: boolean | null; polls: number; age_s: number; error: string }
 export interface Radio {
   enabled: boolean; present: boolean; armed: boolean; busy: boolean; error: string; chip: string; sent: number; pid: number;
   address: string; freq_mhz: number; power_dbm: number; log: LampLog[]; lamp: LampState; b_min: number; b_max: number; ct_min: number; ct_max: number;
@@ -136,7 +136,7 @@ const mock = {
       load: Math.abs(d) > step ? 180 : 12, volts: 5.0, temp: 31, armed: v.armed, min_pos: 200, max_pos: 800, max_speed: 300, scan: v.scan, presets: v.presets,
       mode: v.mode, detents: v.detents, detent_idx: v.idx, detent_state: v.snap ? "snap" : "locked", detent_err: Math.round(v.pos - v.detents[v.idx].pos), detent_tq: v.snap ? 1000 : 450 };
   },
-  rd: { armed: false, sent: 0, pid: 0, log: [] as LampLog[], t0: Date.now(), b: 0xfe, c: 0x32, flags: 0xf8, at: Date.now(), polls: 1 },
+  rd: { armed: false, sent: 0, pid: 0, log: [] as LampLog[], t0: Date.now(), b: 0xfe, c: 0x32, flags: 0xf8, on: true, front: true, back: true, at: Date.now(), polls: 1 },
   onRadio(op: string, a: Record<string, unknown>) {
     if (op === "radio_arm") { this.rd.armed = a.on as boolean; return; }
     if (op === "radio_poll") { this.rd.at = Date.now(); this.rd.polls++; return; }
@@ -144,6 +144,10 @@ const mock = {
     const p = a.payload as number[];
     if (p[0] === 0xc5 || p[0] === 0xc4 || p[0] === 0xc6) this.rd.b = p[1];                       // brightness frames
     else if (p[0] === 0xc2 || p[0] === 0xc3 || p[0] === 0x83) this.rd.c = p[1];                  // light-select frames carry the colour
+    if (p[0] === 0x43) this.rd.on = false;                                                      // light-select frames: 43 off, C2 front, 83 back, C3 both
+    else if (p[0] === 0xc2) { this.rd.on = true; this.rd.front = true; this.rd.back = false; }
+    else if (p[0] === 0x83) { this.rd.on = true; this.rd.front = false; this.rd.back = true; }
+    else if (p[0] === 0xc3) { this.rd.on = true; this.rd.front = true; this.rd.back = true; }
     this.rd.at = Date.now();
     const payload = p.map((b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
     this.rd.pid = (this.rd.pid + 1) & 3; this.rd.sent++;
@@ -152,7 +156,7 @@ const mock = {
   radio(): Radio {
     return { enabled: true, present: true, armed: this.rd.armed, busy: false, error: "", chip: "CC2500 v03 (mock)", sent: this.rd.sent, pid: this.rd.pid, address: "32 96 48 B0",
       freq_mhz: 2405, power_dbm: -20, log: this.rd.log, b_min: 0x4c, b_max: 0xfe, ct_min: 0x00, ct_max: 0x64,
-      lamp: { known: true, brightness: this.rd.b, colour: this.rd.c, flags: this.rd.flags, polls: this.rd.polls, age_s: (Date.now() - this.rd.at) / 1000, error: "" } };
+      lamp: { known: true, brightness: this.rd.b, colour: this.rd.c, flags: this.rd.flags, on: this.rd.on, front: this.rd.front, back: this.rd.back, polls: this.rd.polls, age_s: (Date.now() - this.rd.at) / 1000, error: "" } };
   },
   radar(t: number): Radar {
     const maxM = 9 * this.res, phase = t % 40;
