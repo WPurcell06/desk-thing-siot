@@ -75,7 +75,7 @@ pub struct RadioCfg {
     #[serde(default = "rctmax")] pub ct_max: u8,
 }
 impl Default for RadioCfg {
-    fn default() -> Self { Self { enabled: false, spi_bus: 0, cs: 0, speed_hz: 1_000_000, address: raddr(), freq_mhz: 2405.0, power_dbm: -20, brightness_min: 0x59, brightness_max: 0xFE, ct_min: 0x01, ct_max: 0x49 } }
+    fn default() -> Self { Self { enabled: false, spi_bus: 0, cs: 0, speed_hz: 1_000_000, address: raddr(), freq_mhz: 2405.0, power_dbm: -20, brightness_min: 0x59, brightness_max: 0xFE, ct_min: 0x00, ct_max: 0x64 } }
 }
 impl RadioCfg {
     pub fn addr(&self) -> [u8; 4] {
@@ -88,6 +88,6 @@ fn rfreq() -> f32 { 2405.0 }
 fn rpower() -> i32 { -20 }
 fn rbmin() -> u8 { 0x59 }
 fn rbmax() -> u8 { 0xFE }
-fn rctmin() -> u8 { 0x01 }
-fn rctmax() -> u8 { 0x49 }
+fn rctmin() -> u8 { 0x00 }
+fn rctmax() -> u8 { 0x64 }
 fn rspeed() -> u32 { 1_000_000 }
