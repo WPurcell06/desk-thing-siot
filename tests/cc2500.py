@@ -66,3 +66,34 @@ def tally(captures, skip_bits=16):
     c = collections.Counter()
     for d in captures: c.update(set(find_addresses(d, skip_bits)))                  # once per capture
     return c.most_common(5)
+
+
+def decode_burst(data, pattern=bytes([0x0A, 0x0F, 0x55]), pattern_offset_bits=40, tolerate=0):
+    """Software sync on a raw demodulated burst. Look for the known payload stretch (default 0A 0F 55 = back 10% then 3925 K, which
+    starts 40 bits into the 10-byte payload) at every bit offset, in both polarities. A packet is preamble(8) address(32) PCF(9)
+    payload(80) CRC(16), so the address sits 81..49 bits before the stretch. A hit is 'valid' when the 8 bits before the address
+    alternate and the address then continues the alternation. Returns a list of dicts."""
+    want = bits_of(pattern); n = len(want); hits = []
+    for inverted in (False, True):
+        s = bits_of(data)
+        if inverted: s = "".join("1" if c == "0" else "0" for c in s)
+        for k in range(0, len(s) - n + 1):
+            if sum(a != b for a, b in zip(s[k:k + n], want)) > tolerate: continue
+            h = {"bit": k, "inverted": inverted, "valid": False, "addr": None, "pcf": None}
+            a0 = k - pattern_offset_bits - 9 - 32
+            if a0 >= 8:
+                pre, addr = s[a0 - 8:a0], s[a0:a0 + 32]
+                h["valid"] = pre in ("10101010", "01010101") and addr[0] != pre[-1]
+                h["addr"] = int(addr, 2).to_bytes(4, "big").hex()
+                h["pcf"] = s[a0 + 32:a0 + 41]
+                h["pre"] = pre
+            hits.append(h)
+    return hits
+
+
+def longest_alternation(data):
+    s, best, run = bits_of(data), 1, 1
+    for i in range(1, len(s)):
+        run = run + 1 if s[i] != s[i - 1] else 1
+        best = max(best, run)
+    return best

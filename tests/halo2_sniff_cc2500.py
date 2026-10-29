@@ -10,7 +10,7 @@ preamble and address, which is searched for at every bit offset and tallied acro
 Radio registers are written, so it asks you to type 'yes' first (skip with --yes)."""
 import argparse, collections, os, sys, time
 from xiaolink import *
-from cc2500 import CC2500, find_addresses, tally, rssi_dbm, bits_of
+from cc2500 import CC2500, find_addresses, tally, rssi_dbm, bits_of, decode_burst, longest_alternation
 
 XTAL = 26e6
 FSCTRL1, FSCTRL0, FREQ2, FREQ1, FREQ0, MDMCFG4, MDMCFG3, MDMCFG2, MDMCFG1, MDMCFG0, DEVIATN = 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15
@@ -45,7 +45,20 @@ def selftest():
     top = tally(caps)
     ok = ("a1b2c3d4", 6) in top[:3] and all(n <= 6 for _, n in top)       # the address starts 1010, so bit-shifted lookalikes also repeat: expected
     (passed if ok else failed)(f"address search top candidates {top[:3]} (expected a1b2c3d4 x6 among them)")
-    return 0 if ok else 1
+
+    def packet():
+        payload = bytes([0x03, 0x11, 0x32, 0x13, 0x88, 0x0A, 0x0F, 0x55, 0x01, 0x02])
+        return "10101010" + bits_of(addr) + "101010101" + bits_of(payload) + bits_of(bytes([0x12, 0x34]))
+    ok2 = True
+    for inv in (False, True):
+        st = "".join(random.choice("01") for _ in range(13)) + packet() + "".join(random.choice("01") for _ in range(5)) + packet() + "0" * 9
+        st += "0" * ((-len(st)) % 8)
+        if inv: st = "".join("1" if c == "0" else "0" for c in st)
+        hits = [h for h in decode_burst(int(st, 2).to_bytes(len(st) // 8, "big")) if h["valid"]]
+        good = any(h["addr"] == "a1b2c3d4" and h["inverted"] == inv for h in hits)
+        ok2 &= good
+        (passed if good else failed)(f"burst decode {'inverted ' if inv else ''}finds the address ({len(hits)} valid hit(s))")
+    return 0 if ok and ok2 else 1
 
 
 def main():
@@ -54,6 +67,8 @@ def main():
     ap.add_argument("--sync", default="0F,55", help="2 bytes, on-air order (default 0F,55 = last two bytes of 'back 10%% then 3925 K')")
     ap.add_argument("--len", type=int, default=24, help="bytes to keep after each sync match (default 24)")
     ap.add_argument("--invert", action="store_true", help="the signal is frequency-inverted: sync and capture are flipped")
+    ap.add_argument("--burst", action="store_true", help="record the raw bits of each transmission (carrier-sense trigger, no sync word) and decode in software")
+    ap.add_argument("--pattern", default="0A,0F,55", help="--burst: bytes to look for, in payload order (default back 10%% then 3925 K)")
     ap.add_argument("--rssi", action="store_true"); ap.add_argument("--selftest", action="store_true"); ap.add_argument("--yes", action="store_true")
     ap.add_argument("--raw", action="store_true", help="print every capture, not only the ones containing an address candidate")
     a = ap.parse_args()
@@ -66,15 +81,19 @@ def main():
     r = CC2500(bus, cs)
     part, ver = r.read_status(0x30), r.read_status(0x31)
     if part != 0x80: failed(f"chip answers PARTNUM {part:02X}, not a CC2500", "run test_cc2500.py"); return 1
-    what = "watch signal strength" if a.rssi else f"capture {a.len} bytes after sync {sync.hex(' ')}"
+    L = 60 if a.burst else a.len                                                          # burst: 60 bytes + 2 status bytes fit the 64-byte FIFO
+    pattern = bytes(int(x, 16) for x in a.pattern.split(","))
+    what = "watch signal strength" if a.rssi else (f"record raw {L}-byte bursts and look for {pattern.hex(' ')} in software" if a.burst else f"capture {a.len} bytes after sync {sync.hex(' ')}")
     if not a.yes and input(f"This configures the radio to LISTEN on {a.freq:.1f} MHz and {what}. It will NOT transmit. Type 'yes': ").strip().lower() != "yes":
         print("aborted"); return 0
     os.makedirs(os.path.expanduser("~/bench-logs"), exist_ok=True)
     path = os.path.expanduser(f"~/bench-logs/halo2-cc2500-{time.strftime('%Y%m%d-%H%M%S')}.log"); log = open(path, "w")
     caps, n_rx, noise, rearm = [], 0, 0, 0
+    burst_addr, burst_hits, best_alt = collections.Counter(), 0, 0
+    over = {MDMCFG2: 0x10 if a.rssi else 0x14, 0x1C: 0x68} if (a.rssi or a.burst) else {}       # 0x14 = no sync, carrier-sense start; AGCCTRL1 0x68 = 10 dB relative carrier sense
     try:
         r.strobe("reset"); time.sleep(0.02); r.strobe("idle")
-        for ad, v in settings(a.freq, sync, a.len): r.write_config(ad, 0x10 if (a.rssi and ad == MDMCFG2) else v)   # --rssi: no sync detection, so no packets fill the FIFO
+        for ad, v in settings(a.freq, sync, L): r.write_config(ad, over.get(ad, v) if not (a.rssi and ad == 0x1C) else v)   # --rssi: no sync detection, so no packets fill the FIFO
         r.strobe("cal"); time.sleep(0.02); r.strobe("flush_rx"); r.strobe("rx"); time.sleep(0.01)
         m = r.read_status(0x35) & 0x1F
         (passed if m == 0x0D else warn)(f"listening on {a.freq:.1f} MHz, MARCSTATE 0x{m:02X} ({'RX' if m == 0x0D else 'not RX yet'}). Operate the remote now.")
@@ -88,8 +107,19 @@ def main():
                 time.sleep(0.01); continue
             rb = r.rxbytes()
             if rb & 0x80: r.strobe("idle"); r.strobe("flush_rx"); r.strobe("rx"); continue          # FIFO overflow: restart
-            if (rb & 0x7F) >= a.len + 2:
-                d = r.read_fifo(a.len + 2); body, rssi = d[:a.len], rssi_dbm(d[a.len])
+            if (rb & 0x7F) >= L + 2:
+                d = r.read_fifo(L + 2); body, rssi = d[:L], rssi_dbm(d[L])
+                if a.burst:
+                    n_rx += 1; alt = longest_alternation(body); best_alt = max(best_alt, alt); hits = decode_burst(body, pattern)
+                    if hits or a.raw:
+                        burst_hits += bool(hits)
+                        for h in hits:
+                            if h["valid"]: burst_addr[h["addr"]] += 1
+                        desc = " ".join(f"[bit {h['bit']}{' inv' if h['inverted'] else ''}{' ' + h['addr'] + ' pcf ' + h['pcf'] if h['addr'] else ''}{' OK' if h['valid'] else ''}]" for h in hits) or "-"
+                        line = f"{time.strftime('%H:%M:%S')} #{n_rx} rssi {rssi:.1f} alt {alt}: {body.hex(' ')}  hits {desc}"
+                        print(line); log.write(line + "\n"); log.flush()
+                    else: noise += 1
+                    continue
                 if a.invert: body = bytes(b ^ 0xFF for b in body)
                 n_rx += 1; cands = find_addresses(body)
                 if cands or a.raw:
@@ -102,6 +132,11 @@ def main():
             if time.time() - last > 5: print(f"{DIM}  listening... {n_rx} sync matches, {len(caps)} with address candidates{END}"); last = time.time()
             time.sleep(0.003)
         if a.rssi: return 0
+        if a.burst:
+            print(f"\n{n_rx} bursts recorded in {a.seconds:.0f} s; {burst_hits} contained {pattern.hex(' ')}; best run of alternating bits {best_alt}. Log: {path}")
+            for addr, n in burst_addr.most_common(5): print(f"  address {' '.join(addr[i:i + 2] for i in range(0, 8, 2))}  with a clean preamble, seen {n} time(s)")
+            if not burst_hits: print("pattern never found. If the best alternating run is 8+ the receiver is demodulating something (so deviation/rate may be off); if it stays under 6 it is mostly noise.")
+            return 0
         print(f"\n{n_rx} sync matches in {a.seconds:.0f} s ({noise} with no address-shaped bits). Log: {path}")
         top = tally(caps)
         for addr, n in top: print(f"  address candidate {' '.join(addr[i:i + 2] for i in range(0, 8, 2))}  seen in {n} captures")
