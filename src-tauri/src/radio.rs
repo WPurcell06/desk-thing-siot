@@ -76,8 +76,7 @@ impl RadioHandle {
         let s = self.state.lock().unwrap();
         if !s.enabled || !s.present { return Err("radio not ready".into()); }
         if !s.armed { return Err("transmit is not armed: hold the Arm button first".into()); }
-        if s.busy { return Err("still sending the previous command".into()); }
-        drop(s);
+        drop(s);                                                  // a command waits in the queue behind a poll in progress (under a second); it is never refused
         self.tx.send(Cmd::Send(payload)).map_err(|e| e.to_string())
     }
     pub fn poll(&self) -> Result<(), String> {
@@ -317,6 +316,7 @@ pub fn spawn(cfg: RadioCfg) -> RadioHandle {
             };
             let mut configured = false;
             let mut next_poll = Instant::now();                       // poll as soon as the radio is up
+            let mut second_read: Option<Instant> = None;
             loop {
                 match chip(&spi) {
                     Ok(name) => {
@@ -342,12 +342,14 @@ pub fn spawn(cfg: RadioCfg) -> RadioHandle {
                         log.truncate(MAX_LOG);
                         { let mut s = state.lock().unwrap(); s.busy = false; s.sent = sent; s.pid = pid; s.log = log.iter().cloned().collect(); }
                         next_poll = Instant::now() + Duration::from_millis(400);   // read back what the lamp did
+                        second_read = Some(Instant::now() + Duration::from_millis(1800));   // ...and again, in case it was slow to apply (Auto brightness)
                     }
                     Ok(Cmd::Poll) => do_poll = true,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 }
                 if cfg.poll_secs > 0 && Instant::now() >= next_poll { do_poll = true; }
+                if let Some(t) = second_read { if Instant::now() >= t { do_poll = true; second_read = None; } }
                 if do_poll && configured {
                     state.lock().unwrap().busy = true;
                     lamp = poll_state(&spi, &cfg, &mut pid, &lamp);
