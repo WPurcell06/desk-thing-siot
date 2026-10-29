@@ -2,16 +2,16 @@ import type { Page } from "../main";
 import { Snapshot, Radio, radioCall } from "../api";
 import { holdConfirm } from "../ui";
 
-// Controller for a BenQ ScreenBar Halo 2 through a TI CC2500. The lamp's remote sends 2-byte frames: the first byte picks the function
-// (0xC5 brightness dial, 0xC3 colour temperature dial) and the second is the dial value. CONFIRMED on the real lamp: C2 36 = on, 43 3A = off.
-// Mode is EXPERIMENTAL. Nothing transmits until the user has held the Arm button.
+// Controller for a BenQ ScreenBar Halo 2 through a TI CC2500. The lamp's remote sends 2-byte frames. CONFIRMED on the real lamp (probe, 2026-10-29):
+// C2 36 = on, front light only; 83 36 = back light only; 82 36 = both lights; 43 3A / 43 36 = off. The first byte selects the light state, so these
+// are absolute commands. The second byte (36 / 3A) made no visible difference there. C5 xx and C3 xx are the brightness and colour-temperature dial
+// values. Nothing transmits until the user has held the Arm button.
 const FN_BRIGHTNESS = 0xc5, FN_COLOUR = 0xc3;
 const hx = (v: number) => v.toString(16).toUpperCase().padStart(2, "0");
-// Frames captured from the real remote while pressing each button once (see DECISIONS.md). Meaning is a guess until tested.
-const ON: [number, number] = [0xc2, 0x36], OFF: [number, number] = [0x43, 0x3a];
-const MODE_FRAMES: [number, number][] = [[0x83, 0x36]];
+const LIGHTS: [string, string, [number, number]][] = [["off", "Off", [0x43, 0x3a]], ["front", "Front light", [0xc2, 0x36]], ["back", "Back light", [0x83, 0x36]], ["both", "Both lights", [0x82, 0x36]]];
+// Frames to experiment with (meaning not confirmed): the same states with another second byte, and neighbouring function bytes.
 const TRY: [string, [number, number]][] = [
-  ["83 36", [0x83, 0x36]], ["83 3A", [0x83, 0x3a]], ["C2 3A", [0xc2, 0x3a]], ["FE 00", [0xfe, 0x00]], ["FF 00", [0xff, 0x00]], ["FD 00", [0xfd, 0x00]],
+  ["C2 10", [0xc2, 0x10]], ["C2 49", [0xc2, 0x49]], ["C4 80", [0xc4, 0x80]], ["C6 80", [0xc6, 0x80]], ["FF 00", [0xff, 0x00]], ["83 3A", [0x83, 0x3a]],
 ];
 
 export function radioPage(): Page {
@@ -28,11 +28,8 @@ export function radioPage(): Page {
     <div class="dial"><div class="top"><b>Colour temperature</b><small id="c-raw"></small><span class="big" id="c-val">–</span></div>
       <div class="line"><button data-c="-1">Cooler</button><div class="track ct" id="c-track"><div class="thumb"></div></div><button data-c="1">Warmer</button></div></div>
     <div class="btns">
-      <button id="on">On<small>C2 36 · confirmed</small></button>
-      <button id="off">Off<small>43 3A · confirmed</small></button>
-      <button id="mode">Mode<small id="mode-s">experimental · 83 36</small></button>
-      <button class="nope" disabled>Auto brightness<small>not captured yet</small></button>
-      <button class="nope" disabled>Favourite<small>not captured yet</small></button></div>
+      ${LIGHTS.map(([k, n, f]) => `<button data-light="${k}">${n}<small>${f.map(hx).join(" ")} · confirmed</small></button>`).join("")}
+      <button class="nope" disabled>Auto / Favourite<small>frames not found yet</small></button></div>
     <div class="toast2" id="toast"></div>
   </div>
   <div class="side" style="width:390px">
@@ -46,7 +43,7 @@ export function radioPage(): Page {
   </div>`;
   const $ = <T extends HTMLElement>(s: string) => el.querySelector(s) as T;
   let rd: Radio | null = null;
-  let bFrac: number | null = null, cFrac: number | null = null, modeIdx = 0;
+  let bFrac: number | null = null, cFrac: number | null = null;
   const raw = [FN_BRIGHTNESS, 0xd0];
   let toastT = 0;
 
@@ -88,9 +85,11 @@ export function radioPage(): Page {
   slider($("#c-track"), () => cFrac, (f) => { cFrac = f; showC(); }, (f) => send([FN_COLOUR, cByte(f)], true));
   el.querySelectorAll<HTMLElement>("[data-b]").forEach((b) => (b.onclick = () => { bFrac = Math.max(0, Math.min(1, (bFrac ?? 0.5) + Number(b.dataset.b) * 0.05)); showB(); send([FN_BRIGHTNESS, bByte(bFrac)]); }));
   el.querySelectorAll<HTMLElement>("[data-c]").forEach((b) => (b.onclick = () => { cFrac = Math.max(0, Math.min(1, (cFrac ?? 0.5) + Number(b.dataset.c) * 0.05)); showC(); send([FN_COLOUR, cByte(cFrac)]); }));
-  $("#on").onclick = () => send([...ON]);
-  $("#off").onclick = () => send([...OFF]);
-  $("#mode").onclick = () => { send([...MODE_FRAMES[modeIdx]]); modeIdx = (modeIdx + 1) % MODE_FRAMES.length; $("#mode-s").textContent = `experimental · ${MODE_FRAMES[modeIdx].map(hx).join(" ")} next`; };
+  el.querySelectorAll<HTMLElement>("[data-light]").forEach((b) => (b.onclick = () => {
+    const l = LIGHTS.find(([k]) => k === b.dataset.light)!;
+    el.querySelectorAll<HTMLElement>("[data-light]").forEach((x) => x.classList.toggle("sel", x === b));      // what we last asked for: the lamp's real state can't be read yet
+    send([...l[2]]);
+  }));
   $("#arm").onclick = async () => { if (rd?.armed) { await radioCall("radio_arm", { on: false }); rd.armed = false; } else await arm(); };
   $("#chips").replaceChildren(...TRY.map(([label, b]) => { const c = document.createElement("button"); c.textContent = label; c.onclick = () => send([...b]); return c; }));
 

@@ -12,10 +12,12 @@ from cc2500 import build_frame_bits, parse_frames, bits_to_bytes, rssi_dbm
 from halo2_sniff_cc2500 import settings, MDMCFG2, MDMCFG4
 from halo2_tx import Radio, POWER, MCSM1
 
-CANDIDATES = [("ff00", "query / sync, seen after most button events"), ("fe00", "seen after on/off and mode presses"), ("fd00", "seen after on/off, mode, favourite"),
-              ("c236", "CONFIRMED: turns the lamp ON"), ("433a", "CONFIRMED: turns the lamp OFF"),
-              ("8336", "seen on the 2nd mode press: another light mode?"), ("833a", "guess: 83 with the 3a value"), ("c23a", "guess: on, with the 3a value"),
-              ("4336", "guess: off, with the 36 value"), ("8236", "guess"), ("c336", "guess")]
+CANDIDATES = [("c210", "front only + second byte 10: does the colour change?"), ("c249", "front only + second byte 49: does the colour change?"),
+              ("8210", "both lights + second byte 10"), ("8249", "both lights + second byte 49"),
+              ("c310", "colour dial at 10 (cool end)"), ("c349", "colour dial at 49 (warm end)"),
+              ("c559", "brightness dial at 59 (low end seen)"), ("c5fe", "brightness dial at FE (top)"),
+              ("c480", "neighbouring function byte C4, mid value"), ("c680", "neighbouring function byte C6, mid value"),
+              ("c180", "function byte C1"), ("c780", "function byte C7")]
 
 
 def tx_bytes(addr, pid, payload):
