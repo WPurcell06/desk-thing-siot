@@ -38,6 +38,7 @@ export function radioPage(): Page {
       <div class="line"><button data-c="-1">Cooler</button><div class="track ct" id="c-track"><div class="thumb"></div></div><button data-c="1">Warmer</button></div></div>
     <div class="btns">
       ${LIGHTS.map(([k, f]) => `<button data-light="${k}">${LABEL[k]}<small>${f}</small></button>`).join("")}
+      <button id="auto">Auto brightness<small id="auto-s">experimental · E1 01 next</small></button>
       <button id="fav">Favourite<small id="fav-s">not saved yet</small></button></div>
     <div class="toast2" id="toast"></div>
   </div>
@@ -123,6 +124,9 @@ export function radioPage(): Page {
     if (b === null || c === null) { toast("The lamp's state isn't known yet: tap 'Read lamp' or move the sliders first."); return; }
     try { await radioCall("radio_fav_save", { lights: l, brightness: b, colour: c }); toast(`Saved: ${LABEL[l].toLowerCase()}, brightness ${hx(b)}, colour ${hx(c)}`); } catch (e) { toast(String(e)); }
   };
+  // Auto brightness: the controller sent E1 01 on one press and E1 02 on the next; which one switches it on is not known, so this alternates like the controller does
+  const AUTO: [number, number][] = [[0xe1, 0x01], [0xe1, 0x02]]; let autoIdx = 0;
+  $("#auto").onclick = () => { send([...AUTO[autoIdx]]); autoIdx = (autoIdx + 1) % AUTO.length; $("#auto-s").textContent = `experimental · ${AUTO[autoIdx].map(hx).join(" ")} next`; };
   $("#refresh").onclick = () => { radioCall("radio_poll").catch((e) => toast(String(e))); };
   $("#arm").onclick = async () => { if (rd?.armed) { await radioCall("radio_arm", { on: false }); rd.armed = false; } else await arm(); };
   $("#chips").replaceChildren(...TRY.map(([label, b]) => { const c = document.createElement("button"); c.textContent = label; c.onclick = () => send([...b]); return c; }));
