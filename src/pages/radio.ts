@@ -38,7 +38,7 @@ export function radioPage(): Page {
       <div class="line"><button data-c="-1">Cooler</button><div class="track ct" id="c-track"><div class="thumb"></div></div><button data-c="1">Warmer</button></div></div>
     <div class="btns">
       ${LIGHTS.map(([k, f]) => `<button data-light="${k}">${LABEL[k]}<small>${f}</small></button>`).join("")}
-      <button class="nope" disabled>Auto / Favourite<small>frames not found yet</small></button></div>
+      <button id="fav">Favourite<small id="fav-s">not saved yet</small></button></div>
     <div class="toast2" id="toast"></div>
   </div>
   <div class="side" style="width:390px">
