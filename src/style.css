@@ -59,3 +59,21 @@ button.stop:active{background:#ff4d4d}
 .wire{display:flex;align-items:center;gap:10px;background:var(--panel);border-radius:10px;padding:8px 12px;margin-bottom:6px}
 .wire i{width:16px;height:16px;border-radius:50%;flex:none}.wire b{width:78px;flex:none;font-size:15px}.wire span{color:var(--dim);font-size:14px}
 .side>button{flex:none}
+
+.holdbtn{position:relative;height:84px;border-radius:16px;background:var(--panel);overflow:hidden;display:flex;align-items:center;justify-content:center;border:2px solid var(--warn)}
+.holdbtn i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--warn)}
+.holdbtn b{position:relative;font-size:22px;color:#fff;mix-blend-mode:normal}
+.dial{background:var(--panel);border-radius:18px;padding:14px 18px;display:flex;flex-direction:column;gap:10px}
+.dial .top{display:flex;align-items:baseline;gap:14px}.dial .top b{font-size:22px}.dial .top .big{font-size:40px;font-weight:800;margin-left:auto}.dial .top small{color:var(--dim);font:14px ui-monospace,monospace}
+.dial .line{display:flex;gap:12px;align-items:center}.dial .line button{min-width:76px;padding:0}
+.track{position:relative;flex:1;height:64px;border-radius:16px;background:var(--panel2);overflow:hidden}
+.track .fill{position:absolute;left:0;top:0;bottom:0;background:#4da3ff55;pointer-events:none}
+.track .thumb{position:absolute;top:6px;bottom:6px;width:10px;margin-left:-5px;border-radius:6px;background:#fff;pointer-events:none;box-shadow:0 0 8px #0008}
+.track.ct{background:linear-gradient(90deg,#dfe9ff,#fff4e0 45%,#ffb25a)}.track.ct .fill{background:none}.track.ct .thumb{background:#10131a;box-shadow:0 0 0 3px #fff}
+.btns{display:flex;gap:12px}.btns button{flex:1;min-height:76px;font-size:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}.btns button small{color:var(--dim);font-size:13px}
+button.nope{opacity:.45}
+.chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.chips button{min-height:48px;min-width:0;padding:0 6px;font:600 17px ui-monospace,monospace;border-radius:10px;white-space:nowrap}
+.rawrow{display:flex;align-items:center;gap:6px}.rawrow button{min-height:52px;min-width:0;flex:1;padding:0;font-size:15px}.rawrow b{width:54px;text-align:center;font:700 22px ui-monospace,monospace}
+.lograw{background:var(--panel);border-radius:14px;padding:10px 12px;font:13px/1.55 ui-monospace,monospace;color:var(--dim);flex:1;overflow:hidden;min-height:0}
+.lograw .ok{color:var(--ok)}.lograw .bad{color:var(--err)}.lograw b{color:var(--fg);font-weight:600}
+.toast2{position:absolute;left:16px;right:16px;bottom:12px;background:#000d;border-radius:12px;padding:10px 14px;font-size:15px;opacity:0;transition:opacity .25s;pointer-events:none}

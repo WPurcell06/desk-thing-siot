@@ -27,15 +27,15 @@ export interface Servo {
   mode: "manual" | "detents" | "teach"; detents: { name: string; pos: number }[]; detent_idx: number;
   detent_state: "locked" | "snap"; detent_err: number; detent_tq: number;
 }
-export interface RadioReg { addr: number; name: string; value: number; reset: number; volatile: boolean; matches: boolean }
+export interface LampLog { t: string; payload: string; pid: number; copies: number; ok: boolean; note: string }
 export interface Radio {
-  enabled: boolean; present: boolean; error: string; chip_version: string; regs: RadioReg[]; match_ok: number; match_total: number;
-  three_wire: boolean; peek: [number, number] | null; last_write: string;
+  enabled: boolean; present: boolean; armed: boolean; busy: boolean; error: string; chip: string; sent: number; pid: number;
+  address: string; freq_mhz: number; power_dbm: number; log: LampLog[]; b_min: number; b_max: number; ct_min: number; ct_max: number;
 }
 export interface Snapshot { tiles: Tile[]; sys: SysInfo; logs: string[]; xiao: Xiao; colour: Colour; servo: Servo; radio: Radio }
 
-/** Radio commands. Reads are free; the backend only allows writes to the GIO pin registers (IO1-IO3), and never transmits. */
-export async function radioCall(op: "radio_peek" | "radio_write", args: Record<string, unknown>): Promise<void> {
+/** Radio commands. radio_send transmits to the lamp and only works after radio_arm (the UI asks for a hold-to-confirm first). */
+export async function radioCall(op: "radio_arm" | "radio_send", args: Record<string, unknown>): Promise<void> {
   if (isTauri) {
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke(op, args);
@@ -135,21 +135,17 @@ const mock = {
       load: Math.abs(d) > step ? 180 : 12, volts: 5.0, temp: 31, armed: v.armed, min_pos: 200, max_pos: 800, max_speed: 300, scan: v.scan, presets: v.presets,
       mode: v.mode, detents: v.detents, detent_idx: v.idx, detent_state: v.snap ? "snap" : "locked", detent_err: Math.round(v.pos - v.detents[v.idx].pos), detent_tq: v.snap ? 1000 : 450 };
   },
-  rd: { io1: 0x40, peek: null as [number, number] | null, last: "" },
+  rd: { armed: false, sent: 0, pid: 0, log: [] as LampLog[], t0: Date.now() },
   onRadio(op: string, a: Record<string, unknown>) {
-    const regs: Record<number, number> = { 0: 0, 3: 0, 6: this.rd.io1, 7: 0, 8: 0x7f, 9: 0x20, 10: 0x36, 11: 0, 12: 0, 16: 2, 17: 0xc0, 19: 3, 21: 0 };
-    if (op === "radio_peek") this.rd.peek = [a.addr as number, regs[a.addr as number] ?? 0];
-    else if (op === "radio_write" && a.addr === 6) { this.rd.io1 = a.val as number; this.rd.last = `wrote 0x06 = 0x${(a.val as number).toString(16).toUpperCase()}, reads back 0x${(a.val as number).toString(16).toUpperCase()}`; }
+    if (op === "radio_arm") { this.rd.armed = a.on as boolean; return; }
+    if (!this.rd.armed) throw "transmit is not armed: hold the Arm button first";
+    const payload = (a.payload as number[]).map((b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
+    this.rd.pid = (this.rd.pid + 1) & 3; this.rd.sent++;
+    this.rd.log = [{ t: ((Date.now() - this.rd.t0) / 1000).toFixed(1) + "s", payload, pid: this.rd.pid, copies: 3, ok: true, note: "" }, ...this.rd.log].slice(0, 14);
   },
   radio(): Radio {
-    const R: [number, string, number, boolean][] = [[0, "CFG1", 0, false], [1, "RC1", 0x90, true], [3, "MASK", 0, false], [4, "IRQ1", 0, true], [5, "STATUS", 0, true], [6, "IO1", this.rd.io1, false],
-      [7, "IO2", 0, false], [8, "IO3", 0x7f, false], [9, "PKT1", 0x20, false], [10, "PKT2", 0x36, false], [11, "PKT3", 0, false], [12, "PKT4", 0, true], [16, "RFCH", 2, false],
-      [17, "DM1", 0xc0, false], [19, "RT1", 3, false], [20, "RT2", 0, true], [21, "CE", 0, false]];
-    const reset: Record<number, number> = { 0: 0, 1: 0x90, 3: 0, 4: 0x0e, 5: 0x11, 6: 0x40, 7: 0, 8: 0x7f, 9: 0x20, 10: 0x36, 11: 0, 12: 0, 16: 2, 17: 0xc0, 19: 3, 20: 0, 21: 0 };
-    const regs = R.map(([addr, name, value, volatile]) => ({ addr, name, value, reset: reset[addr], volatile, matches: value === reset[addr] }));
-    const stable = regs.filter((r) => !r.volatile);
-    return { enabled: true, present: true, error: "", chip_version: "56 02 01", regs, match_ok: stable.filter((r) => r.matches).length, match_total: stable.length,
-      three_wire: true, peek: this.rd.peek, last_write: this.rd.last };
+    return { enabled: true, present: true, armed: this.rd.armed, busy: false, error: "", chip: "CC2500 v03 (mock)", sent: this.rd.sent, pid: this.rd.pid, address: "32 96 48 B0",
+      freq_mhz: 2405, power_dbm: -20, log: this.rd.log, b_min: 0x59, b_max: 0xfe, ct_min: 0x01, ct_max: 0x49 };
   },
   radar(t: number): Radar {
     const maxM = 9 * this.res, phase = t % 40;
@@ -210,7 +206,7 @@ export async function subscribe(cb: Cb): Promise<void> {
       { id: "camera", name: "Camera", status: mock.camOn ? "ok" : "off", headline: mock.camOn ? "Live" : "Off" },
       { id: "colour", name: "Colour sensor", status: "ok", headline: `${mock.colour(t).lux.toFixed(0)} lx (mock)` },
       { id: "servo", name: "Servo", status: "ok", headline: `${Math.round(mock.sv.pos)} · 5.0 V (mock)` },
-      { id: "radio", name: "Radio", status: "ok", headline: "BC5602 56 02 01 (mock)" },
+      { id: "radio", name: "Radio", status: "ok", headline: "CC2500 v03 (mock)" },
       { id: "touch", name: "Touch", status: "ok", headline: "Multi-touch test" },
       { id: "system", name: "System", status: "ok", headline: `${sys.cpu_temp.toFixed(0)} °C` },
     ];

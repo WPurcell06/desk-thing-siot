@@ -19,9 +19,9 @@ struct Tile { id: &'static str, name: &'static str, status: &'static str, headli
 struct Snapshot { tiles: Vec<Tile>, sys: system::SysInfo, logs: Vec<String>, xiao: xiao::XiaoState, colour: colour::ColourState, servo: servo::ServoState, radio: radio::RadioState }
 
 #[tauri::command]
-fn radio_peek(addr: u8, h: tauri::State<radio::RadioHandle>) -> Result<(), String> { h.peek(addr) }
+fn radio_arm(on: bool, h: tauri::State<radio::RadioHandle>) { h.arm(on) }
 #[tauri::command]
-fn radio_write(addr: u8, val: u8, h: tauri::State<radio::RadioHandle>) -> Result<(), String> { h.write(addr, val) }
+fn radio_send(payload: Vec<u8>, h: tauri::State<radio::RadioHandle>) -> Result<(), String> { h.send(payload) }
 #[tauri::command]
 fn servo_arm(h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.arm() }
 #[tauri::command]
@@ -78,8 +78,7 @@ fn servo_tile(s: &servo::ServoState) -> Tile {
 fn radio_tile(r: &radio::RadioState) -> Tile {
     if !r.enabled { return tile("radio", "Radio", "off", "Awaiting hardware"); }
     if !r.present { return tile("radio", "Radio", if r.error.is_empty() { "off" } else { "err" }, if r.error.is_empty() { "Not detected" } else { &r.error }); }
-    let st = if r.match_ok + 3 >= r.match_total { "ok" } else { "warn" };
-    tile("radio", "Radio", st, &format!("BC5602 {}", r.chip_version))
+    tile("radio", "Radio", if r.armed { "warn" } else { "ok" }, &format!("{}{}", r.chip, if r.armed { " · armed" } else { "" }))
 }
 
 fn camera_tile(x: &xiao::XiaoState) -> Tile {
@@ -100,7 +99,7 @@ fn main() {
         .manage(xh.clone())
         .manage(sh.clone())
         .manage(rh.clone())
-        .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset, servo_detents, servo_teach, servo_save, servo_goto_detent, radio_peek, radio_write])
+        .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset, servo_detents, servo_teach, servo_save, servo_goto_detent, radio_arm, radio_send])
         .setup(move |app| {
             let handle = app.handle().clone();
             // camera frames (<= 15 Hz) and saved snapshots go out on their own events

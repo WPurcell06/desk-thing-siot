@@ -63,8 +63,31 @@ pub struct RadioCfg {
     #[serde(default)] pub enabled: bool,
     #[serde(default)] pub spi_bus: u8,
     #[serde(default)] pub cs: u8,
-    #[serde(default = "yes")] pub three_wire: bool,
     #[serde(default = "rspeed")] pub speed_hz: u32,
+    /// The lamp's 4-byte radio address, hex, on-air order (found by sniffing the remote).
+    #[serde(default = "raddr")] pub address: String,
+    #[serde(default = "rfreq")] pub freq_mhz: f32,
+    #[serde(default = "rpower")] pub power_dbm: i32,
+    /// Value bytes the remote sends for the ends of the dials (brightness frames start 0xC5, colour temperature 0xC3).
+    #[serde(default = "rbmin")] pub brightness_min: u8,
+    #[serde(default = "rbmax")] pub brightness_max: u8,
+    #[serde(default = "rctmin")] pub ct_min: u8,
+    #[serde(default = "rctmax")] pub ct_max: u8,
 }
-impl Default for RadioCfg { fn default() -> Self { Self { enabled: false, spi_bus: 0, cs: 0, three_wire: true, speed_hz: 1_000_000 } } }
+impl Default for RadioCfg {
+    fn default() -> Self { Self { enabled: false, spi_bus: 0, cs: 0, speed_hz: 1_000_000, address: raddr(), freq_mhz: 2405.0, power_dbm: -20, brightness_min: 0x59, brightness_max: 0xFE, ct_min: 0x01, ct_max: 0x49 } }
+}
+impl RadioCfg {
+    pub fn addr(&self) -> [u8; 4] {
+        let v: Vec<u8> = self.address.split(|c: char| !c.is_ascii_hexdigit()).filter(|x| !x.is_empty()).filter_map(|x| u8::from_str_radix(x, 16).ok()).collect();
+        if v.len() == 4 { [v[0], v[1], v[2], v[3]] } else { [0x32, 0x96, 0x48, 0xB0] }
+    }
+}
+fn raddr() -> String { "32 96 48 B0".into() }
+fn rfreq() -> f32 { 2405.0 }
+fn rpower() -> i32 { -20 }
+fn rbmin() -> u8 { 0x59 }
+fn rbmax() -> u8 { 0xFE }
+fn rctmin() -> u8 { 0x01 }
+fn rctmax() -> u8 { 0x49 }
 fn rspeed() -> u32 { 1_000_000 }
