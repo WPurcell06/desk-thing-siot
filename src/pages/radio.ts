@@ -3,8 +3,8 @@ import { Snapshot, Radio, radioCall } from "../api";
 import { holdConfirm } from "../ui";
 
 // Controller for a BenQ ScreenBar Halo 2 through a TI CC2500. The lamp's remote sends 2-byte frames [function, value]. Learned by probing the real lamp (2026-10-29):
-//  43 xx = off.  C2 ct = front light only at colour temperature ct (01 cool white .. 49 warm).  C3 ct = both lights at ct.  83 36 = back light only.
-//  C5 b = brightness b with both lights on; C4 b = front light only at brightness b (59 dim .. FE bright).  C6 b (back brightness) is UNVERIFIED.
+//  43 xx = off.  C2 ct = front light only at colour temperature ct (00 cool white .. 64 warm).  C3 ct = both lights at ct.  83 36 = back light only.
+//  C5 b = brightness b with both lights on; C4 b = front light only at brightness b (4C dimmest .. FE brightest).  C6 b (back brightness) is UNVERIFIED.
 // The second byte of the light frames is the colour temperature, so every light button carries the current colour slider value.
 // Nothing transmits until the user has held the Arm button.
 type Light = "off" | "front" | "back" | "both";
@@ -81,8 +81,8 @@ export function radioPage(): Page {
     track.onpointermove = (e) => { if (drag) move(e); };
     track.onpointerup = (e) => { if (!drag) return; drag = false; move(e); const f = get(); if (f !== null) fire(f); };
   };
-  const bByte = (f: number) => Math.round((rd?.b_min ?? 0x59) + f * ((rd?.b_max ?? 0xfe) - (rd?.b_min ?? 0x59)));
-  const cByte = (f: number) => Math.round((rd?.ct_min ?? 0x01) + f * ((rd?.ct_max ?? 0x49) - (rd?.ct_min ?? 0x01)));
+  const bByte = (f: number) => Math.round((rd?.b_min ?? 0x4c) + f * ((rd?.b_max ?? 0xfe) - (rd?.b_min ?? 0x4c)));
+  const cByte = (f: number) => Math.round((rd?.ct_min ?? 0x00) + f * ((rd?.ct_max ?? 0x64) - (rd?.ct_min ?? 0x00)));
   const showB = () => { const f = bFrac ?? 0; $("#b-track .fill").setAttribute("style", `width:${f * 100}%`); $("#b-track .thumb").setAttribute("style", `left:${f * 100}%`);
     $("#b-val").textContent = bFrac === null ? "–" : `${Math.round(f * 100)}%`; $("#b-raw").textContent = bFrac === null ? "" : `${hx(BRIGHT[target()])} ${hx(bByte(f))}`; };
   const showC = () => { const f = cFrac ?? 0; $("#c-track .thumb").setAttribute("style", `left:${f * 100}%`);

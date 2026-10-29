@@ -145,7 +145,7 @@ const mock = {
   },
   radio(): Radio {
     return { enabled: true, present: true, armed: this.rd.armed, busy: false, error: "", chip: "CC2500 v03 (mock)", sent: this.rd.sent, pid: this.rd.pid, address: "32 96 48 B0",
-      freq_mhz: 2405, power_dbm: -20, log: this.rd.log, b_min: 0x59, b_max: 0xfe, ct_min: 0x00, ct_max: 0x64 };
+      freq_mhz: 2405, power_dbm: -20, log: this.rd.log, b_min: 0x4c, b_max: 0xfe, ct_min: 0x00, ct_max: 0x64 };
   },
   radar(t: number): Radar {
     const maxM = 9 * this.res, phase = t % 40;
