@@ -151,3 +151,8 @@ class Transmitter:
         if not 1 <= len(data) <= 63: raise ValueError("TX FIFO is 1..63 bytes")
         self._msg([0x7F, *data], 0)
     def start_tx(self): self._msg([0x35], 0)
+
+
+def bits_to_bytes(bits):
+    bits = bits + "0" * (-len(bits) % 8)
+    return int(bits, 2).to_bytes(len(bits) // 8, "big") if bits else b""
