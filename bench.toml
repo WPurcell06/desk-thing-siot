@@ -40,3 +40,18 @@ brightness_min = 0x4C
 brightness_max = 0xFE
 ct_min = 0x00
 ct_max = 0x64
+
+[mqtt]
+# Bridge to Home Assistant / Alexa through an MQTT broker (e.g. Mosquitto on the NAS). Off by default.
+enabled = false
+host = "192.0.2.10"   # the broker (NAS) address
+port = 1883
+username = ""
+password = ""
+base = "desklamp"
+name = "Desk lamp"
+# Act on commands from MQTT (the touchscreen's hold-to-arm cannot apply to a remote client). false = publish the lamp's state only.
+commands = false
+# Kelvin at the cool (0) and warm (100) ends of the colour dial; the BenQ spec says 2700-6500 K, the dial is assumed linear.
+kelvin_cool = 6500
+kelvin_warm = 2700

@@ -1,6 +1,7 @@
 // Bench backend: one module per component, each pushes into a shared snapshot
 // that is emitted to the UI at 10 Hz. A missing device shows grey, never a crash.
 mod colour;
+mod mqtt;
 mod radio;
 mod servo;
 mod config;
@@ -96,7 +97,8 @@ fn main() {
     let xh = xiao::spawn(cfg.xiao.port);
     let ch = colour::spawn(cfg.colour);
     let sh = servo::spawn(cfg.servo);
-    let rh = radio::spawn(cfg.radio);
+    let rh = radio::spawn(cfg.radio.clone());
+    mqtt::spawn(cfg.mqtt.clone(), rh.clone());
     tauri::Builder::default()
         .manage(xh.clone())
         .manage(sh.clone())

@@ -2,7 +2,7 @@
 use serde::Deserialize;
 
 #[derive(Deserialize, Default)]
-pub struct Config { #[serde(default)] pub xiao: XiaoCfg, #[serde(default)] pub colour: ColourCfg, #[serde(default)] pub servo: ServoCfg, #[serde(default)] pub radio: RadioCfg }
+pub struct Config { #[serde(default)] pub xiao: XiaoCfg, #[serde(default)] pub colour: ColourCfg, #[serde(default)] pub servo: ServoCfg, #[serde(default)] pub radio: RadioCfg, #[serde(default)] pub mqtt: MqttCfg }
 
 #[derive(Deserialize)]
 pub struct XiaoCfg { #[serde(default = "port")] pub port: String }
@@ -100,3 +100,33 @@ fn rbmax() -> u8 { 0xFE }
 fn rctmin() -> u8 { 0x00 }
 fn rctmax() -> u8 { 0x64 }
 fn rspeed() -> u32 { 1_000_000 }
+
+/// MQTT bridge to Home Assistant / Alexa (see mqtt.rs). Off by default.
+#[derive(Deserialize, Clone)]
+pub struct MqttCfg {
+    #[serde(default)] pub enabled: bool,
+    #[serde(default = "mhost")] pub host: String,
+    #[serde(default = "mport")] pub port: u16,
+    #[serde(default)] pub username: String,
+    #[serde(default)] pub password: String,
+    #[serde(default = "mid")] pub client_id: String,
+    #[serde(default = "mbase")] pub base: String,
+    #[serde(default = "mdisc")] pub discovery_prefix: String,
+    #[serde(default = "mname")] pub name: String,
+    /// Act on commands received over MQTT (stands in for the touchscreen's hold-to-arm). Off by default: the bridge then only publishes state.
+    #[serde(default)] pub commands: bool,
+    /// Kelvin at the two ends of the colour dial (cool = value 0, warm = value 100). The BenQ spec says 2700-6500 K; the dial is assumed linear.
+    #[serde(default = "mcool")] pub kelvin_cool: u32,
+    #[serde(default = "mwarm")] pub kelvin_warm: u32,
+}
+impl Default for MqttCfg {
+    fn default() -> Self { Self { enabled: false, host: mhost(), port: 1883, username: String::new(), password: String::new(), client_id: mid(), base: mbase(), discovery_prefix: mdisc(), name: mname(), commands: false, kelvin_cool: 6500, kelvin_warm: 2700 } }
+}
+fn mhost() -> String { "localhost".into() }
+fn mport() -> u16 { 1883 }
+fn mid() -> String { "desklamp-pi".into() }
+fn mbase() -> String { "desklamp".into() }
+fn mdisc() -> String { "homeassistant".into() }
+fn mname() -> String { "Desk lamp".into() }
+fn mcool() -> u32 { 6500 }
+fn mwarm() -> u32 { 2700 }

@@ -83,6 +83,15 @@ impl RadioHandle {
         self.queued.fetch_add(1, Ordering::SeqCst);
         self.tx.send(Cmd::Send(payload)).map_err(|e| e.to_string())
     }
+    /// A command from a trusted remote client (the MQTT bridge, only when bench.toml says [mqtt] commands = true): same queue, no touchscreen arming.
+    pub fn send_trusted(&self, payload: Vec<u8>) -> Result<(), String> {
+        if payload.is_empty() || payload.len() > MAX_PAYLOAD { return Err(format!("payload must be 1..{MAX_PAYLOAD} bytes")); }
+        let s = self.state.lock().unwrap();
+        if !s.enabled || !s.present { return Err("radio not ready".into()); }
+        drop(s);
+        self.queued.fetch_add(1, Ordering::SeqCst);
+        self.tx.send(Cmd::Send(payload)).map_err(|e| e.to_string())
+    }
     pub fn poll(&self) -> Result<(), String> {
         let s = self.state.lock().unwrap();
         if !s.enabled || !s.present { return Err("radio not ready".into()); }
@@ -421,6 +430,15 @@ pub fn spawn(cfg: RadioCfg) -> RadioHandle {
         }
     });
     h
+}
+
+/// Test helper: a handle with no radio behind it; the payloads of every command that would be transmitted come out of the receiver.
+#[cfg(test)]
+pub fn test_handle(state: RadioState) -> (RadioHandle, mpsc::Receiver<Vec<u8>>) {
+    let (tx, rx) = mpsc::channel::<Cmd>();
+    let (out_tx, out_rx) = mpsc::channel();
+    std::thread::spawn(move || while let Ok(c) = rx.recv() { if let Cmd::Send(p) = c { let _ = out_tx.send(p); } });
+    (RadioHandle { state: Arc::new(Mutex::new(state)), tx, queued: Arc::new(AtomicUsize::new(0)) }, out_rx)
 }
 
 #[cfg(test)]
