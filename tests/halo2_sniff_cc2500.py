@@ -71,10 +71,10 @@ def main():
         print("aborted"); return 0
     os.makedirs(os.path.expanduser("~/bench-logs"), exist_ok=True)
     path = os.path.expanduser(f"~/bench-logs/halo2-cc2500-{time.strftime('%Y%m%d-%H%M%S')}.log"); log = open(path, "w")
-    caps, n_rx, noise = [], 0, 0
+    caps, n_rx, noise, rearm = [], 0, 0, 0
     try:
         r.strobe("reset"); time.sleep(0.02); r.strobe("idle")
-        for ad, v in settings(a.freq, sync, a.len): r.write_config(ad, v)
+        for ad, v in settings(a.freq, sync, a.len): r.write_config(ad, 0x10 if (a.rssi and ad == MDMCFG2) else v)   # --rssi: no sync detection, so no packets fill the FIFO
         r.strobe("cal"); time.sleep(0.02); r.strobe("flush_rx"); r.strobe("rx"); time.sleep(0.01)
         m = r.read_status(0x35) & 0x1F
         (passed if m == 0x0D else warn)(f"listening on {a.freq:.1f} MHz, MARCSTATE 0x{m:02X} ({'RX' if m == 0x0D else 'not RX yet'}). Operate the remote now.")
@@ -82,8 +82,9 @@ def main():
         peak = -200
         while time.time() < t_end:
             if a.rssi:
+                if r.read_status(0x35) & 0x1F != 0x0D: r.strobe("idle"); r.strobe("flush_rx"); r.strobe("rx"); rearm += 1          # receiver dropped out: restart it
                 peak = max(peak, rssi_dbm(r.read_status(0x34)))
-                if time.time() - last > 0.5: print(f"{'#' * max(0, int((peak + 100) / 2))} {peak:.1f} dBm"); last, peak = time.time(), -200
+                if time.time() - last > 0.5: print(f"{'#' * max(0, int((peak + 100) / 2))} {peak:.1f} dBm" + (f"  (receiver restarted {rearm}x)" if rearm else "")); last, peak = time.time(), -200
                 time.sleep(0.01); continue
             rb = r.rxbytes()
             if rb & 0x80: r.strobe("idle"); r.strobe("flush_rx"); r.strobe("rx"); continue          # FIFO overflow: restart
