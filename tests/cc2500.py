@@ -4,8 +4,8 @@ Header byte: bit7 = read, bit6 = burst, bits5..0 = address. Status registers (0x
 Strobes are single header bytes (0x30..0x3D). SPI mode 0, the chip returns its status byte while the header is clocked in.
 Register defaults are from TI's CC2500 datasheet (SWRS040).
 
-Reads are free. write_config() and strobe() exist for the receive-only sniffer; the strobe whitelist has no STX/SFSTXON and nothing
-here ever loads the TX FIFO, so this module cannot transmit.
+Reads are free. write_config() and strobe() serve the receive-only sniffer; the strobe whitelist has no STX/SFSTXON. Transmitting needs the
+separate Transmitter helpers at the bottom (write_tx_fifo, start_tx), which only halo2_tx.py calls, after a typed confirmation.
 """
 import collections
 from bc5602 import BC5602 as _Spi
@@ -39,7 +39,7 @@ class CC2500(_Spi):
 
 
 RXBYTES = 0x3B
-STROBES = {"reset": 0x30, "cal": 0x33, "rx": 0x34, "idle": 0x36, "flush_rx": 0x3A}   # deliberately no TX strobes
+STROBES = {"reset": 0x30, "cal": 0x33, "rx": 0x34, "idle": 0x36, "flush_rx": 0x3A, "flush_tx": 0x3B}   # deliberately no TX strobe: see start_tx()
 
 
 def rssi_dbm(raw):
@@ -97,3 +97,57 @@ def longest_alternation(data):
         run = run + 1 if s[i] != s[i - 1] else 1
         best = max(best, run)
     return best
+
+
+# ---- BC5602 packet frames (the Halo 2 link): preamble(8) address(32) PCF(9 = length 6, PID 2, NO_ACK 1) payload CRC(16)
+# CRC-CCITT, polynomial 0x1021, start value 0xFFFF, over address + PCF + payload bits (BC5602 datasheet Rev 1.20; confirmed on 27 of 28 captured frames).
+
+def crc16_ccitt(bits, init=0xFFFF):
+    c = init
+    for b in bits:
+        top = ((c >> 15) & 1) ^ int(b)
+        c = (c << 1) & 0xFFFF
+        if top: c ^= 0x1021
+    return c
+
+
+def _preamble(address): return "01010101" if address[0] & 0x80 == 0 else "10101010"      # picked by the first transmitted address bit
+
+
+def build_frame_bits(address, pid, no_ack, payload):
+    if not 0 <= len(payload) <= 32: raise ValueError("payload is 0..32 bytes")
+    body = bits_of(address) + f"{len(payload):06b}{pid & 3:02b}{1 if no_ack else 0}" + bits_of(payload)
+    return _preamble(address) + body + f"{crc16_ccitt(body):016b}"
+
+
+def parse_frames(data, address):
+    """Find complete frames for `address` anywhere in a raw bit stream (bytes), at every bit offset. Returns dicts with crc_ok."""
+    s, pat, out = bits_of(data), _preamble(address) + bits_of(address), []
+    i = s.find(pat)
+    while i != -1:
+        j = i + 8 + 32
+        if len(s) >= j + 9:
+            n = int(s[j:j + 6], 2)
+            end = j + 9 + 8 * n + 16
+            if n <= 32 and end <= len(s):
+                body = s[i + 8:j + 9 + 8 * n]
+                out.append({"bit": i, "len": n, "pid": int(s[j + 6:j + 8], 2), "no_ack": s[j + 8] == "1",
+                            "payload": int(s[j + 9:j + 9 + 8 * n], 2).to_bytes(n, "big") if n else b"", "crc_ok": crc16_ccitt(body) == int(s[end - 16:end], 2)})
+        i = s.find(pat, i + 1)
+    return out
+
+
+def pack_for_tx(frame_bits):
+    """CC2500 sends its own 0xAA preamble, a 16-bit sync word, then whole bytes. Use the frame's first 16 bits (preamble + address byte 0)
+    as the sync word, so what follows the 0xAA fill is exactly the BC5602 frame (and the same sync word catches the lamp's ACK)."""
+    rest = frame_bits[16:]; rest += "0" * (-len(rest) % 8)
+    return int(frame_bits[:16], 2), int(rest, 2).to_bytes(len(rest) // 8, "big")
+
+
+class Transmitter:
+    """The only place a transmission can start. Mix this into a CC2500 and call start_tx() after the user has confirmed."""
+    def write_patable(self, value): self._msg([0x3E, value & 0xFF], 0)
+    def write_tx_fifo(self, data):
+        if not 1 <= len(data) <= 63: raise ValueError("TX FIFO is 1..63 bytes")
+        self._msg([0x7F, *data], 0)
+    def start_tx(self): self._msg([0x35], 0)
