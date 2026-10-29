@@ -29,15 +29,14 @@ export interface Servo {
 }
 export interface LampLog { t: string; payload: string; pid: number; copies: number; ok: boolean; note: string }
 export interface LampState { known: boolean; brightness: number | null; colour: number | null; flags: number | null; polls: number; age_s: number; error: string }
-export interface Favourite { lights: string; brightness: number; colour: number }
 export interface Radio {
   enabled: boolean; present: boolean; armed: boolean; busy: boolean; error: string; chip: string; sent: number; pid: number;
-  address: string; freq_mhz: number; power_dbm: number; log: LampLog[]; lamp: LampState; favourite: Favourite | null; b_min: number; b_max: number; ct_min: number; ct_max: number;
+  address: string; freq_mhz: number; power_dbm: number; log: LampLog[]; lamp: LampState; b_min: number; b_max: number; ct_min: number; ct_max: number;
 }
 export interface Snapshot { tiles: Tile[]; sys: SysInfo; logs: string[]; xiao: Xiao; colour: Colour; servo: Servo; radio: Radio }
 
 /** Radio commands. radio_send transmits to the lamp and only works after radio_arm (the UI asks for a hold-to-confirm first); radio_poll just asks the lamp for its state. */
-export async function radioCall(op: "radio_arm" | "radio_send" | "radio_poll" | "radio_fav_save", args: Record<string, unknown> = {}): Promise<void> {
+export async function radioCall(op: "radio_arm" | "radio_send" | "radio_poll", args: Record<string, unknown> = {}): Promise<void> {
   if (isTauri) {
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke(op, args);
@@ -137,10 +136,9 @@ const mock = {
       load: Math.abs(d) > step ? 180 : 12, volts: 5.0, temp: 31, armed: v.armed, min_pos: 200, max_pos: 800, max_speed: 300, scan: v.scan, presets: v.presets,
       mode: v.mode, detents: v.detents, detent_idx: v.idx, detent_state: v.snap ? "snap" : "locked", detent_err: Math.round(v.pos - v.detents[v.idx].pos), detent_tq: v.snap ? 1000 : 450 };
   },
-  rd: { fav: null as Favourite | null, armed: false, sent: 0, pid: 0, log: [] as LampLog[], t0: Date.now(), b: 0xfe, c: 0x32, flags: 0xf8, at: Date.now(), polls: 1 },
+  rd: { armed: false, sent: 0, pid: 0, log: [] as LampLog[], t0: Date.now(), b: 0xfe, c: 0x32, flags: 0xf8, at: Date.now(), polls: 1 },
   onRadio(op: string, a: Record<string, unknown>) {
     if (op === "radio_arm") { this.rd.armed = a.on as boolean; return; }
-    if (op === "radio_fav_save") { this.rd.fav = { lights: a.lights as string, brightness: a.brightness as number, colour: a.colour as number }; return; }
     if (op === "radio_poll") { this.rd.at = Date.now(); this.rd.polls++; return; }
     if (!this.rd.armed) throw "transmit is not armed: hold the Arm button first";
     const p = a.payload as number[];
@@ -154,7 +152,7 @@ const mock = {
   radio(): Radio {
     return { enabled: true, present: true, armed: this.rd.armed, busy: false, error: "", chip: "CC2500 v03 (mock)", sent: this.rd.sent, pid: this.rd.pid, address: "32 96 48 B0",
       freq_mhz: 2405, power_dbm: -20, log: this.rd.log, b_min: 0x4c, b_max: 0xfe, ct_min: 0x00, ct_max: 0x64,
-      favourite: this.rd.fav, lamp: { known: true, brightness: this.rd.b, colour: this.rd.c, flags: this.rd.flags, polls: this.rd.polls, age_s: (Date.now() - this.rd.at) / 1000, error: "" } };
+      lamp: { known: true, brightness: this.rd.b, colour: this.rd.c, flags: this.rd.flags, polls: this.rd.polls, age_s: (Date.now() - this.rd.at) / 1000, error: "" } };
   },
   radar(t: number): Radar {
     const maxM = 9 * this.res, phase = t % 40;

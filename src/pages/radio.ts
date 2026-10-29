@@ -17,8 +17,7 @@ const LIGHTS: [Light, string][] = [["off", "43 xx"], ["front", "C2 + colour"], [
 const TRY: [string, [number, number]][] = [
   ["E1 01", [0xe1, 0x01]], ["E1 02", [0xe1, 0x02]], ["E1 00", [0xe1, 0x00]], ["E1 03", [0xe1, 0x03]], ["C6 80", [0xc6, 0x80]], ["83 3A", [0x83, 0x3a]],
 ];
-// The controller's own Favourite press sent C4 FE, D0 00, C8 E0 in one burst (its saved favourite, whose D0 / C8 frames are not decoded). The app keeps its
-// OWN favourite instead (lights + brightness + colour, saved to bench.favourite.toml by the backend) and recalls it with frames we understand.
+// The controller's Favourite button (C4 FE, D0 00, C8 E0 in one burst) is not implemented: the user decided it is not needed.
 
 
 export function radioPage(): Page {
@@ -38,13 +37,10 @@ export function radioPage(): Page {
       <div class="line"><button data-c="-1">Cooler</button><div class="track ct" id="c-track"><div class="thumb"></div></div><button data-c="1">Warmer</button></div></div>
     <div class="btns">
       ${LIGHTS.map(([k, f]) => `<button data-light="${k}">${LABEL[k]}<small>${f}</small></button>`).join("")}
-      <button id="auto">Auto brightness<small id="auto-s">experimental · E1 01 next</small></button>
-      <button id="fav">Favourite<small id="fav-s">not saved yet</small></button></div>
+      <button id="auto">Auto brightness<small id="auto-s">experimental · E1 01 next</small></button></div>
     <div class="toast2" id="toast"></div>
   </div>
   <div class="side" style="width:390px">
-    <button id="favsave" style="min-height:56px;flex:none">Save current as favourite</button>
-    <div class="lbl" id="favnote"></div>
     <div class="lbl">Try a captured frame (E1 01 / E1 02 = Auto brightness presses, which is on/off is unknown)</div>
     <div class="chips" id="chips"></div>
     <div class="lbl">Raw frame: function byte, value byte</div>
@@ -109,21 +105,6 @@ export function radioPage(): Page {
     send(l === "off" ? [0x43, 0x3a] : [SELECT[l], cFrac === null ? 0x24 : cByte(cFrac)]);
   }));
   showTarget();
-  const frameFor = (l: Light, b: number, c: number): [number, number][] => l === "off" ? [[0x43, 0x3a]] : [[SELECT[l], c], [BRIGHT[l], b]];
-  $("#fav").onclick = async () => {
-    const f = rd?.favourite;
-    if (!f) { toast("No favourite saved yet: set the lamp how you like it, then tap 'Save current as favourite'."); return; }
-    const l = f.lights as Light; lights = l; showTarget();
-    el.querySelectorAll<HTMLElement>("[data-light]").forEach((x) => x.classList.toggle("sel", x.dataset.light === l));
-    for (const fr of frameFor(l, f.brightness, f.colour)) { await send([...fr]); await new Promise((r) => setTimeout(r, 450)); }   // one at a time: the backend is busy ~50 ms per frame
-  };
-  $("#favsave").onclick = async () => {
-    // prefer what the lamp itself reported (the truth); fall back to the sliders
-    const l = lights ?? "both", lamp = rd?.lamp;
-    const b = lamp?.brightness ?? (bFrac === null ? null : bByte(bFrac)), c = lamp?.colour ?? (cFrac === null ? null : cByte(cFrac));
-    if (b === null || c === null) { toast("The lamp's state isn't known yet: tap 'Read lamp' or move the sliders first."); return; }
-    try { await radioCall("radio_fav_save", { lights: l, brightness: b, colour: c }); toast(`Saved: ${LABEL[l].toLowerCase()}, brightness ${hx(b)}, colour ${hx(c)}`); } catch (e) { toast(String(e)); }
-  };
   // Auto brightness: the controller sent E1 01 on one press and E1 02 on the next; which one switches it on is not known, so this alternates like the controller does
   const AUTO: [number, number][] = [[0xe1, 0x01], [0xe1, 0x02]]; let autoIdx = 0;
   $("#auto").onclick = () => { send([...AUTO[autoIdx]]); autoIdx = (autoIdx + 1) % AUTO.length; $("#auto-s").textContent = `experimental · ${AUTO[autoIdx].map(hx).join(" ")} next`; };
@@ -150,9 +131,6 @@ export function radioPage(): Page {
       else if (!r.present) { dot.className = `dot ${r.error ? "err" : ""}`; $("#head").textContent = r.error ? "No answer" : "Not detected"; $("#sub").textContent = r.error || "Check the six wires and that the board is on 3V3."; }
       else { dot.className = `dot ${r.armed ? "warn" : "ok"}`; $("#head").textContent = `${r.chip} · ${r.armed ? "armed" : "ready, not armed"}`;
         $("#sub").textContent = `Lamp ${r.address} · ${r.freq_mhz.toFixed(0)} MHz · ${r.power_dbm} dBm · ${r.sent} sent`; }
-      const fv = r.favourite;
-      $("#fav-s").textContent = fv ? `${LABEL[fv.lights as Light].toLowerCase()} · ${Math.round(Math.max(0, Math.min(1, (fv.brightness - r.b_min) / (r.b_max - r.b_min))) * 100)}% · colour ${fv.colour}` : "not saved yet";
-      $("#favnote").textContent = `Saves: ${LABEL[lights ?? "both"].toLowerCase()} + the lamp's brightness and colour as last read. Lights can't be read from the lamp yet, so pick the light button first.`;
       const l = r.lamp, pct = (v: number, lo: number, hi: number) => Math.round(Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 100);
       if (l.known) {
         const b = l.brightness, c = l.colour;
