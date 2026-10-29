@@ -89,9 +89,10 @@ def main():
                     else:
                         body, rssi = window(r, addr, tx_data(addr, pid, poll, L), L)
                         if body is None: print("  window: nothing came back from the chip (no packet completed)"); continue
-                        frames = parse_frames(body, addr)
+                        frames = [f for f in parse_frames(body, addr, need_preamble=False) if f['crc_ok']]
+                        REPLY = {0xFB: 'brightness', 0xFC: 'colour temperature', 0xFA: 'flags'}
                         print(f"  window: {L} bytes right after our frame, rssi at end {rssi:.0f} dBm")
-                        for f in frames: print(f"   frame: len {f['len']} pid {f['pid']} noack {int(f['no_ack'])} payload {f['payload'].hex(' ') or '-'} crc {'ok' if f['crc_ok'] else 'BAD'}")
+                        for f in frames: print(f"   frame: len {f['len']} pid {f['pid']} noack {int(f['no_ack'])} payload {f['payload'].hex(' ') or '-'} crc ok" + (f"   = {REPLY.get(f['payload'][0], '?')} {f['payload'][1]}" if f['len'] == 2 else ""))
                         if not frames: print("   no frame found. first bytes: " + body[:12].hex(" "))
                         log.write(json.dumps({"mode": mode, "poll": poll.hex(), "frames": [{"len": f["len"], "payload": f["payload"].hex(), "crc_ok": f["crc_ok"], "no_ack": f["no_ack"]} for f in frames], "raw": body.hex()}) + "\n")
                     time.sleep(0.5)

@@ -23,6 +23,8 @@ fn radio_arm(on: bool, h: tauri::State<radio::RadioHandle>) { h.arm(on) }
 #[tauri::command]
 fn radio_send(payload: Vec<u8>, h: tauri::State<radio::RadioHandle>) -> Result<(), String> { h.send(payload) }
 #[tauri::command]
+fn radio_poll(h: tauri::State<radio::RadioHandle>) -> Result<(), String> { h.poll() }
+#[tauri::command]
 fn servo_arm(h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.arm() }
 #[tauri::command]
 fn servo_stop(h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.stop() }
@@ -99,7 +101,7 @@ fn main() {
         .manage(xh.clone())
         .manage(sh.clone())
         .manage(rh.clone())
-        .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset, servo_detents, servo_teach, servo_save, servo_goto_detent, radio_arm, radio_send])
+        .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset, servo_detents, servo_teach, servo_save, servo_goto_detent, radio_arm, radio_send, radio_poll])
         .setup(move |app| {
             let handle = app.handle().clone();
             // camera frames (<= 15 Hz) and saved snapshots go out on their own events

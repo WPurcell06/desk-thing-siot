@@ -120,17 +120,21 @@ def build_frame_bits(address, pid, no_ack, payload):
     return _preamble(address) + body + f"{crc16_ccitt(body):016b}"
 
 
-def parse_frames(data, address):
-    """Find complete frames for `address` anywhere in a raw bit stream (bytes), at every bit offset. Returns dicts with crc_ok."""
-    s, pat, out = bits_of(data), _preamble(address) + bits_of(address), []
+def parse_frames(data, address, need_preamble=True):
+    """Find complete frames for `address` anywhere in a raw bit stream (bytes), at every bit offset. Returns dicts with crc_ok.
+    need_preamble=False matches the 32 address bits alone: the first bits of a reply are often damaged while the receiver settles, and the CRC
+    (over address + PCF + payload) vouches for the frame anyway. That is how the lamp's state replies were finally found."""
+    s, a = bits_of(data), bits_of(address)
+    pat, out = (_preamble(address) + a) if need_preamble else a, []
+    skip = 8 if need_preamble else 0
     i = s.find(pat)
     while i != -1:
-        j = i + 8 + 32
+        j = i + skip + 32
         if len(s) >= j + 9:
             n = int(s[j:j + 6], 2)
             end = j + 9 + 8 * n + 16
             if n <= 32 and end <= len(s):
-                body = s[i + 8:j + 9 + 8 * n]
+                body = s[i + skip:j + 9 + 8 * n]
                 out.append({"bit": i, "len": n, "pid": int(s[j + 6:j + 8], 2), "no_ack": s[j + 8] == "1",
                             "payload": int(s[j + 9:j + 9 + 8 * n], 2).to_bytes(n, "big") if n else b"", "crc_ok": crc16_ccitt(body) == int(s[end - 16:end], 2)})
         i = s.find(pat, i + 1)

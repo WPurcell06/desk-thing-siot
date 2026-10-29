@@ -15,8 +15,11 @@ const hx = (v: number) => v.toString(16).toUpperCase().padStart(2, "0");
 const LIGHTS: [Light, string][] = [["off", "43 xx"], ["front", "C2 + colour"], ["back", "83 + colour"], ["both", "C3 + colour"]];
 // Frames to experiment with (meaning not confirmed): the same states with another second byte, and neighbouring function bytes.
 const TRY: [string, [number, number]][] = [
-  ["C2 10", [0xc2, 0x10]], ["C2 49", [0xc2, 0x49]], ["C4 80", [0xc4, 0x80]], ["C6 80", [0xc6, 0x80]], ["FF 00", [0xff, 0x00]], ["83 3A", [0x83, 0x3a]],
+  ["E1 01", [0xe1, 0x01]], ["E1 02", [0xe1, 0x02]], ["E1 00", [0xe1, 0x00]], ["E1 03", [0xe1, 0x03]], ["C6 80", [0xc6, 0x80]], ["83 3A", [0x83, 0x3a]],
 ];
+// Pressing Favourite on the controller sent these three frames in one burst (captured 2026-10-29): C4 FE = front only at full brightness, then D0 00 and C8 E0
+// (functions not decoded yet). Replaying them is EXPERIMENTAL.
+const FAVOURITE: [number, number][] = [[0xc4, 0xfe], [0xd0, 0x00], [0xc8, 0xe0]];
 
 export function radioPage(): Page {
   const el = document.createElement("div");
@@ -27,6 +30,8 @@ export function radioPage(): Page {
     <div class="stat" style="display:flex;align-items:center;gap:14px;min-width:0"><i class="dot" id="dot"></i>
       <div style="flex:1;min-width:0"><b id="head" style="font-size:24px">–</b><span id="sub"></span></div>
       <button id="arm" style="min-height:56px;min-width:210px;font-size:18px">Arm transmit…</button></div>
+    <div class="stat" style="display:flex;align-items:center;gap:14px;min-width:0;padding:10px 18px"><div style="flex:1;min-width:0"><b id="lamp-head" style="font-size:20px">Lamp state: unknown</b><span id="lamp-sub"></span></div>
+      <button id="refresh" style="min-height:48px;min-width:130px;font-size:16px">Read lamp</button></div>
     <div class="dial"><div class="top"><b>Brightness</b><small id="b-raw"></small><small id="b-tgt"></small><span class="big" id="b-val">–</span></div>
       <div class="line"><button data-b="-1">−</button><div class="track" id="b-track"><div class="fill"></div><div class="thumb"></div></div><button data-b="1">+</button></div></div>
     <div class="dial"><div class="top"><b>Colour temperature</b><small id="c-raw"></small><small id="c-tgt"></small><span class="big" id="c-val">–</span></div>
@@ -37,7 +42,7 @@ export function radioPage(): Page {
     <div class="toast2" id="toast"></div>
   </div>
   <div class="side" style="width:390px">
-    <div class="lbl">Try a captured frame (meaning not confirmed)</div>
+    <div class="lbl">Try a captured frame (E1 01 / E1 02 = Auto brightness presses, which is on/off is unknown)</div>
     <div class="chips" id="chips"></div>
     <div class="lbl">Raw frame: function byte, value byte</div>
     <div class="rawrow" id="raw0"></div><div class="rawrow" id="raw1"></div>
@@ -51,7 +56,7 @@ export function radioPage(): Page {
   let lights: Light | null = null;                              // what we last asked for: the lamp's real state can't be read yet
   const target = (): Exclude<Light, "off"> => (lights && lights !== "off" ? lights : "both");
   const raw = [0xc5, 0xd0];
-  let toastT = 0;
+  let toastT = 0, touching = false, lastTouch = 0, lastPolls = -1;
 
   const toast = (msg: string) => { const t = $("#toast"); t.textContent = msg; t.style.opacity = "1"; clearTimeout(toastT); toastT = window.setTimeout(() => (t.style.opacity = "0"), 3500); };
   const arm = async () => {
@@ -62,6 +67,7 @@ export function radioPage(): Page {
     return true;
   };
   const send = async (bytes: number[], quiet = false) => {
+    lastTouch = Date.now();
     try {
       if (!rd?.armed && !(await arm())) return;
       await radioCall("radio_send", { payload: bytes });
@@ -77,9 +83,9 @@ export function radioPage(): Page {
       set(f);
       if (Date.now() - last > 250) { last = Date.now(); fire(f); }
     };
-    track.onpointerdown = (e) => { drag = true; track.setPointerCapture(e.pointerId); move(e); };
+    track.onpointerdown = (e) => { drag = true; touching = true; lastTouch = Date.now(); track.setPointerCapture(e.pointerId); move(e); };
     track.onpointermove = (e) => { if (drag) move(e); };
-    track.onpointerup = (e) => { if (!drag) return; drag = false; move(e); const f = get(); if (f !== null) fire(f); };
+    track.onpointerup = (e) => { if (!drag) return; drag = false; touching = false; lastTouch = Date.now(); move(e); const f = get(); if (f !== null) fire(f); };
   };
   const bByte = (f: number) => Math.round((rd?.b_min ?? 0x4c) + f * ((rd?.b_max ?? 0xfe) - (rd?.b_min ?? 0x4c)));
   const cByte = (f: number) => Math.round((rd?.ct_min ?? 0x00) + f * ((rd?.ct_max ?? 0x64) - (rd?.ct_min ?? 0x00)));
@@ -100,6 +106,8 @@ export function radioPage(): Page {
     send(l === "off" ? [0x43, 0x3a] : [SELECT[l], cFrac === null ? 0x24 : cByte(cFrac)]);
   }));
   showTarget();
+  $("#fav").onclick = async () => { for (const f of FAVOURITE) { await send([...f]); await new Promise((r) => setTimeout(r, 450)); } };   // one at a time: the backend is busy for ~50 ms per frame
+  $("#refresh").onclick = () => { radioCall("radio_poll").catch((e) => toast(String(e))); };
   $("#arm").onclick = async () => { if (rd?.armed) { await radioCall("radio_arm", { on: false }); rd.armed = false; } else await arm(); };
   $("#chips").replaceChildren(...TRY.map(([label, b]) => { const c = document.createElement("button"); c.textContent = label; c.onclick = () => send([...b]); return c; }));
 
@@ -122,6 +130,19 @@ export function radioPage(): Page {
       else if (!r.present) { dot.className = `dot ${r.error ? "err" : ""}`; $("#head").textContent = r.error ? "No answer" : "Not detected"; $("#sub").textContent = r.error || "Check the six wires and that the board is on 3V3."; }
       else { dot.className = `dot ${r.armed ? "warn" : "ok"}`; $("#head").textContent = `${r.chip} · ${r.armed ? "armed" : "ready, not armed"}`;
         $("#sub").textContent = `Lamp ${r.address} · ${r.freq_mhz.toFixed(0)} MHz · ${r.power_dbm} dBm · ${r.sent} sent`; }
+      const l = r.lamp, pct = (v: number, lo: number, hi: number) => Math.round(Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 100);
+      if (l.known) {
+        const b = l.brightness, c = l.colour;
+        $("#lamp-head").textContent = `Lamp: ${b === null ? "brightness ?" : `brightness ${pct(b, r.b_min, r.b_max)}%`} · ${c === null ? "colour ?" : `colour ${pct(c, r.ct_min, r.ct_max)}% warm`}`;
+        $("#lamp-sub").textContent = `raw FB ${b === null ? "??" : hx(b)} · FC ${c === null ? "??" : hx(c)} · flags FA ${l.flags === null ? "??" : hx(l.flags)} · read ${l.age_s < 0 ? "never" : Math.round(l.age_s) + " s ago"}${l.error ? " · " + l.error : ""}`;
+        if (l.polls !== lastPolls) {                                            // a fresh reading: move the sliders to the lamp's real values unless the user is mid-touch
+          lastPolls = l.polls;
+          if (!touching && Date.now() - lastTouch > 2500) {
+            if (b !== null) { bFrac = Math.max(0, Math.min(1, (b - r.b_min) / (r.b_max - r.b_min))); showB(); }
+            if (c !== null) { cFrac = Math.max(0, Math.min(1, (c - r.ct_min) / (r.ct_max - r.ct_min))); showC(); }
+          }
+        }
+      } else { $("#lamp-head").textContent = "Lamp state: unknown"; $("#lamp-sub").textContent = l.error || "Reading the lamp…"; }
       $("#log").innerHTML = r.log.length ? r.log.slice(0, 10).map((l) => `<div class="${l.ok ? "ok" : "bad"}">${l.ok ? "✓" : "✗"} <b>${l.t}</b>  ${l.payload}  pid ${l.pid}${l.note ? "  " + l.note : ""}</div>`).join("") : "Nothing sent yet.";
     },
   };

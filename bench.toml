@@ -30,6 +30,7 @@ speed_hz = 1000000
 address = "32 96 48 B0"  # the lamp's radio address, on-air order, recovered by sniffing the remote (CRC-verified frames)
 freq_mhz = 2405.0       # Halo channel 1
 power_dbm = -20         # transmit power; the lamp is within a metre or two
+poll_secs = 10          # ask the lamp for its brightness / colour / flags this often (0 = never); also at start-up and after every command
 # Dial values the remote sends. Brightness frames are "C5 <value>", colour temperature "C3 <value>".
 # Brightness 0x4C (lowest, confirmed: the controller repeats C5 4C at the bottom of the dial) to 0xFE (top, confirmed).
 # Colour temperature 0x00 (cool white, confirmed) to 0x64 (warm, confirmed: the controller repeats 0x64 at the end of the dial).
