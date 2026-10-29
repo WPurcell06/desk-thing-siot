@@ -12,12 +12,9 @@ from cc2500 import build_frame_bits, parse_frames, bits_to_bytes, rssi_dbm
 from halo2_sniff_cc2500 import settings, MDMCFG2, MDMCFG4
 from halo2_tx import Radio, POWER, MCSM1
 
-CANDIDATES = [("c210", "front only + second byte 10: does the colour change?"), ("c249", "front only + second byte 49: does the colour change?"),
-              ("8210", "both lights + second byte 10"), ("8249", "both lights + second byte 49"),
-              ("c310", "colour dial at 10 (cool end)"), ("c349", "colour dial at 49 (warm end)"),
-              ("c559", "brightness dial at 59 (low end seen)"), ("c5fe", "brightness dial at FE (top)"),
-              ("c480", "neighbouring function byte C4, mid value"), ("c680", "neighbouring function byte C6, mid value"),
-              ("c180", "function byte C1"), ("c780", "function byte C7")]
+# Function-byte grid at second byte 0x90: if the byte is a colour frame 0x90 is past the warm end (should look warm), if it is a brightness frame it is mid
+# brightness (dimmer than the bright reference). Each probe is preceded by the reference state, so every answer is "what changed from the reference".
+CANDIDATES = [(f"{b:02x}90", "grid") for b in list(range(0xC1, 0xC8)) + list(range(0x81, 0x88)) + list(range(0x41, 0x48))]
 
 
 def tx_bytes(addr, pid, payload):
@@ -38,7 +35,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--address", default="32,96,48,B0"); ap.add_argument("--freq", type=float, default=2405.0)
     ap.add_argument("--power", type=int, default=-20, choices=sorted(POWER)); ap.add_argument("--max", type=int, default=40)
+    ap.add_argument("--reset", default="c320,c5e0", help="frames sent before every probe to put the lamp in a known state (default: both lights, cool-ish, bright)")
     ap.add_argument("--selftest", action="store_true"); a = ap.parse_args()
+    resets = [bytes.fromhex(x) for x in a.reset.split(",") if x]
     if a.selftest: return selftest()
     addr = bytes(int(x, 16) for x in a.address.split(","))
     if input(f"This TRANSMITS on {a.freq:.1f} MHz at about {a.power} dBm to address {addr.hex(' ')}, one frame each time you press Enter (at most {a.max}). Type 'transmit': ").strip().lower() != "transmit":
@@ -50,7 +49,24 @@ def main():
     path = os.path.expanduser(f"~/bench-logs/halo2-probe-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"); log = open(path, "w")
     pid, sent = 0, 0
     queue = [bytes.fromhex(c) for c, _ in CANDIDATES]; why = dict((bytes.fromhex(c), w) for c, w in CANDIDATES)
-    print("\nFirst note the lamp's state now (on/off, which lights, brightness). I'll ask what changed after every frame.\n")
+
+    def shoot(payload, pid):
+        """One frame out, then listen for the lamp's reply (raw, carrier-sense). Returns the CRC-valid frames heard."""
+        data = tx_bytes(addr, pid, payload); got = []
+        r.write_config(0x06, len(data)); r.strobe("idle"); r.strobe("flush_rx"); r.strobe("flush_tx")
+        r.write_tx_fifo(data); r.start_tx(); t0 = time.time()
+        while time.time() - t0 < 0.05:
+            rb = r.rxbytes()
+            if rb & 0x80: break
+            if (rb & 0x7F) >= len(data) + 2:
+                d = r.read_fifo(len(data) + 2)
+                for f in parse_frames(d[:len(data)], addr):
+                    if f["crc_ok"]: got.append({"len": f["len"], "pid": f["pid"], "no_ack": f["no_ack"], "payload": f["payload"].hex(), "rssi": round(rssi_dbm(d[len(data)]), 1)})
+                break
+            time.sleep(0.001)
+        time.sleep(0.02)
+        return got
+    print("\nBefore each probe the lamp is put in a REFERENCE state: both lights on, cool-ish colour, bright. Tell me what changed from that.\nUseful words: front only / back only / both / off, dimmer / brighter, warmer / cooler, nothing.\n")
     try:
         r.strobe("reset"); time.sleep(0.02); r.strobe("idle")
         over = {MDMCFG4: 0x0C, MDMCFG2: 0x04, MCSM1: 0x0F, 0x1C: 0x68}      # 0x04: no preamble/sync (we send the whole frame); 0x1C: carrier-sense for the reply
@@ -66,22 +82,13 @@ def main():
                 try: queue.insert(0, bytes.fromhex(ans[1:].strip().replace(" ", ""))); why[queue[0]] = "custom"
                 except ValueError: print("  not hex")
                 continue
+            for rf in resets:                                       # known starting state, then give the lamp a moment
+                for _ in range(2): pid = (pid + 1) & 3; shoot(rf, pid)
+            time.sleep(0.8)
             replies = []
             for copy in range(3):
                 pid = (pid + 1) & 3
-                data = tx_bytes(addr, pid, payload)
-                r.write_config(0x06, len(data)); r.strobe("idle"); r.strobe("flush_rx"); r.strobe("flush_tx")
-                r.write_tx_fifo(data); r.start_tx(); t0 = time.time()
-                while time.time() - t0 < 0.05:
-                    rb = r.rxbytes()
-                    if rb & 0x80: break
-                    if (rb & 0x7F) >= len(data) + 2:
-                        d = r.read_fifo(len(data) + 2)
-                        for f in parse_frames(d[:len(data)], addr):
-                            if f["crc_ok"]: replies.append({"len": f["len"], "pid": f["pid"], "no_ack": f["no_ack"], "payload": f["payload"].hex(), "rssi": round(rssi_dbm(d[len(data)]), 1)})
-                        break
-                    time.sleep(0.001)
-                time.sleep(0.02)
+                replies += shoot(payload, pid)
             sent += 1
             heard = sorted({(x["len"], x["payload"]) for x in replies})
             print("  sent. lamp replied: " + (", ".join(f"len {l} payload {p or '-'}" for l, p in heard) if heard else "nothing heard"))
