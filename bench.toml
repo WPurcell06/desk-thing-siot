@@ -30,8 +30,8 @@ speed_hz = 1000000
 address = "32 96 48 B0"  # the lamp's radio address, on-air order, recovered by sniffing the remote (CRC-verified frames)
 freq_mhz = 2405.0       # Halo channel 1
 power_dbm = -20         # transmit power; the lamp is within a metre or two
-tx_copies = 1          # copies of each command frame sent back to back (the old default was 3: it may have jammed the lamp's replies)
-verify_tries = 2       # attempts per command: send, read the lamp back, resend once if it did not apply
+tx_copies = 3          # copies of each command frame sent back to back (3 worked; 1 is untested for reliability)
+verify_tries = 0       # 0 = off. 1+ = read the lamp back after each command and resend up to that many tries (it showed false failures, so it is off)
 poll_secs = 10          # ask the lamp for its brightness / colour / flags this often (0 = never); also at start-up and after every command
 # Dial values the remote sends. Brightness frames are "C5 <value>", colour temperature "C3 <value>".
 # Brightness 0x4C (lowest, confirmed: the controller repeats C5 4C at the bottom of the dial) to 0xFE (top, confirmed).

@@ -380,7 +380,7 @@ pub fn spawn(cfg: RadioCfg) -> RadioHandle {
                         // waiting (a slider being dragged) only the last one is checked.
                         let mut tries = 1; let mut verdict = String::new();
                         if r.is_ok() {
-                            if let Some(exp) = expectation(&payload).filter(|_| !toggles) {
+                            if let Some(exp) = expectation(&payload).filter(|_| !toggles && cfg.verify_tries > 0) {
                                 loop {
                                     if queued.load(Ordering::SeqCst) > 0 { verdict = "superseded".into(); break; }
                                     std::thread::sleep(Duration::from_millis(350));
@@ -401,8 +401,8 @@ pub fn spawn(cfg: RadioCfg) -> RadioHandle {
                         log.push_front(LampLog { t: format!("{:.1}s", started.elapsed().as_secs_f32()), payload: hex, pid, copies, ok, note });
                         log.truncate(MAX_LOG);
                         { let mut s = state.lock().unwrap(); s.busy = false; s.sent = sent; s.pid = pid; s.log = log.iter().cloned().collect(); }
-                        next_poll = Instant::now() + Duration::from_millis(1500);
-                        second_read = None;
+                        if cfg.verify_tries > 0 { next_poll = Instant::now() + Duration::from_millis(1500); second_read = None; }
+                        else { next_poll = Instant::now() + Duration::from_millis(400); second_read = Some(Instant::now() + Duration::from_millis(1800)); }   // plain read-back, no judging
                     }
                     Ok(Cmd::Poll) => do_poll = true,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
