@@ -71,7 +71,7 @@ def main():
     ap.add_argument("--frames", action="store_true", help="--burst, but decode every frame for --address (length, PID, payload, CRC check) instead of searching for a pattern")
     ap.add_argument("--address", default="32,96,48,B0", help="--frames: the 4 address bytes, on-air order (default 32,96,48,B0)")
     ap.add_argument("--pattern", default="0A,0F,55", help="--burst: bytes to look for, in payload order (default back 10%% then 3925 K)")
-    ap.add_argument("--chanbw", type=int, default=464, choices=[812, 650, 541, 464, 406, 325], help="receiver channel filter in kHz (default 464; the lamp signal is about 445 kHz wide, so try 812 or 650)")
+    ap.add_argument("--chanbw", type=int, default=812, choices=[812, 650, 541, 464, 406, 325], help="receiver channel filter in kHz (default 812: the lamp signal is about 445 kHz wide and 464 found nothing)")
     ap.add_argument("--rssi", action="store_true"); ap.add_argument("--selftest", action="store_true"); ap.add_argument("--yes", action="store_true")
     ap.add_argument("--raw", action="store_true", help="print every capture, not only the ones containing an address candidate")
     a = ap.parse_args()
