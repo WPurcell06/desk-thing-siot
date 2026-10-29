@@ -23,7 +23,6 @@ use std::{
 };
 
 const MAX_LOG: usize = 14;
-const COPIES: u8 = 3;                     // each command goes out this many times, like the remote repeats its frames
 const MAX_PAYLOAD: usize = 8;
 const POLL_LEN: usize = 40;               // bytes out (alternating fill + the poll frame) and then bytes in: about 2.5 ms of listening
 
@@ -246,13 +245,13 @@ fn configure(spi: &Spi, c: &RadioCfg) -> io::Result<()> {
     Ok(())
 }
 
-fn transmit(spi: &Spi, c: &RadioCfg, pid: u8, payload: &[u8]) -> Result<(), String> {
+fn transmit(spi: &Spi, c: &RadioCfg, pid: u8, payload: &[u8], copies: u8) -> Result<(), String> {
     let (sync, data) = pack(&frame_bits(&c.addr(), pid, false, payload));
     let e = |x: io::Error| x.to_string();
     spi.strobe(SIDLE).map_err(e)?;
     spi.write_reg(MDMCFG2, 0x12).map_err(e)?; spi.write_reg(MCSM1, 0x00).map_err(e)?;          // sync-word mode, idle after TX (a poll changes both)
     spi.write_reg(0x04, sync[0]).map_err(e)?; spi.write_reg(0x05, sync[1]).map_err(e)?; spi.write_reg(PKTLEN, data.len() as u8).map_err(e)?;
-    for copy in 0..COPIES {
+    for copy in 0..copies {
         spi.strobe(SIDLE).map_err(e)?; spi.strobe(SFTX).map_err(e)?;
         let mut fifo = vec![0x7F]; fifo.extend(&data);                // burst write to the TX FIFO
         spi.msg(&fifo, 0).map_err(e)?;
@@ -373,31 +372,33 @@ pub fn spawn(cfg: RadioCfg) -> RadioHandle {
                         queued.fetch_sub(1, Ordering::SeqCst);
                         state.lock().unwrap().busy = true;
                         pid = (pid + 1) & 3;
-                        let mut r = transmit(&spi, &cfg, pid, &payload);
+                        let toggles = payload.first() == Some(&0xE1);            // Auto brightness frames may toggle: send once, never repeat or verify
+                        let copies = if toggles { 1 } else { cfg.tx_copies.max(1) };
+                        let mut r = transmit(&spi, &cfg, pid, &payload, copies);
                         sent += 1;
                         // Closed loop: read the lamp back and resend (up to 3 tries) until it reports what the command should have done. While more commands are
                         // waiting (a slider being dragged) only the last one is checked.
                         let mut tries = 1; let mut verdict = String::new();
                         if r.is_ok() {
-                            if let Some(exp) = expectation(&payload) {
+                            if let Some(exp) = expectation(&payload).filter(|_| !toggles) {
                                 loop {
                                     if queued.load(Ordering::SeqCst) > 0 { verdict = "superseded".into(); break; }
                                     std::thread::sleep(Duration::from_millis(350));
                                     lamp = poll_state(&spi, &cfg, &mut pid, &lamp);
                                     { let mut s = state.lock().unwrap(); s.lamp = lamp.clone(); s.polled_at = Some(Instant::now()); }
                                     if exp.met(&lamp) { verdict = if tries == 1 { "lamp confirmed".into() } else { format!("lamp confirmed after {tries} tries") }; break; }
-                                    if tries >= 3 { verdict = "lamp did NOT confirm after 3 tries".into(); break; }
+                                    if tries >= cfg.verify_tries.max(1) { verdict = format!("lamp did NOT confirm after {tries} {}", if tries == 1 { "try" } else { "tries" }); break; }
                                     pid = (pid + 1) & 3; tries += 1;
-                                    r = transmit(&spi, &cfg, pid, &payload);
+                                    r = transmit(&spi, &cfg, pid, &payload, copies);
                                     if r.is_err() { break; }
                                 }
                             }
                         }
                         let hex = payload.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ");
                         let note = r.as_ref().err().cloned().unwrap_or(verdict.clone());
-                        eprintln!("radio: sent {hex} pid {pid} x{COPIES}: {}", if note.is_empty() { "ok".to_string() } else { note.clone() });
+                        eprintln!("radio: sent {hex} pid {pid} x{copies}: {}", if note.is_empty() { "ok".to_string() } else { note.clone() });
                         let ok = r.is_ok() && !verdict.contains("NOT");
-                        log.push_front(LampLog { t: format!("{:.1}s", started.elapsed().as_secs_f32()), payload: hex, pid, copies: COPIES, ok, note });
+                        log.push_front(LampLog { t: format!("{:.1}s", started.elapsed().as_secs_f32()), payload: hex, pid, copies, ok, note });
                         log.truncate(MAX_LOG);
                         { let mut s = state.lock().unwrap(); s.busy = false; s.sent = sent; s.pid = pid; s.log = log.iter().cloned().collect(); }
                         next_poll = Instant::now() + Duration::from_millis(1500);

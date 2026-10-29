@@ -68,6 +68,10 @@ pub struct RadioCfg {
     #[serde(default = "raddr")] pub address: String,
     #[serde(default = "rfreq")] pub freq_mhz: f32,
     #[serde(default = "rpower")] pub power_dbm: i32,
+    /// Copies of each command frame sent back to back (1 = send once; the app then reads the lamp back and resends if it didn't apply).
+    #[serde(default = "rcopies")] pub tx_copies: u8,
+    /// Total attempts per command (1 = never resend).
+    #[serde(default = "rtries")] pub verify_tries: u8,
     /// Seconds between automatic state polls (FD 00 / FE 00 / FF 00 queries); 0 turns polling off entirely.
     #[serde(default = "rpoll")] pub poll_secs: u32,
     /// Value bytes the remote sends for the ends of the dials (brightness frames start 0xC5, colour temperature 0xC3).
@@ -77,7 +81,7 @@ pub struct RadioCfg {
     #[serde(default = "rctmax")] pub ct_max: u8,
 }
 impl Default for RadioCfg {
-    fn default() -> Self { Self { enabled: false, spi_bus: 0, cs: 0, speed_hz: 1_000_000, address: raddr(), freq_mhz: 2405.0, power_dbm: -20, poll_secs: 10, brightness_min: 0x4C, brightness_max: 0xFE, ct_min: 0x00, ct_max: 0x64 } }
+    fn default() -> Self { Self { enabled: false, spi_bus: 0, cs: 0, speed_hz: 1_000_000, address: raddr(), freq_mhz: 2405.0, power_dbm: -20, tx_copies: 1, verify_tries: 2, poll_secs: 10, brightness_min: 0x4C, brightness_max: 0xFE, ct_min: 0x00, ct_max: 0x64 } }
 }
 impl RadioCfg {
     pub fn addr(&self) -> [u8; 4] {
@@ -89,6 +93,8 @@ fn raddr() -> String { "32 96 48 B0".into() }
 fn rfreq() -> f32 { 2405.0 }
 fn rpower() -> i32 { -20 }
 fn rpoll() -> u32 { 10 }
+fn rcopies() -> u8 { 1 }
+fn rtries() -> u8 { 2 }
 fn rbmin() -> u8 { 0x4C }
 fn rbmax() -> u8 { 0xFE }
 fn rctmin() -> u8 { 0x00 }
