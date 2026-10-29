@@ -11,7 +11,7 @@
 // (default -20 dBm). Polls (FD 00 / FE 00 / FF 00, the queries the real controller sends all the time) need no arming: at start-up, after
 // each command and every poll_secs they ask the lamp for brightness, colour and flags so the UI can show its real state.
 use crate::config::RadioCfg;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
     fs::OpenOptions,
@@ -41,6 +41,10 @@ pub struct LampState {
     pub error: String,
 }
 
+/// A lamp setting the user saved on the touchscreen ("Save as favourite"); recalled by sending the matching light-select and brightness frames.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Favourite { pub lights: String, pub brightness: u8, pub colour: u8 }
+
 #[derive(Serialize, Clone, Default)]
 pub struct RadioState {
     pub enabled: bool,
@@ -56,6 +60,7 @@ pub struct RadioState {
     pub power_dbm: i32,
     pub log: Vec<LampLog>,
     pub lamp: LampState,
+    pub favourite: Option<Favourite>,
     pub b_min: u8, pub b_max: u8, pub ct_min: u8, pub ct_max: u8,
     #[serde(skip)] pub polled_at: Option<Instant>,
 }
@@ -79,6 +84,14 @@ impl RadioHandle {
         if s.busy { return Err("still sending the previous command".into()); }
         drop(s);
         self.tx.send(Cmd::Send(payload)).map_err(|e| e.to_string())
+    }
+    pub fn fav_save(&self, lights: String, brightness: u8, colour: u8) -> Result<(), String> {
+        if !["off", "front", "back", "both"].contains(&lights.as_str()) { return Err("lights must be off, front, back or both".into()); }
+        let f = Favourite { lights, brightness, colour };
+        let body = format!("# written by the bench app (Radio page, Save as favourite)\n{}", toml::to_string(&f).map_err(|e| e.to_string())?);
+        std::fs::write(crate::config::favourite_path(), body).map_err(|e| format!("could not save the favourite: {e}"))?;
+        self.state.lock().unwrap().favourite = Some(f);
+        Ok(())
     }
     pub fn poll(&self) -> Result<(), String> {
         let s = self.state.lock().unwrap();
@@ -292,6 +305,8 @@ pub fn spawn(cfg: RadioCfg) -> RadioHandle {
         enabled: cfg.enabled, address: cfg.addr().iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" "), freq_mhz: cfg.freq_mhz, power_dbm: cfg.power_dbm,
         b_min: cfg.brightness_min, b_max: cfg.brightness_max, ct_min: cfg.ct_min, ct_max: cfg.ct_max, ..Default::default()
     };
+    let mut base = base;
+    base.favourite = std::fs::read_to_string(crate::config::favourite_path()).ok().and_then(|t| toml::from_str::<Favourite>(&t).ok());
     let state = Arc::new(Mutex::new(base.clone()));
     let (tx, rx) = mpsc::channel::<Cmd>();
     let h = RadioHandle { state: state.clone(), tx };
@@ -406,6 +421,12 @@ mod tests {
                 assert_eq!(got, vec![Reply { len: 2, pid, no_ack: true, payload: payload.to_vec() }], "shift {shift}");
             }
         }
+    }
+
+    #[test]
+    fn favourite_round_trips_through_toml() {
+        let f = Favourite { lights: "front".into(), brightness: 254, colour: 40 };
+        assert_eq!(toml::from_str::<Favourite>(&toml::to_string(&f).unwrap()).unwrap(), f);
     }
 
     #[test]

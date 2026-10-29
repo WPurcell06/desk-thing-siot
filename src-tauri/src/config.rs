@@ -52,6 +52,12 @@ pub fn presets_path() -> String {
     base.replace("bench.toml", "bench.presets.toml")
 }
 
+/// The lamp favourite (lights, brightness, colour) saved from the Radio page lives in bench.favourite.toml next to bench.toml.
+pub fn favourite_path() -> String {
+    let base = std::env::var("BENCH_CONFIG").unwrap_or_else(|_| "bench.toml".into());
+    base.replace("bench.toml", "bench.favourite.toml")
+}
+
 /// Detent positions (forward / down / back) live in bench.detents.toml next to bench.toml, shared with tests/servo_detents.py.
 pub fn detents_path() -> String {
     let base = std::env::var("BENCH_CONFIG").unwrap_or_else(|_| "bench.toml".into());
