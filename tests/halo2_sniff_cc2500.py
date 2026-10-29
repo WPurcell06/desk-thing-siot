@@ -69,6 +69,7 @@ def main():
     ap.add_argument("--invert", action="store_true", help="the signal is frequency-inverted: sync and capture are flipped")
     ap.add_argument("--burst", action="store_true", help="record the raw bits of each transmission (carrier-sense trigger, no sync word) and decode in software")
     ap.add_argument("--pattern", default="0A,0F,55", help="--burst: bytes to look for, in payload order (default back 10%% then 3925 K)")
+    ap.add_argument("--chanbw", type=int, default=464, choices=[812, 650, 541, 464, 406, 325], help="receiver channel filter in kHz (default 464; the lamp signal is about 445 kHz wide, so try 812 or 650)")
     ap.add_argument("--rssi", action="store_true"); ap.add_argument("--selftest", action="store_true"); ap.add_argument("--yes", action="store_true")
     ap.add_argument("--raw", action="store_true", help="print every capture, not only the ones containing an address candidate")
     a = ap.parse_args()
@@ -90,7 +91,9 @@ def main():
     path = os.path.expanduser(f"~/bench-logs/halo2-cc2500-{time.strftime('%Y%m%d-%H%M%S')}.log"); log = open(path, "w")
     caps, n_rx, noise, rearm = [], 0, 0, 0
     burst_addr, burst_hits, best_alt = collections.Counter(), 0, 0
-    over = {MDMCFG2: 0x10 if a.rssi else 0x14, 0x1C: 0x68} if (a.rssi or a.burst) else {}       # 0x14 = no sync, carrier-sense start; AGCCTRL1 0x68 = 10 dB relative carrier sense
+    bw_m = {812: 0x0C, 650: 0x1C, 541: 0x2C, 464: 0x3C, 406: 0x4C, 325: 0x5C}[a.chanbw]          # CHANBW_E/M in the top nibble, DRATE_E = 12 in the bottom
+    over = {MDMCFG4: bw_m}
+    over.update({MDMCFG2: 0x10 if a.rssi else 0x14, 0x1C: 0x68} if (a.rssi or a.burst) else {})       # 0x14 = no sync, carrier-sense start; AGCCTRL1 0x68 = 10 dB relative carrier sense
     try:
         r.strobe("reset"); time.sleep(0.02); r.strobe("idle")
         for ad, v in settings(a.freq, sync, L): r.write_config(ad, over.get(ad, v) if not (a.rssi and ad == 0x1C) else v)   # --rssi: no sync detection, so no packets fill the FIFO
