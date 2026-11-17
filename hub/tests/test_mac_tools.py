@@ -82,7 +82,10 @@ class TestMacEnvelope(unittest.TestCase):
 
     def test_inferred_state(self):
         self.assertEqual(mac.infer_state(5.0, False, False), "working")
-        self.assertEqual(mac.infer_state(900.0, False, False), "passive")
+        self.assertEqual(mac.infer_state(900.0, False, False), "idle")
+        self.assertEqual(mac.infer_state(300.0, False, False), "working")        # short idle, no media: assumed still working
+        self.assertEqual(mac.infer_state(300.0, False, False, True), "watching")  # no input, media playing
+        self.assertEqual(mac.infer_state(3.0, False, False, True), "working")     # typing wins over media
         self.assertEqual(mac.infer_state(900.0, True, False), "meeting")
         self.assertEqual(mac.infer_state(2.0, True, True), "away")
         self.assertEqual(mac.infer_state(None, None, None), "unknown")

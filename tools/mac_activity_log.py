@@ -98,6 +98,30 @@ def parse_idle(text):
 
 def mic_in_use():
     """True if any app is capturing from the default microphone. Reads CoreAudio's running flag; needs no microphone permission and records no audio."""
+    return _audio_running("dIn ")
+
+
+def audio_out_in_use():
+    """True if any app is playing sound through the default output (music, video, calls). Same CoreAudio flag, output side."""
+    return _audio_running("dOut")
+
+
+def video_assertion():
+    """True while an app holds a 'keep the display awake' assertion: video players, browsers playing video, presentations and calls.
+    Read from the system-wide counter in `pmset -g assertions`. No permission needed; no app names are kept."""
+    try:
+        out = subprocess.run(["pmset", "-g", "assertions"], capture_output=True, text=True, timeout=3).stdout
+        return parse_display_assertion(out)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def parse_display_assertion(text):
+    m = re.search(r"^\s*PreventUserIdleDisplaySleep\s+(\d+)", text or "", re.M)
+    return bool(int(m.group(1))) if m else None
+
+
+def _audio_running(default_device_selector):
     try:
         import ctypes
         import ctypes.util
@@ -114,7 +138,7 @@ def mic_in_use():
             a, v, n = Addr(code(sel), code("glob"), 0), ctypes.c_uint32(0), ctypes.c_uint32(4)
             r = ca.AudioObjectGetPropertyData(ctypes.c_uint32(obj), ctypes.byref(a), 0, None, ctypes.byref(n), ctypes.byref(v))
             return r, v.value
-        r, dev = get(1, "dIn ")
+        r, dev = get(1, default_device_selector)
         if r != 0 or dev == 0:
             return None
         r, running = get(dev, "gone")
@@ -132,17 +156,27 @@ def screen_locked():
         return None
 
 
-def infer_state(idle_s, mic, locked, active_within=60.0):
-    """What the Mac's signals say you are doing: meeting (mic in use), working (typing or mouse recently), passive (awake, no input, for
-    example watching media or reading), away (screen locked). Inferred from the same signals the sensors are compared with, so it is a
-    baseline and a feature, not independent ground truth. Rows are missing while the Mac sleeps, which means away."""
+def infer_state(idle_s, mic, locked, media=False, active_within=60.0, idle_after=600.0):
+    """What the Mac's signals say you are doing, in this order:
+      away      screen locked (rows are also missing while the Mac sleeps or is off, which means away)
+      meeting   microphone in use
+      working   typed or used the mouse in the last minute
+      watching  no input for a minute or more while video or audio is playing (media: video assertion or audio output running)
+      working   no media and idle for less than ten minutes (reading, thinking): assumed still working
+      idle      no media and no input for ten minutes or more, screen still unlocked (could be away, so the radar decides)
+    A proxy label from signals that are independent of the radar, so it can check a radar-only estimator. It is weakest on the
+    passive cases (music is counted as media, a phone call or reading on paper looks like working), which is where manual labels check it."""
     if locked:
         return "away"
     if mic:
         return "meeting"
     if idle_s is None:
         return "unknown"
-    return "working" if idle_s < active_within else "passive"
+    if idle_s < active_within:
+        return "working"
+    if media:
+        return "watching"
+    return "working" if idle_s < idle_after else "idle"
 
 
 def sample(seq, last_ts, idle_after, keep_name):
@@ -159,7 +193,8 @@ def sample(seq, last_ts, idle_after, keep_name):
         "gap_s": None if last_ts is None else round(now - last_ts, 1),
     }
     row["mic"], row["locked"] = mic_in_use(), screen_locked()
-    row["auto_state"] = infer_state(idle, row["mic"], row["locked"])
+    row["video"], row["audio_out"] = video_assertion(), audio_out_in_use()
+    row["auto_state"] = infer_state(idle, row["mic"], row["locked"], bool(row["video"] or row["audio_out"]))
     if keep_name:
         row["app"] = name
     return row, now
@@ -167,7 +202,7 @@ def sample(seq, last_ts, idle_after, keep_name):
 
 def to_envelope(row, seq, run_id):
     """Wrap one logger row in the common event envelope (source mac, signal activity)."""
-    value = {k: row[k] for k in ("category", "idle_s", "idle", "gap_s", "mic", "locked", "auto_state") if k in row}
+    value = {k: row[k] for k in ("category", "idle_s", "idle", "gap_s", "mic", "locked", "video", "audio_out", "auto_state") if k in row}
     if "app" in row:
         value["app"] = row["app"]
     env = envelope.make("mac", "activity", row["ts"], seq, value, {"run_id": run_id, "node": "mac-logger"})
@@ -213,8 +248,13 @@ def selftest():
     check("cat other", categorise("Calculator"), "other")
     check("typing is working", infer_state(3.0, False, False), "working")
     check("mic is a meeting", infer_state(300.0, True, False), "meeting")
-    check("awake and still is passive", infer_state(300.0, False, False), "passive")
+    check("still with media playing is watching", infer_state(300.0, False, False, True), "watching")
+    check("typing with media on is working", infer_state(3.0, False, False, True), "working")
+    check("short idle without media is working", infer_state(300.0, False, False), "working")
+    check("long idle without media is idle", infer_state(900.0, False, False), "idle")
     check("locked is away", infer_state(1.0, True, True), "away")
+    check("display assertion parsed on", parse_display_assertion("   PreventUserIdleDisplaySleep    1\n"), True)
+    check("display assertion parsed off", parse_display_assertion("   PreventUserIdleDisplaySleep    0\n"), False)
     sys.exit(0 if ok else 1)
 
 

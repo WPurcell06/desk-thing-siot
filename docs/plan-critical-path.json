@@ -1,0 +1,52 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Desk Hub plan: dependencies and critical path",
+    "output": "docs/plan-critical-path.html",
+    "quality_profile": "showcase"
+  },
+  "lanes": [
+    { "id": "run", "label": "Data run" },
+    { "id": "spa", "label": "Spine A: presence" },
+    { "id": "spb", "label": "Spine B: lamp" },
+    { "id": "spc", "label": "Spine C: perception" },
+    { "id": "integ", "label": "Integration" },
+    { "id": "deliver", "label": "Delivery" }
+  ],
+  "phases": [
+    { "id": "now", "label": "This week: 17 to 24 Nov", "fromCol": 0, "toCol": 1 },
+    { "id": "build", "label": "Build and close the loop: 24 Nov to 3 Dec", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "finish", "label": "Freeze and submit: 4 to 10 Dec", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": ["data", "pipeline", "estimator", "loop", "eval", "freeze", "report"],
+  "nodes": [
+    { "id": "data", "lane": "run", "col": 0, "type": "database", "label": "Data run", "sublabel": "17 to 24 Nov, recording", "tag": "running" },
+    { "id": "pipeline", "lane": "spa", "col": 1, "type": "backend", "label": "Pipeline", "sublabel": "stage 5, 18 to 25 Nov", "tag": "next" },
+    { "id": "estimator", "lane": "spa", "col": 2, "type": "backend", "label": "State estimator", "sublabel": "stage 6, 24 to 30 Nov" },
+    { "id": "calib", "lane": "spb", "col": 1, "type": "frontend", "label": "Lamp calibration", "sublabel": "stage 7, needs you at the desk", "tag": "never run" },
+    { "id": "loop", "lane": "spb", "col": 3, "type": "frontend", "label": "Close the loop", "sublabel": "stage 8, A/B days, 26 Nov to 3 Dec" },
+    { "id": "perception", "lane": "spc", "col": 2, "type": "external", "label": "Perception and language", "sublabel": "stage 9, 20 to 30 Nov" },
+    { "id": "app", "lane": "integ", "col": 3, "type": "cloud", "label": "Hub API, app, Home Assistant", "sublabel": "stage 10, 26 Nov to 3 Dec" },
+    { "id": "eval", "lane": "deliver", "col": 3, "type": "security", "label": "System evaluation", "sublabel": "stage 11, 30 Nov to 3 Dec" },
+    { "id": "freeze", "lane": "deliver", "col": 4, "type": "security", "label": "Feature freeze", "sublabel": "Fri 4 Dec", "tag": "hard stop" },
+    { "id": "report", "lane": "deliver", "col": 5, "type": "external", "label": "Report, video, submit", "sublabel": "4 to 9 Dec, due 10 Dec 4pm" }
+  ],
+  "edges": [
+    { "from": "data", "to": "pipeline", "variant": "emphasis", "role": "main" },
+    { "from": "pipeline", "to": "estimator", "variant": "emphasis", "role": "main" },
+    { "from": "estimator", "to": "loop", "variant": "emphasis", "role": "main" },
+    { "from": "calib", "to": "loop", "role": "branch" },
+    { "from": "estimator", "to": "app", "role": "branch" },
+    { "from": "loop", "to": "eval", "variant": "emphasis", "role": "main" },
+    { "from": "perception", "to": "eval", "role": "branch" },
+    { "from": "app", "to": "eval", "role": "branch" },
+    { "from": "eval", "to": "freeze", "variant": "emphasis", "role": "main" },
+    { "from": "freeze", "to": "report", "variant": "emphasis", "role": "main" }
+  ],
+  "cards": [
+    { "dot": "rose", "title": "Critical path", "items": ["Data run, pipeline, estimator, close the loop, evaluation, freeze, report", "Any slip on these moves the submission date one for one", "Pipeline is the next thing to start: it needs only data already recorded"] },
+    { "dot": "amber", "title": "Do next", "items": ["Start the pipeline on the first day of data: grid, spike rejection, noise floor", "Book a 30 minute lamp calibration window with the ceiling light off, then on", "Fill the logbook and check the 04:00 sync tomorrow"] },
+    { "dot": "cyan", "title": "Has slack", "items": ["Perception and language can finish any time before 30 Nov", "App and Home Assistant wait for the estimator but not for the loop", "Alexa, login launch and the display timeout are optional"] }
+  ]
+}

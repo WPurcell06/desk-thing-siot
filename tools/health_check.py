@@ -111,6 +111,28 @@ def report(db_rows, pi, window_h, now):
     return "\n".join(lines) + "\n", problems
 
 
+def new_problems(problems, state_path):
+    """Problems not already reported on the previous run, so a persistent fault pings once, not every half hour.
+    Saves the current set; when everything is healthy the saved set is cleared, so a later fault pings again."""
+    import json
+    try:
+        old = set(json.load(open(state_path)))
+    except (OSError, ValueError):
+        old = set()
+    try:
+        os.makedirs(os.path.dirname(state_path) or ".", exist_ok=True)
+        json.dump(sorted(problems), open(state_path, "w"))
+    except OSError:
+        pass
+    return [p for p in problems if p not in old]
+
+
+def notify(title, text):
+    """macOS notification through osascript (no extra software). Quotes are stripped so the text cannot break the script."""
+    clean = lambda s: s.replace('"', "'").replace("\\", "")[:240]
+    subprocess.run(["osascript", "-e", 'display notification "%s" with title "%s"' % (clean(text), clean(title))], timeout=10, check=False)
+
+
 def selftest():
     ok = True
 
@@ -132,6 +154,13 @@ def selftest():
     check("healthy radar not flagged", any(p.startswith("radar") for p in probs), False)
     md2, probs2 = report({k: [now - dt.timedelta(seconds=1)] for k in ("radar", "light", "health")}, {"boot": "2026-11-16 00:00:00", "throttled": 0, "recorder": "active", "disk": "x"}, 24, now)
     check("healthy run has no problems", probs2, [])
+    import tempfile
+    path = os.path.join(tempfile.mkdtemp(), "state.json")
+    check("first fault is new", new_problems(["radar silent"], path), ["radar silent"])
+    check("same fault is not repeated", new_problems(["radar silent"], path), [])
+    check("a second fault is new", new_problems(["radar silent", "pi down"], path), ["pi down"])
+    new_problems([], path)
+    check("fault pings again after recovery", new_problems(["radar silent"], path), ["radar silent"])
     sys.exit(0 if ok else 1)
 
 
@@ -144,6 +173,8 @@ def main():
     ap.add_argument("--pi", default=os.environ.get("BENCH_HOST", "pi@deskpi.local"))
     ap.add_argument("--key", default=os.path.expanduser("~/.ssh/id_ed25519_bench"))
     ap.add_argument("--write", action="store_true", help="also save logbook/health/<date>.md")
+    ap.add_argument("--notify", action="store_true", help="quiet unless a NEW fault appears, then a macOS notification (use with --hours 1)")
+    ap.add_argument("--state", default=os.path.join("logs", "health_notify_state.json"))
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -165,6 +196,12 @@ def main():
     if not rows:
         problems.append("MongoDB unreachable")
         md += "- MongoDB unreachable\n"
+    if a.notify:
+        fresh = new_problems(problems, a.state)
+        if fresh:
+            notify("Desk Hub data run", "; ".join(fresh))
+        print("%s: %d problem(s), %d new" % (now.strftime("%H:%M"), len(problems), len(fresh)))
+        sys.exit(1 if problems else 0)
     print(md)
     if a.write:
         os.makedirs("logbook/health", exist_ok=True)
