@@ -1,0 +1,30 @@
+# Cloudflare Tunnel for Alexa -> Home Assistant (Desk Hub, optional extra).
+# Deployed copy: /Volumes/docker/stacks/cloudflared/compose.yaml (Dockge stack "cloudflared").
+# Outbound-only: no port is opened on the router or the NAS.
+# The tunnel token lives only in /Volumes/docker/stacks/cloudflared/.env as TUNNEL_TOKEN=... (never in git).
+#
+# What is public is decided by the tunnel's published routes in the Cloudflare dashboard (tunnel nas-alexa), not here:
+#   1. ha.example.com  path ^/api/alexa/smart_home$  -> http://localhost:8123   (Lambda -> HA)
+#   2. ha.example.com  path ^/auth/token$             -> http://localhost:8123   (Amazon refreshes the account-link token)
+#   3. ha.example.com  (all paths)                    -> http://localhost:8123   (added 2026-11-17 at the user's request so the
+#      HA Companion app works without Tailscale; HA's own login, MFA and the 5-attempt IP ban protect it)
+#   anything else (other hostnames)                   -> 404 (tunnel catch-all)
+# Back to Alexa-only: delete route 3. Then only routes 1 and 2 answer and everything else is 404.
+# MongoDB, MQTT, Dockge and the other NAS services are NOT routed here; they stay Tailscale-only.
+#
+# Undo: stop and delete this stack in Dockge, then delete the tunnel (and its DNS record) in Cloudflare.
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.7
+    container_name: cloudflared
+    restart: unless-stopped
+    network_mode: host   # reaches Home Assistant at localhost:8123; HA trusts X-Forwarded-For from 127.0.0.1 and ::1 only (set in the HA UI)
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+networks: {}

@@ -12,6 +12,7 @@ These pages explain how the bench was built, how each device was brought up and 
 6. [Lamp protocol](lamp-protocol.md): the reference for the frames, polls and reply words, with confirmed facts separated from hypotheses.
 7. [Troubleshooting](troubleshooting.md): problems met along the way and their fixes.
 8. [Backend design](backend-design.md): the planned Pi radio service, MQTT and Home Assistant side (written separately).
+9. [Alexa control of the lamp](alexa.md): optional extra, Alexa to Home Assistant through a Cloudflare Tunnel and an AWS Lambda, with what is exposed and how to undo it.
 
 ## How to read the confidence labels
 

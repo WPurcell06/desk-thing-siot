@@ -1,0 +1,24 @@
+# Home Assistant changes for Alexa (Desk Hub, 2026-11-17). Backup of the original: configuration.yaml.bak-20261117-alexa on the NAS.
+#
+# 1. configuration.yaml: the block below was appended. Validated with POST /api/config/core/check_config, then HA restarted.
+#    A local Alexa Discover directive returned exactly one endpoint: light#desk_lamp_desk_lamp "Desk lamp"
+#    (PowerController, BrightnessController, ColorTemperatureController).
+#
+# 2. HTTP / reverse proxy: since HA 2026.8 these settings live in the UI and a YAML http: block is IGNORED
+#    (it was tried first and removed). Settings > System > Network > HTTP server:
+#      Reverse proxy: Trust X-Forwarded-For = on, trusted proxies 127.0.0.1/32 and ::1/128 (cloudflared on host networking)
+#      IP banning: on, Unlimited login attempts = off, 5 attempts before ban
+#    Bans are written to ip_bans.yaml in the config folder; delete the line and restart HA to lift one.
+#
+# Undo: restore the backup, turn Trust X-Forwarded-For off and remove the trusted proxies in the UI, restart HA.
+
+alexa:
+  smart_home:
+    locale: en-GB
+    filter:
+      include_entities:
+        - light.desk_lamp_desk_lamp
+    entity_config:
+      light.desk_lamp_desk_lamp:
+        name: Desk lamp
+        display_categories: LIGHT
