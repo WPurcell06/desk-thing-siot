@@ -44,6 +44,22 @@ fn servo_goto_detent(idx: usize, h: tauri::State<servo::ServoHandle>) -> Result<
 #[tauri::command]
 fn servo_preset(name: String, pos: u16, h: tauri::State<servo::ServoHandle>) -> Result<(), String> { h.preset(name, pos) }
 
+/// Touchscreen backlight (sysfs, writable by the kiosk user). Off remembers the level so On restores it.
+static SAVED_LEVEL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+fn backlight_dir() -> Option<std::path::PathBuf> {
+    std::fs::read_dir("/sys/class/backlight").ok()?.flatten().map(|e| e.path()).next()
+}
+fn backlight_write(on: bool) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let d = backlight_dir().ok_or("no backlight device")?;
+    let rd = |n: &str| std::fs::read_to_string(d.join(n)).ok().and_then(|t| t.trim().parse::<u32>().ok());
+    let max = rd("max_brightness").ok_or("cannot read max_brightness")?;
+    let cur = rd("brightness").unwrap_or(max);
+    let level = if on { let s = SAVED_LEVEL.load(Ordering::SeqCst); if s == 0 { max } else { s.min(max) } } else { if cur > 0 { SAVED_LEVEL.store(cur, Ordering::SeqCst); } 0 };
+    std::fs::write(d.join("brightness"), level.to_string()).map_err(|e| format!("backlight: {e}"))
+}
+#[tauri::command]
+fn screen_set(on: bool) -> Result<(), String> { backlight_write(on) }
 #[tauri::command]
 fn xiao_cmd(cmd: String, h: tauri::State<xiao::XiaoHandle>) -> Result<(), String> { h.send(&cmd) }
 
@@ -94,7 +110,8 @@ fn camera_tile(x: &xiao::XiaoState) -> Tile {
 
 fn main() {
     let cfg = config::load();
-    let xh = xiao::spawn(cfg.xiao.port);
+    let _ = backlight_write(true);   // a restart must never leave the screen dark
+    let xh = xiao::spawn(cfg.xiao.port, cfg.xiao.enabled);
     let ch = colour::spawn(cfg.colour);
     let sh = servo::spawn(cfg.servo);
     let rh = radio::spawn(cfg.radio.clone());
@@ -103,7 +120,7 @@ fn main() {
         .manage(xh.clone())
         .manage(sh.clone())
         .manage(rh.clone())
-        .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset, servo_detents, servo_teach, servo_save, servo_goto_detent, radio_arm, radio_send, radio_poll])
+        .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset, servo_detents, servo_teach, servo_save, servo_goto_detent, radio_arm, radio_send, radio_poll, screen_set])
         .setup(move |app| {
             let handle = app.handle().clone();
             // camera frames (<= 15 Hz) and saved snapshots go out on their own events

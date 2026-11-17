@@ -1,0 +1,21 @@
+# Add this service to the existing `deskthing` stack on the NAS (Dockge: open the stack, edit compose, paste under `services:`).
+# It joins the stack's own network, so `mosquitto` and `mongodb` resolve by name, and it reads the logins that are already
+# in that stack's .env: MQTT_USER, MQTT_PASSWORD, MONGO_USER, MONGO_PASSWORD. Nothing secret goes in this file.
+# It needs the hub code beside the stack: copy the repo's `hub/` folder to ./hub inside the stack folder.
+  hub-ingest:
+    image: python:3.12-slim
+    container_name: hub-ingest
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+      - mongodb
+    working_dir: /app
+    volumes:
+      - ./hub:/app:ro
+    environment:
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongodb:27017/?authSource=admin
+    command:
+      - sh
+      - -c
+      - pip install --no-cache-dir paho-mqtt pymongo && python ingest.py --mqtt mosquitto --user ${MQTT_USER} --sink mongo

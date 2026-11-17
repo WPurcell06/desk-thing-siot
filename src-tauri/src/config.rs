@@ -5,8 +5,8 @@ use serde::Deserialize;
 pub struct Config { #[serde(default)] pub xiao: XiaoCfg, #[serde(default)] pub colour: ColourCfg, #[serde(default)] pub servo: ServoCfg, #[serde(default)] pub radio: RadioCfg, #[serde(default)] pub mqtt: MqttCfg }
 
 #[derive(Deserialize)]
-pub struct XiaoCfg { #[serde(default = "port")] pub port: String }
-impl Default for XiaoCfg { fn default() -> Self { Self { port: port() } } }
+pub struct XiaoCfg { #[serde(default = "port")] pub port: String, #[serde(default = "yes")] pub enabled: bool }
+impl Default for XiaoCfg { fn default() -> Self { Self { port: port(), enabled: true } } }
 fn port() -> String { "/dev/xiao".into() }
 
 pub fn load() -> Config {
@@ -130,3 +130,20 @@ fn mdisc() -> String { "homeassistant".into() }
 fn mname() -> String { "Desk lamp".into() }
 fn mcool() -> u32 { 6500 }
 fn mwarm() -> u32 { 2700 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn xiao_is_enabled_by_default() {
+        let c: Config = toml::from_str("[xiao]\nport = \"/dev/xiao\"\n").unwrap();
+        assert!(c.xiao.enabled);
+        assert!(Config::default().xiao.enabled);
+    }
+    #[test]
+    fn xiao_can_be_disabled_for_the_recorder() {
+        let c: Config = toml::from_str("[xiao]\nenabled = false\n").unwrap();
+        assert!(!c.xiao.enabled);
+        assert_eq!(c.xiao.port, "/dev/xiao");
+    }
+}

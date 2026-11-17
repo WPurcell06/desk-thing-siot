@@ -1,0 +1,82 @@
+# DeskThing NAS stack: put in a Dockge stack called deskthing, or run with docker compose.
+# Needs the logins in .env (see .env.example).
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mosquitto
+    restart: unless-stopped
+    ports:
+      - 1883:1883
+    environment:
+      MQTT_USER: ${MQTT_USER:?set MQTT_USER in .env}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD in .env}
+    volumes:
+      - ./mosquitto/data:/mosquitto/data
+    # Writes the config and password file at each start, so there is nothing to create by hand.
+    command:
+      - sh
+      - -c
+      - >
+        printf 'listener 1883\nallow_anonymous false\npassword_file
+        /mosquitto/config/passwd\npersistence true\npersistence_location
+        /mosquitto/data/\n' > /mosquitto/config/mosquitto.conf
+
+        rm -f /mosquitto/config/passwd
+
+        touch /mosquitto/config/passwd
+
+        chmod 600 /mosquitto/config/passwd
+
+        mosquitto_passwd -b /mosquitto/config/passwd "$$MQTT_USER" "$$MQTT_PASSWORD"
+
+        chown mosquitto:mosquitto /mosquitto/config/passwd
+
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+  mongodb:
+    image: mongo:8.0
+    container_name: mongodb
+    restart: unless-stopped
+    ports:
+      - 27017:27017
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?set MONGO_USER in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set MONGO_PASSWORD in .env}
+    volumes:
+      - ./mongodb/data:/data/db
+    # Caps the cache so MongoDB leaves memory for pose detection and the other containers.
+    command:
+      - --wiredTigerCacheSizeGB
+      - "1"
+  grafana:
+    image: grafana/grafana-oss:11.6.0
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - 3000:3000
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:?set GRAFANA_USER in .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?set GRAFANA_PASSWORD in .env}
+    volumes:
+      - grafana-data:/var/lib/grafana
+  # Added for the Desk Hub: validates and stores sensor events. Reads the logins above from this stack's .env.
+  # Needs the hub code in ./hub next to this file (already copied from the repo).
+  hub-ingest:
+    image: python:3.12-slim
+    container_name: hub-ingest
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+      - mongodb
+    working_dir: /app
+    volumes:
+      - ./hub:/app:ro
+    environment:
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongodb:27017/?authSource=admin
+    command:
+      - sh
+      - -c
+      - pip install --no-cache-dir paho-mqtt pymongo && python ingest.py --mqtt mosquitto --user ${MQTT_USER} --sink mongo
+volumes:
+  grafana-data: null
+networks: {}

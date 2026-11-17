@@ -9,3 +9,17 @@ wifi_secrets.h
 .DS_Store
 src-tauri/gen/
 dist-bin/
+
+# raw personal and sensor data stays out of git
+data/raw/mac/
+data/raw/calendar/
+data/raw/postit/
+data/raw/granola/
+logs/
+
+# hub deployment secrets
+hub/deploy/.env
+hub/deploy/passwd
+hub/deploy/.env.local
+*.env.local
+hub/deploy/calendars.txt

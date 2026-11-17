@@ -1,0 +1,398 @@
+% !TEX program = xelatex
+% DESE71003 Sensing and Internet of Things: coursework report.
+% Style follows the FEA coursework report (single column, A4, Lexend, booktabs tables, PASS/FAIL colouring).
+% Compile with XeLaTeX (Overleaf: Menu > Compiler > XeLaTeX), or locally: tectonic main.tex
+%
+% Brief rules: cover page + at most 6 pages of main text (references and appendices do not count),
+% minimum font size 10 pt, main text must stand alone, own words, AI use declared.
+% The blue italic blocks are prompts for you to write from, not text to submit.
+% Set \drafttrue to \draftfalse for the final PDF: it hides every prompt and TODO.
+\documentclass{article}
+
+\usepackage[english]{babel}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{fontspec}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{parskip}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{comment}
+\usepackage[hyphens]{url}
+\usepackage{xurl}
+\usepackage{lastpage}
+\usepackage[colorlinks=true,allcolors=blue,plainpages=false,pdfpagelabels]{hyperref}
+\usepackage{geometry}
+\geometry{a4paper, margin=20mm}
+\hypersetup{linkcolor=black, citecolor=black, filecolor=black, urlcolor=black}
+
+% ---------- fonts (Lexend, as in the FEA report; no true italic, Light stands in) ----------
+\setmainfont{Lexend-Regular.ttf}[
+    Path = fonts/,
+    BoldFont = Lexend-Bold.ttf,
+    ItalicFont = Lexend-Light.ttf,
+    BoldItalicFont = Lexend-SemiBold.ttf,
+    FontFace = {sb}{n}{Lexend-SemiBold.ttf},
+    FontFace = {m}{n}{Lexend-Medium.ttf},
+    FontFace = {eb}{n}{Lexend-ExtraBold.ttf},
+    FontFace = {b}{n}{Lexend-Black.ttf},
+    FontFace = {l}{n}{Lexend-Light.ttf},
+    FontFace = {el}{n}{Lexend-ExtraLight.ttf},
+    FontFace = {t}{n}{Lexend-Thin.ttf},
+]
+\newcommand{\blacktext}[1]{{\fontseries{b}\selectfont #1}}
+\newcommand{\medtext}[1]{{\fontseries{m}\selectfont #1}}
+\pdfstringdefDisableCommands{\def\blacktext#1{#1}\def\medtext#1{#1}\def\\{ }\def\large{}}
+\setlength{\emergencystretch}{6em}
+\graphicspath{{./assets/}{./figures/}}
+
+% ---------- table columns and pass/fail helpers (from the FEA report) ----------
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\definecolor{passgreen}{HTML}{1B8A3B}
+\definecolor{failred}{HTML}{C62828}
+\newcommand{\tpass}{\textcolor{passgreen}{\textbf{PASS}}}
+\newcommand{\tfail}{\textcolor{failred}{\textbf{FAIL}}}
+\newcommand{\tna}{N/A}
+
+% ---------- draft switch ----------
+\newif\ifdraft
+\drafttrue
+\ifdraft
+  \newenvironment{notes}{\par\begingroup\color{blue!55!black}\footnotesize\itshape}{\par\endgroup}
+\else
+  \excludecomment{notes}
+\fi
+\newcommand{\todo}[1]{\ifdraft{\color{failred}\footnotesize\textbf{[TODO]} #1}\fi}
+% A figure placeholder: height, caption, what the figure must show.
+\newcommand{\figph}[4]{% label, height, caption, what it shows
+  \begin{figure}[H]
+    \centering
+    \fbox{\parbox[c][#2][c]{0.96\linewidth}{\centering\footnotesize\color{gray}\ifdraft #4\else Figure to come\fi}}
+    \caption{#3}\label{#1}
+  \end{figure}}
+
+% ---------- cover-page data: fill these in ----------
+\newcommand{\StudentName}{William Purcell}
+\newcommand{\StudentCID}{00000000}
+\newcommand{\CodeURL}{\todo{GitHub URL and the release tag or commit hash}}
+\newcommand{\VideoURL}{\todo{YouTube URL (5 minutes at most), checked while logged out}}
+
+\title{\texorpdfstring{\blacktext{Desk Hub Coursework Report}\\[0.4em]
+       {\large \medtext{A context-aware desk assistant from heterogeneous sensing}}}{Desk Hub Coursework Report}}
+\author{\medtext{William Purcell \quad CID: \StudentCID}}
+\date{\medtext{December 2026}\\[0.25em]{\normalsize DESE71003 Sensing and Internet of Things}}
+
+\begin{document}
+
+% ====================== COVER PAGE (not counted) ======================
+% Replace the block below with the sample cover page from Canvas if it differs; keep the four required items.
+\pagenumbering{roman}
+\maketitle
+\thispagestyle{empty}
+\vspace{1em}
+\begin{center}
+\renewcommand{\arraystretch}{1.5}
+\begin{tabular}{@{}L{0.28\linewidth}L{0.6\linewidth}@{}}
+\medtext{Module leader} & Dr David E.\ Boyle \\
+\medtext{Student and CID} & William Purcell, \StudentCID \\
+\medtext{Code and data}   & \CodeURL \\
+\medtext{Video (5 min max)} & \VideoURL \\
+\medtext{Submission}      & 4\,pm, 10 December 2026 \\
+\end{tabular}
+\end{center}
+\vspace{1em}
+\noindent\textbf{Declaration.} This work is my own. I worked alone, so every contribution is mine. Generative AI tools were used as stated in Section~\ref{sec:ai}.
+\ifdraft
+\vfill
+{\color{blue!55!black}\footnotesize\itshape Draft status: the prompts are short, so ``main text ends on page \pageref{endmain}'' means nothing until real text replaces them (limit: 6 pages). Switch to \texttt{\textbackslash draftfalse} before submitting.\par}
+\fi
+\clearpage
+\pagenumbering{arabic}
+
+% =============================================================
+\section{Introduction and Objectives}\label{sec:intro}
+% =============================================================
+\begin{notes}
+Budget: 0.5 page. The marking scheme gives 40\% to technical set-up and signal processing and 20\% to the solution, so this section sets objectives that can be measured and checked later (Section~\ref{sec:discussion} marks each PASS or FAIL).
+\begin{itemize}\itemsep0pt
+\item The user and the scenario in one paragraph: one person at a desk (the brief allows non-ordinary users, such as an engineer). What is annoying or missing today.
+\item The need, and the stakeholder. Physical sensing (radar, ambient light, lamp state) plus social and digital sensing (Mac activity, calendar and Canvas, meeting notes, post-its).
+\item How the work proceeded in two sentences: need fixed early, then week-long iterations that each ended in a measured result (Appendix~\ref{app:log}); the spiral model \cite{boehm2000spiral} supports prototyping and emulating before hardware.
+\item Then the objectives table below. Targets are set after the first measurement, never invented; write each number in as soon as it exists.
+\end{itemize}
+\end{notes}
+
+\begin{table}[H]
+\centering\footnotesize
+\caption{Objectives, how each is measured and its target.}\label{tab:objectives}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+ & Objective & Metric and baseline & Target \\
+\midrule
+O1 & Detect presence from the radar better than the chip's own flag & F1 and ROC area against the chip flag and a fixed threshold & \todo{set after first measurement} \\
+O2 & Infer desk state (away, present, focused) from fused sources & Macro F1 and confusion matrix, HMM and classifier against rules, time-ordered split & \todo{} \\
+O3 & Identify the lamp-to-sensor relationship & Gain, linearity ($R^2$), dead time, time constant, repeat across lighting conditions & \todo{} \\
+O4 & Hold desk light steady when room light changes & Settling time, overshoot, steady-state error: fixed vs PI vs PI with observer & \todo{} \\
+O5 & Turn post-its and meeting notes into dated tasks & Word error rate, date-resolution accuracy: local OCR vs Claude vision, rules vs LLM & \todo{} \\
+O6 & Phone app and Home Assistant react to inferred state & Latency p50 and p95 sensor to Home Assistant and phone to lamp; auth tests & \todo{} \\
+O7 & Stay private and run on the Pi 3B & What leaves the house; CPU, RAM, loss, jitter & \todo{} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =============================================================
+\section{System Design}\label{sec:design}
+% =============================================================
+\begin{notes}
+Budget: 0.9 page. Carries the integration mark, and the point that software was used at the design stage to predict and emulate the outcome. Design is marked on appropriateness, so show the \emph{choices}, not just the boxes.
+\begin{itemize}\itemsep0pt
+\item Overview figure in the style of Figure 1 of your FEA report: inputs, processing, outputs, drawn from \texttt{docs/desk-hub-for-review.html} (the inputs/processing/outputs diagram).
+\item Hardware table: node, sensor or actuator, interface, rate. Radar over serial through the XIAO, ambient light on I\textsuperscript{2}C, lamp over a 2.4\,GHz radio, camera and servo.
+\item Design decisions table (Table~\ref{tab:decisions}): what you chose, the alternative you rejected, and the reason. At least five rows. These are the design evidence.
+\item Data model: one event envelope (source, sensor time, ingest time, sequence number, value, metadata), raw first, processing replayed.
+\item The simulator: what it emulates, what you predicted with it before the hardware run, how the predictions compare with the real traces.
+\item App and smart home design: installable phone app, authenticated API as the only way in, Home Assistant entities by MQTT discovery and automations on inferred state. Case design in one sentence, with the CAD in the repo.
+\end{itemize}
+\end{notes}
+\figph{fig:overview}{4.2cm}{System overview: inputs, processing and outputs.}{Overview flowchart in the style of the FEA report (from the inputs / processing / outputs diagram)}
+
+\begin{table}[H]
+\centering\footnotesize
+\caption{Design decisions, alternatives and reasons (to fill, one row per real decision).}\label{tab:decisions}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.2\linewidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Decision & Alternative rejected & Reason, with evidence \\
+\midrule
+Hand-written radar parser & Vendor library & \todo{software-serial 9600 baud and a stack overrun; frame rate measured} \\
+CC2500 radio & BM5602 module & \todo{RX start reset the chip 100\% of the time, cross-checked with a second SPI library} \\
+MQTT between nodes and hub & Direct HTTP & \todo{} \\
+Raw-first storage & Store only features & \todo{} \\
+Authenticated API for the phone & VPN or open broker & \todo{} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =============================================================
+\section{Experimental Design and Methods}\label{sec:methods}
+% =============================================================
+\begin{notes}
+Budget: 0.8 page. This is where analysis gets its credibility: say how each result was produced fairly. Component~1 of the brief: acquisition at a suitable rate, communications, storage and APIs, basic time-series analysis.
+\begin{itemize}\itemsep0pt
+\item Data collection: sources, sampling rate and why (tie to signal bandwidth and the control loop), the week-long protocol with dates, what was frozen (sensor and firmware configuration hash), how ground truth was labelled (Mac activity, touch labels).
+\item The experiments in Table~\ref{tab:experiments}: for each, the hypothesis, what you vary, what you measure, the baseline, and what you hold constant.
+\item Validity: time-ordered train and test split, a leakage test, repeat counts, A/B days for the controller, confidence intervals by bootstrap, and what you will not claim.
+\end{itemize}
+\end{notes}
+
+\begin{table}[H]
+\centering\footnotesize
+\caption{Planned experiments (to complete with real settings).}\label{tab:experiments}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+ & Hypothesis & Varied & Measured & Baseline and controls \\
+\midrule
+E1 & Adaptive detection beats the chip flag & Detector & ROC, F1 & Chip flag, fixed threshold; same data, same split \\
+E2 & Fusion beats radar alone & Sources in or out (ablation) & Macro F1 & Rules; time-ordered split \\
+E3 & Sampling rate can drop without losing accuracy & Rate by downsampling & F1 against rate & Full-rate result \\
+E4 & Lamp response is linear and repeatable & Lamp level, lighting condition & Gain, $R^2$, dead time, $\tau$ & Dark room vs ceiling light on \\
+E5 & Observer improves control under disturbance & Controller & Settling time, overshoot, error & Fixed schedule, PI; alternating days \\
+E6 & More transmit copies raise command success & Copies, read-back timing & Success rate & One copy; same distance and power \\
+E7 & Local OCR approaches cloud vision on post-its & Reader & Word error rate, latency & Claude vision; same 30 notes \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =============================================================
+\section{Results and Analysis}\label{sec:results}
+% =============================================================
+\begin{notes}
+Budget: 2.6 pages, the largest part. For every result, follow the same four steps so the analysis is visible: (1) the number with a confidence interval, (2) the comparison against the baseline and the size of the effect, (3) why it came out that way (error analysis, which cases failed), (4) a sanity check (a synthetic signal with a known answer, or an independent method). Put raw tables in the appendix and keep only the decisive ones here.
+\end{notes}
+
+\subsection{Data quality and basic time-series analysis}\label{sec:quality}
+\begin{notes}
+0.3 page. Gaps, jitter and drops per source (Table~\ref{tab:quality}); resampling; cross-correlation of radar activity against Mac activity with the lag and its confidence.
+\end{notes}
+\begin{table}[H]
+\centering\footnotesize
+\caption{Data quality per source over the recorded week (to fill from the logs).}\label{tab:quality}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Source & Rate (Hz) & Samples & Gaps (\%) & Jitter (ms) \\
+\midrule
+Radar energies & \todo{} & \todo{} & \todo{} & \todo{} \\
+Ambient light  & \todo{} & \todo{} & \todo{} & \todo{} \\
+Lamp state     & \todo{} & \todo{} & \todo{} & \todo{} \\
+Mac activity   & \todo{} & \todo{} & \todo{} & \todo{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Presence detection and state inference (O1, O2)}\label{sec:spineA}
+\begin{notes}
+0.8 page. Pipeline in two sentences (resample, Hampel or median clean, per-gate noise floor, adaptive threshold, hysteresis, tracking). Then results: detector comparison (ROC, F1), spectral features by ablation, HMM and classifier against rules (Table~\ref{tab:states}), sampling-rate study, learning curve. Analyse the errors: which transitions the model gets wrong, and why (a still person, a radar blind zone, labels that lag). State the limit: the radar chip pre-processes its output.
+\end{notes}
+\begin{table}[H]
+\centering\footnotesize
+\caption{State inference against baselines, held-out time-ordered test set (to fill).}\label{tab:states}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Method & Precision & Recall & Macro F1 & 95\% CI \\
+\midrule
+Chip flag & \todo{} & \todo{} & \todo{} & \todo{} \\
+Fixed threshold & \todo{} & \todo{} & \todo{} & \todo{} \\
+Rules & \todo{} & \todo{} & \todo{} & \todo{} \\
+HMM & \todo{} & \todo{} & \todo{} & \todo{} \\
+Classifier & \todo{} & \todo{} & \todo{} & \todo{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+\figph{fig:states}{3.2cm}{Radar traces before and after cleaning, and state timeline against ground truth.}{Left: raw vs cleaned radar with detections. Right: timeline vs ground truth, confusion matrices}
+
+\subsection{Lamp and ambient-light loop (O3, O4)}\label{sec:spineB}
+\begin{notes}
+0.7 page. Model: sensor reading = gain times lamp level plus ambient plus noise. Report the calibration map (gain, linearity) in two lighting conditions, and the step response (dead time, time constant by the 10\%/63\% method). Then the ambient observer (reading minus the lamp term predicted from calibration) and the controller comparison under an ambient change (Table~\ref{tab:control}). Say what the sensor cannot see: it does not see monitor glow. Analyse why the observer helps or does not.
+\end{notes}
+\begin{table}[H]
+\centering\footnotesize
+\caption{Controller comparison under an ambient disturbance (to fill).}\label{tab:control}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Controller & Settling time (s) & Overshoot (\%) & Steady-state error (lux) \\
+\midrule
+Fixed schedule & \todo{} & \todo{} & \todo{} \\
+PI & \todo{} & \todo{} & \todo{} \\
+PI with observer & \todo{} & \todo{} & \todo{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+\figph{fig:loop}{3.2cm}{Lamp-to-sensor map, step response and controller comparison.}{Left: map and step response. Right: controller comparison under disturbance}
+
+\subsection{Radio link reliability (E6)}\label{sec:radio}
+\begin{notes}
+0.2 page. Command success against transmit copies and read-back timing, with the earlier observation that one copy plus two tries gave false failures. Say what you changed and what the numbers showed.
+\end{notes}
+
+\subsection{Perception and language (O5)}\label{sec:spineC}
+\begin{notes}
+0.3 page. Local OCR against Claude vision on about 30 post-its (word error rate, latency, cost, how it degrades in poor light), and deadline resolution on about 20 hand-labelled lines, rules against an LLM. One sentence on deadline pressure against desk dwell. One sentence on ethics: what you agreed with Dr Boyle about other people's information in notes.
+\end{notes}
+
+\subsection{Phone app and smart home (O6)}\label{sec:app}
+\begin{notes}
+0.5 page. What the app shows and does; the route from the phone to the hub and how it is authenticated; the Home Assistant entities and the automations driven by inferred state; the Spotify and voice path. Measured: latency phone to lamp and sensor to Home Assistant (median and 95th percentile, per hop), behaviour with the Pi, NAS or internet down, and what a stolen phone token can and cannot do. Figure~\ref{fig:app}.
+\end{notes}
+\figph{fig:app}{3cm}{Phone app screens and the smart-home path with measured latency per hop.}{App screenshots (three) and path: phone to hub to MQTT to Home Assistant to lamp, ms per hop}
+
+\subsection{Sanity checking}\label{sec:sanity}
+\begin{notes}
+0.2 page, as in the FEA report: the independent checks. A synthetic radar signal with a known detection, the lamp self-test, a hand calculation of the time constant, a replayed trace reproducing live behaviour. State what each check showed.
+\end{notes}
+
+% =============================================================
+\section{System Evaluation}\label{sec:eval}
+% =============================================================
+\begin{notes}
+Budget: 0.5 page. The brief names overall performance, scalability, complexity, efficiency, security and privacy. One row each, with a measured number or a reasoned statement (Table~\ref{tab:metrics}).
+\end{notes}
+\begin{table}[H]
+\centering\footnotesize
+\caption{System metrics, using the criteria named in the brief (to fill from measurements).}\label{tab:metrics}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.2\linewidth}X@{}}
+\toprule
+Criterion & Measured or argued \\
+\midrule
+Performance & \todo{latency per hop, sampling jitter, packet loss} \\
+Efficiency  & \todo{Pi CPU and RAM (earlier: about 108 MB and 18\% of one core with radar streaming, under-voltage flagged), radio duty cycle, bytes per day} \\
+Scalability & \todo{more nodes or users: broker and database limits, simulator load test} \\
+Complexity  & \todo{components, protocols, lines of code, dependencies} \\
+Security    & \todo{broker auth, API auth, tunnel exposure, secrets handling} \\
+Privacy     & \todo{what stays local, what goes to Claude, retention} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =============================================================
+\section{Discussion}\label{sec:discussion}
+% =============================================================
+\subsection{Objectives assessment}
+\begin{notes}
+Budget for the whole section: 0.5 page. Mark every objective from Table~\ref{tab:objectives} against what was achieved, as in the criteria assessment table of the FEA report. Be honest: a FAIL with a reason is worth more than an unexplained PASS.
+\end{notes}
+\begin{table}[H]
+\centering\footnotesize
+\caption{Objectives assessment (to fill).}\label{tab:assessment}
+\begin{tabular}{@{}lL{0.45\linewidth}L{0.2\linewidth}C{0.1\linewidth}@{}}
+\toprule
+ & Target & Achieved & Result \\
+\midrule
+O1 & \todo{} & \todo{} & \todo{\tpass/\tfail} \\
+O2 & \todo{} & \todo{} & \todo{} \\
+O3 & \todo{} & \todo{} & \todo{} \\
+O4 & \todo{} & \todo{} & \todo{} \\
+O5 & \todo{} & \todo{} & \todo{} \\
+O6 & \todo{} & \todo{} & \todo{} \\
+O7 & \todo{} & \todo{} & \todo{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Limitations, opportunities and reflection}
+\begin{notes}
+Limits: a black-box radar chip, one user over about a week, weak labels, an ambient sensor that cannot see the monitor, power supply under-voltage on the Pi. Opportunities for innovation or enterprise, briefly. Reflection: what the iterations taught you, and a contract-based view of the sensing, control and software interfaces \cite{sangiovanni2012taming}. State your contribution plainly (solo).
+\end{notes}
+\label{endmain}
+
+% =============================================================
+\section{AI Usage Notice}\label{sec:ai}
+% =============================================================
+\begin{notes}
+Required by the brief: which tools were used and for what. Write it from what actually happened and cite any idea or text that came from a tool as third-party material.
+Draft to edit: Claude (Anthropic) was used for \todo{the real uses: code assistance, scripts, proofreading, diagram layout, planning}. All text in this report is in my own words.
+\end{notes}
+
+% =============================================================
+% References and appendices (not counted in the six pages)
+% =============================================================
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+
+\appendix
+\section*{Appendix}
+\renewcommand{\thesubsection}{A.\arabic{subsection}}
+\subsection{Iteration log}\label{app:log}
+\begin{table}[H]
+\centering\footnotesize
+\caption{Planned against delivered, one row per iteration (fill as you go).}
+\begin{tabularx}{\linewidth}{@{}L{0.17\linewidth}XXX@{}}
+\toprule
+Iteration & Planned & Delivered & Measured result and change \\
+\midrule
+0 (13--16 Nov) & \todo{} & \todo{} & \todo{} \\
+1 (16--22 Nov) & \todo{} & \todo{} & \todo{} \\
+2 (23--29 Nov) & \todo{} & \todo{} & \todo{} \\
+3 (30 Nov--4 Dec) & \todo{} & \todo{} & \todo{} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Raw results and extra tables}
+\begin{notes}
+Full tables behind Section~\ref{sec:results}: per-state precision and recall, calibration points, step-response repeats, per-note OCR errors, latency histograms. The main text must not need these to be understood.
+\end{notes}
+
+\subsection{Reproducibility}\label{app:repro}
+\begin{notes}
+Release tag, one command to rebuild every figure from the committed data, fixed random seeds, data dictionary, what is excluded and why (personal Mac activity, transcripts, post-it photos, secrets), and where the CAD and firmware live.
+\end{notes}
+
+\end{document}

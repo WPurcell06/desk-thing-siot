@@ -1,0 +1,23 @@
+# Desk Hub recorder as a systemd service on the Pi. Install steps are in RECORDER.md.
+# The kiosk must not open the XIAO while this runs: set [xiao] enabled = false in ~/bench/bench.toml (see RECORDER.md).
+# The recorder refuses to start if another process holds the port, so a split stream cannot be recorded by accident.
+[Unit]
+Description=Desk Hub recorder (raw radar and light to files, published to the NAS)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=wpurcell
+WorkingDirectory=/home/wpurcell/bench
+Environment=PYTHONUNBUFFERED=1
+# RUN_ID, CONDITION, MQTT_USER and MQTT_PASSWORD come from this file (kept out of git, mode 600)
+EnvironmentFile=/home/wpurcell/.config/desk-recorder.env
+ExecStart=/home/wpurcell/recorder-venv/bin/python /home/wpurcell/bench/hub/recorder.py --run-id ${RUN_ID} --condition ${CONDITION} --mqtt-host nas.local
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

@@ -61,15 +61,21 @@ impl XiaoHandle {
     pub fn drain_events(&self) -> Vec<String> { self.events.lock().unwrap().drain(..).collect() }
 }
 
-pub fn spawn(port: String) -> XiaoHandle {
-    let state = Arc::new(Mutex::new(XiaoState { port: port.clone(), ..Default::default() }));
+/// With `enabled = false` no thread is started and the port is never opened: the recorder owns the XIAO and the kiosk only
+/// reads the recorder's data service. Commands to a disabled handle fail.
+pub fn spawn(port: String, enabled: bool) -> XiaoHandle {
+    let mut initial = XiaoState { port: port.clone(), ..Default::default() };
+    if !enabled { initial.error = "disabled: the recorder owns the XIAO".into(); }
+    let state = Arc::new(Mutex::new(initial));
     let events = Arc::new(Mutex::new(VecDeque::new()));
     let (tx, rx) = mpsc::channel::<String>();
     let frame = Arc::new(Mutex::new(FrameSlot::default()));
     let snaps = Arc::new(Mutex::new(VecDeque::new()));
     let h = XiaoHandle { state: state.clone(), events: events.clone(), frame: frame.clone(), snaps: snaps.clone(), tx };
     let sh = Shared { state, ev: events, frame, snaps };
-    std::thread::spawn(move || run(port, sh, rx));
+    if enabled {
+        std::thread::spawn(move || run(port, sh, rx));
+    }
     h
 }
 

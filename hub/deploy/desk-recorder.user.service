@@ -1,0 +1,21 @@
+# Desk Hub recorder as a USER systemd service (no sudo needed; the Pi has linger on, so it starts at boot).
+# Install: copy to ~/.config/systemd/user/desk-recorder.service, then
+#   systemctl --user daemon-reload && systemctl --user enable --now desk-recorder
+# The kiosk must not open the XIAO: [xiao] enabled = false in ~/bench/bench.toml. The recorder refuses to start otherwise.
+[Unit]
+Description=Desk Hub recorder (raw radar and light to files, published to the NAS)
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/bench
+Environment=PYTHONUNBUFFERED=1
+# RUN_ID, CONDITION, MQTT_USER and MQTT_PASSWORD come from this file (kept out of git, mode 600)
+EnvironmentFile=%h/.config/desk-recorder.env
+ExecStart=%h/recorder-venv/bin/python %h/bench/hub/recorder.py --run-id ${RUN_ID} --condition ${CONDITION} --mqtt-host nas.local
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

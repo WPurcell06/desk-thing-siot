@@ -1,0 +1,287 @@
+<title>Desk Hub Wiring</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: header map pinned on the left (sticky on desktop), one card per component on the right, in the order you wire them. */
+:root{
+  --bg:#f3f5f2; --panel:#ffffff; --ink:#1c2420; --muted:#5d6a63; --line:#d9dfda;
+  --pcb:#24563f; --pcb-ink:#e8f1ea; --pad:#c9a45c; --pad-free:#8fa596; --accent:#b4642a;
+  --ok:#2f7d4f; --warn:#a4501d;
+  --w-red:#d23a2f; --w-black:#262626; --w-white:#f4f4f2; --w-blue:#2f62c9; --w-yellow:#e2b51c; --w-green:#2d9a52;
+  --w-orange:#e07a1f; --w-purple:#7b4bc4; --w-grey:#8a8f8c;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#121815; --panel:#1a221e; --ink:#e4ebe6; --muted:#9aa89f; --line:#2c3832;
+  --pcb:#163a29; --pcb-ink:#d6e6da; --pad:#d8b56c; --pad-free:#4f6a5a; --accent:#e08a4c;
+  --ok:#5cc187; --warn:#f0965a; --w-black:#0b0b0b; --w-white:#ececea; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121815; --panel:#1a221e; --ink:#e4ebe6; --muted:#9aa89f; --line:#2c3832;
+  --pcb:#163a29; --pcb-ink:#d6e6da; --pad:#d8b56c; --pad-free:#4f6a5a; --accent:#e08a4c;
+  --ok:#5cc187; --warn:#f0965a; --w-black:#0b0b0b; --w-white:#ececea; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.5;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 48px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:24px}
+header h1{font-size:26px;margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
+header p{margin:6px 0 0;color:var(--muted);max-width:70ch}
+.progress{display:flex;align-items:center;gap:12px;margin-top:14px;font-family:var(--mono);font-size:13px;color:var(--muted)}
+.bar{flex:1;max-width:320px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ok);width:0;transition:width .25s}
+button.reset{font:inherit;font-size:12px;background:none;border:1px solid var(--line);color:var(--muted);border-radius:6px;padding:3px 9px;cursor:pointer}
+button.reset:hover{color:var(--ink)}
+.grid{display:grid;grid-template-columns:minmax(0,370px) minmax(0,1fr);gap:24px;align-items:start}
+@media (max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.side{position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px);display:flex;flex-direction:column;gap:14px}
+@media (max-width:860px){.side{position:static}}
+.boardcard{background:var(--pcb);color:var(--pcb-ink);border-radius:12px;padding:16px 14px 14px}
+.boardcard h2{font-size:13px;margin:0 0 2px;font-family:var(--mono);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.boardcard .sub{font-size:12px;opacity:.8;margin-bottom:12px}
+.header{display:grid;grid-template-columns:1fr 26px 26px 1fr;gap:3px 6px;font-family:var(--mono);font-size:11px;align-items:center}
+.lab{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.9}
+.lab.l{text-align:right}
+.lab b{font-weight:600}
+.pin{width:26px;height:22px;border-radius:50%;border:2px solid var(--pad-free);display:grid;place-items:center;font-size:9.5px;
+  background:transparent;color:var(--pcb-ink);cursor:pointer;padding:0;font-family:var(--mono);transition:transform .12s}
+.pin.sq{border-radius:4px}
+.pin.used{background:var(--c);border-color:var(--c);color:#fff;text-shadow:0 0 2px rgba(0,0,0,.6)}
+.pin.dim{opacity:.25}
+.pin.hit{transform:scale(1.25);box-shadow:0 0 0 2px var(--pad)}
+.pin:focus-visible{outline:2px solid var(--pad);outline-offset:2px}
+.edge{grid-column:1/-1;text-align:center;font-size:10px;opacity:.7;letter-spacing:.08em;text-transform:uppercase}
+.legend{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:inherit;font-size:12px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);
+  color:var(--ink);border-radius:999px;padding:3px 10px 3px 6px;cursor:pointer}
+.chip i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.chip[aria-pressed="true"]{border-color:var(--c);box-shadow:inset 0 0 0 1px var(--c)}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;color:var(--muted)}
+.note b{color:var(--ink)}
+.cards{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;min-width:0;scroll-margin-top:16px}
+.card.focus{border-color:var(--c);box-shadow:0 0 0 1px var(--c)}
+.card.done{opacity:.72}
+.ch{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.ch .dot{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none;transform:translateY(1px)}
+.ch h3{margin:0;font-size:17px;font-weight:600}
+.ch .step{font-family:var(--mono);font-size:12px;color:var(--muted);margin-left:auto}
+.desc{margin:6px 0 10px;color:var(--muted);font-size:14px;max-width:72ch}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px;min-width:520px}
+th{text-align:left;font-weight:500;color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+td.pn{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+td.pn b{display:inline-block;min-width:22px;text-align:center;background:var(--c);color:#fff;border-radius:4px;padding:0 4px;margin-right:6px;text-shadow:0 0 2px rgba(0,0,0,.5)}
+.wire{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.wire i{width:22px;height:6px;border-radius:3px;background:var(--wc);box-shadow:inset 0 0 0 1px rgba(127,127,127,.5)}
+td input{width:17px;height:17px;accent-color:var(--ok);cursor:pointer}
+tr.ok td:not(:first-child){color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line)}
+.ext{margin-top:12px;border:1px dashed var(--line);border-radius:10px;padding:10px 12px}
+.ext h4{margin:0 0 6px;font-size:13px;font-weight:600}
+.ext p{margin:0;font-size:13px;color:var(--muted)}
+.ext svg{display:block;width:100%;max-width:520px;height:auto;margin-top:8px}
+ul.tips{margin:10px 0 0;padding-left:18px;font-size:13.5px;color:var(--muted)}
+ul.tips li{margin:3px 0}
+ul.tips b{color:var(--ink);font-weight:500}
+.warn{color:var(--warn)}
+.mono{font-family:var(--mono);font-size:.92em}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Desk Hub Wiring</h1>
+    <p>Every connection in the case, card by card, in the order you wire them during assembly. Pin numbers are the Pi 3B+'s physical header pins. Tap a pin or a component to see where it goes. Tick each wire as you make it; ticks are saved in this browser only.</p>
+    <div class="progress"><div class="bar"><i id="barfill"></i></div><span id="count">0 / 0 wires</span><button class="reset" id="reset" type="button">Clear ticks</button></div>
+  </header>
+
+  <div class="grid">
+    <aside class="side">
+      <div class="boardcard">
+        <h2>Pi 3B+ · 40-pin header</h2>
+        <div class="sub">Pin 1 has the square pad, at the corner nearest the microSD card. Odd pins are on the inner row, even pins on the board edge.</div>
+        <div class="header" id="header"></div>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="note"><b>Free if you need one later:</b> 5V pin 4; GND 25; GPIO 4, 17, 18, 27, 22, 23, 24, 25, 7, 12, 19 (pins 7, 11, 12, 13, 15, 16, 18, 22, 26, 32, 35). Leave 27 and 28 alone (HAT ID).</div>
+    </aside>
+
+    <main class="cards" id="cards"></main>
+  </div>
+</div>
+
+<script>
+const HEADER = {1:"3V3",2:"5V",3:"GPIO2 SDA",4:"5V",5:"GPIO3 SCL",6:"GND",7:"GPIO4",8:"GPIO14 TXD",9:"GND",10:"GPIO15 RXD",
+11:"GPIO17",12:"GPIO18",13:"GPIO27",14:"GND",15:"GPIO22",16:"GPIO23",17:"3V3",18:"GPIO24",19:"GPIO10 MOSI",20:"GND",
+21:"GPIO9 MISO",22:"GPIO25",23:"GPIO11 SCLK",24:"GPIO8 CE0",25:"GND",26:"GPIO7 CE1",27:"ID_SD",28:"ID_SC",29:"GPIO5",30:"GND",
+31:"GPIO6",32:"GPIO12",33:"GPIO13",34:"GND",35:"GPIO19",36:"GPIO16",37:"GPIO26",38:"GPIO20",39:"GND",40:"GPIO21"};
+
+const W = c => `var(--w-${c})`;
+// Order = the order you wire them during assembly.
+const COMPONENTS = [
+ {id:"keys", name:"Four keys (B3F-1000)", colour:"#7b4bc4", step:"Optional · skipped for now",
+  desc:"Seat each switch first: its legs come up through 1.3 mm holes in the pocket roof, so you solder in the open well above the roof. Each switch has 4 legs. Use two diagonally opposite legs: those are always on opposite sides of the contact, so the key reads closed only when pressed. One bare ground wire is chained across all four switches.",
+  wires:[
+   {from:"Square key, signal leg", pin:36, wire:"green"},
+   {from:"Circle key, signal leg", pin:37, wire:"red"},
+   {from:"Cross key, signal leg", pin:38, wire:"blue"},
+   {from:"Triangle key, signal leg", pin:40, wire:"purple"},
+   {from:"Ground chain (the other diagonal leg on all 4)", pin:39, wire:"black"}],
+  tips:["<b>Check each switch with a meter first:</b> no continuity between your two legs until you press it.","Software reads them active-low with the Pi's internal pull-ups on (no resistors needed).","<b>Soldering:</b> flux, then pre-tin the leg and the wire separately, lay the wire on the leg and touch the iron for 1 second. Use thin wire (30 AWG wire-wrap or ribbon strands).","Keep the iron off the PLA roof; it softens at about 60 °C. Let each joint cool before the next.","For the ground chain, lay one bare solid-core wire across the four ground legs and tack each one."]},
+ {id:"enc", name:"Dial encoder (PEC11R-4215F)", colour:"#2d9a52", step:"Step 1 · bench, then case step 6",
+  desc:"Solder and heat-shrink before the encoder goes onto its shelf. The legs are only 3.7 mm long. The 3-pin row (A, C, B) is the rotation; the 2-pin row on the other side is the push switch.",
+  wires:[
+   {from:"A (3-pin row, outer)", pin:29, wire:"green"},
+   {from:"C, common (3-pin row, middle)", pin:30, wire:"black"},
+   {from:"B (3-pin row, other outer)", pin:31, wire:"blue"},
+   {from:"Switch leg 1", pin:33, wire:"yellow"},
+   {from:"Switch leg 2", pin:34, wire:"black"}],
+  tips:["If the dial counts backwards, swap A and B in software (or swap the wires at 29 and 31).","No resistors: use the internal pull-ups on GPIO 5, 6 and 13.","Route the five wires up and back through the encoder clip on the top wall."]},
+ {id:"servo", name:"Camera servo (SC09)", colour:"#e07a1f", step:"Step 1 · bench, then case step 12",
+  desc:"The SC09 talks over one shared data wire. The Pi's TX and RX each go through 1 kΩ to that one wire, which is what your serial breakout does. Power comes from a cut-down USB-A cable in the Pi's lower USB port, not from the header, so the servo's current spikes don't brown out the Pi.",
+  wires:[
+   {from:"Breakout TX input (1 kΩ side)", pin:8, wire:"white"},
+   {from:"Breakout RX input (1 kΩ side)", pin:10, wire:"white"},
+   {from:"Breakout GND (shared with servo black)", pin:14, wire:"black"}],
+  ext:{title:"Your serial breakout + the 5 V splice",
+   text:"Your SC09 lead is white, black, black, with no red. White is signal. The <b>middle</b> wire is V+ (Feetech order: GND, V+, signal), so the black next to white is V+ and the outer black is GND. Servo signal (white) → breakout's joined output. Servo middle black (V+) → USB-A cable red (5 V). Servo outer black (GND) → USB-A cable black and breakout GND. Mark the V+ wire with tape before you cut anything. Put the 470 µF capacitor across red and black right at the splice, stripe (−) to black. Cut off and insulate the USB cable's green and white data wires.",
+   svg:"servo"},
+  tips:["<b>Test before closing:</b> <span class='mono'>tests/test_servo.py --loopback</span> with 8 jumpered to 10 and no servo checks the UART.","Run the signal wires through the two floor loops so they can't reach the drum.","If the XIAO drops out when the camera moves, the servo is tripping the Pi's shared USB current limit."]},
+ {id:"opt", name:"Light sensor (OPT4048)", colour:"#2f62c9", step:"Case step 10",
+  desc:"STEMMA QT lead from the board's JST socket to four Dupont sockets on the header. Address 0x44 on I²C bus 1.",
+  wires:[
+   {from:"VIN (red)", pin:1, wire:"red"},
+   {from:"SDA (blue)", pin:3, wire:"blue"},
+   {from:"SCL (yellow)", pin:5, wire:"yellow"},
+   {from:"GND (black)", pin:9, wire:"black"}],
+  tips:["3V3 only. Never pin 2 or 4.","Check with <span class='mono'>i2cdetect -y 1</span>: you should see 44."]},
+ {id:"display", name:"Touch Display 2", colour:"#d23a2f", step:"Case step 11 (outside the case)",
+  desc:"Power from the header through the 2-wire GPIO lead that came with the display; picture and touch over the ribbon.",
+  wires:[
+   {from:"Power lead red (5 V)", pin:2, wire:"red"},
+   {from:"Power lead black (GND)", pin:6, wire:"black"}],
+  other:["<b>Ribbon:</b> use the 15-way to 15-way FFC (the 22-to-15 one is for a Pi 5). Lift the latches, contacts toward the board at both ends, press the latches down."],
+  tips:["Plug this in before the Pi goes onto the display's standoffs: it's hard to reach after."]},
+ {id:"xiao", name:"XIAO Sense, radar and camera", colour:"#8a8f8c", step:"Case steps 3, 9 and 12",
+  desc:"Nothing on the header. The radar talks to the XIAO through the stacking headers (radar TX → D2, radar RX ← D3), so there's nothing to wire between them.",
+  wires:[],
+  other:["<b>USB:</b> right-angle USB-C into the XIAO, through the two top-wall clips, to the Pi's <b>upper-right</b> USB-A. It shows up as <span class='mono'>/dev/xiao</span>.",
+         "<b>Camera:</b> camera ribbon into the joining board in the drum (do this on the bench), then the extension ribbon from the drum lid slot into the Sense's connector. Leave the slack loop for the drum turning 90° up."]},
+ {id:"radio", name:"Lamp radio (CC2500)", colour:"#e2b51c", step:"Case step 13",
+  desc:"SPI0 with chip select CE0. Six Dupont leads from the breakout's 8-pin header (labelled left to right GND, 3v3, MOSI, SCL, MISO, GD02, GD00, CSn).",
+  wires:[
+   {from:"GND", pin:20, wire:"black"},
+   {from:"3v3", pin:17, wire:"red"},
+   {from:"MOSI", pin:19, wire:"blue"},
+   {from:"SCL (clock)", pin:23, wire:"yellow"},
+   {from:"MISO", pin:21, wire:"green"},
+   {from:"CSn", pin:24, wire:"orange"}],
+  tips:["<b class='warn'>3V3 only.</b> 5 V kills the CC2500.","GD02 and GD00 stay unconnected.","Check with <span class='mono'>tests/test_cc2500.py</span>: PARTNUM 0x80, VERSION 0x03."]},
+ {id:"power", name:"Pi power", colour:"#262626", step:"Case step 14",
+  desc:"The only cable into the hub. Everything else is powered from the Pi.",
+  wires:[],
+  other:["<b>Right-angle micro-USB</b> into the Pi, up through the top slot, along the gap between the two Dual Lock strips and out behind the monitor. Use a 2.5 A supply."]}
+];
+
+const pinOwner = {};
+COMPONENTS.forEach(c => c.wires.forEach(w => { pinOwner[w.pin] = c; }));
+
+let ticks = {};
+try { ticks = JSON.parse(localStorage.getItem("deskhub-wiring") || "{}") || {}; } catch(e) { ticks = {}; }
+const save = () => { try { localStorage.setItem("deskhub-wiring", JSON.stringify(ticks)); } catch(e) {} };
+
+// Header map
+const hdr = document.getElementById("header");
+const labHTML = n => { const c = pinOwner[n]; const f = HEADER[n]; return c ? `<b>${f}</b> · ${c.name.split(" (")[0]}` : f; };
+hdr.insertAdjacentHTML("beforeend", `<div class="edge">↑ microSD end</div>`);
+for (let r = 0; r < 20; r++) {
+  const odd = 2*r+1, even = 2*r+2;
+  const pinBtn = n => { const c = pinOwner[n]; return `<button type="button" class="pin${n===1?' sq':''}${c?' used':''}" data-pin="${n}" ${c?`style="--c:${c.colour}"`:''} aria-label="Pin ${n}, ${HEADER[n]}${c?', '+c.name:''}">${n}</button>`; };
+  hdr.insertAdjacentHTML("beforeend", `<div class="lab l">${labHTML(odd)}</div>${pinBtn(odd)}${pinBtn(even)}<div class="lab">${labHTML(even)}</div>`);
+}
+hdr.insertAdjacentHTML("beforeend", `<div class="edge">USB ports end ↓</div>`);
+
+// Legend
+const legend = document.getElementById("legend");
+COMPONENTS.forEach(c => legend.insertAdjacentHTML("beforeend",
+  `<button type="button" class="chip" data-comp="${c.id}" style="--c:${c.colour}" aria-pressed="false"><i></i>${c.name.split(" (")[0]}</button>`));
+
+// Breakout diagram
+const servoSVG = `<svg viewBox="0 0 520 170" role="img" aria-label="Pin 8 and pin 10 each through 1 kilohm to the servo signal; USB 5 V and ground to the servo with a 470 microfarad capacitor">
+ <g font-family="IBM Plex Mono, monospace" font-size="11" fill="var(--ink)">
+  <rect x="150" y="10" width="150" height="100" rx="8" fill="none" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="225" y="26" text-anchor="middle" fill="var(--muted)">your serial breakout</text>
+  <text x="8" y="49">Pi pin 8 TX</text><line x1="88" y1="45" x2="170" y2="45" stroke="var(--w-white)" stroke-width="3"/>
+  <text x="8" y="79">Pi pin 10 RX</text><line x1="96" y1="75" x2="170" y2="75" stroke="var(--w-white)" stroke-width="3"/>
+  <rect x="170" y="39" width="44" height="12" rx="3" fill="var(--panel)" stroke="var(--accent)" stroke-width="1.5"/><text x="192" y="49" text-anchor="middle" font-size="10">1 kΩ</text>
+  <rect x="170" y="69" width="44" height="12" rx="3" fill="var(--panel)" stroke="var(--accent)" stroke-width="1.5"/><text x="192" y="79" text-anchor="middle" font-size="10">1 kΩ</text>
+  <line x1="214" y1="45" x2="250" y2="45" stroke="var(--muted)" stroke-width="2"/><line x1="214" y1="75" x2="250" y2="75" stroke="var(--muted)" stroke-width="2"/>
+  <line x1="250" y1="45" x2="250" y2="75" stroke="var(--muted)" stroke-width="2"/><circle cx="250" cy="60" r="3.5" fill="var(--ink)"/>
+  <line x1="250" y1="60" x2="400" y2="60" stroke="var(--w-white)" stroke-width="3"/>
+  <text x="8" y="101">Pi pin 14 GND</text><line x1="104" y1="97" x2="400" y2="97" stroke="var(--w-black)" stroke-width="3"/>
+  <text x="8" y="146">USB-A red 5 V</text><line x1="104" y1="142" x2="400" y2="142" stroke="var(--w-red)" stroke-width="3"/>
+  <line x1="340" y1="97" x2="340" y2="112" stroke="var(--muted)" stroke-width="2"/><line x1="340" y1="128" x2="340" y2="142" stroke="var(--muted)" stroke-width="2"/>
+  <line x1="328" y1="112" x2="352" y2="112" stroke="var(--ink)" stroke-width="2"/><line x1="328" y1="128" x2="352" y2="128" stroke="var(--ink)" stroke-width="2"/>
+  <text x="290" y="124" font-size="10" fill="var(--muted)">470 µF</text>
+  <text x="356" y="116" font-size="9.5" fill="var(--muted)">−</text><text x="356" y="134" font-size="9.5" fill="var(--muted)">+</text>
+  <text x="270" y="166" fill="var(--muted)">USB-A black also → GND line</text>
+  <rect x="400" y="40" width="112" height="112" rx="8" fill="none" stroke="var(--w-orange)" stroke-width="1.5"/>
+  <text x="456" y="56" text-anchor="middle">SC09 lead</text>
+  <text x="456" y="64" text-anchor="middle" fill="var(--muted)" font-size="9.5"> </text>
+  <text x="410" y="64">signal</text><text x="410" y="101">black</text><text x="410" y="146">red</text>
+ </g></svg>`;
+
+// Cards
+const cards = document.getElementById("cards");
+COMPONENTS.forEach(c => {
+  const rows = c.wires.map((w,i) => { const k = `${c.id}-${i}`; return `<tr data-k="${k}" class="${ticks[k]?'ok':''}">
+    <td><input type="checkbox" id="t-${k}" ${ticks[k]?'checked':''} aria-label="Done: ${w.from} to pin ${w.pin}"></td>
+    <td>${w.from}</td><td><span class="wire" style="--wc:${W(w.wire)}"><i></i>${w.wire}</span></td>
+    <td class="pn"><b style="--c:${c.colour}">${w.pin}</b>${HEADER[w.pin]}</td></tr>`; }).join("");
+  cards.insertAdjacentHTML("beforeend", `<section class="card" id="c-${c.id}" style="--c:${c.colour}">
+    <div class="ch"><span class="dot"></span><h3>${c.name}</h3><span class="step">${c.step}</span></div>
+    <p class="desc">${c.desc}</p>
+    ${c.wires.length ? `<div class="tbl"><table><thead><tr><th></th><th>From</th><th>Suggested wire</th><th>Pi pin</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+    ${(c.other||[]).map(o => `<ul class="tips"><li>${o}</li></ul>`).join("")}
+    ${c.ext ? `<div class="ext"><h4>${c.ext.title}</h4><p>${c.ext.text}</p>${c.ext.svg==="servo"?servoSVG:""}</div>` : ""}
+    ${c.tips ? `<ul class="tips">${c.tips.map(t=>`<li>${t}</li>`).join("")}</ul>` : ""}
+  </section>`);
+});
+
+// Progress
+const total = COMPONENTS.reduce((s,c)=>s+c.wires.length,0);
+function progress(){
+  const n = Object.values(ticks).filter(Boolean).length;
+  document.getElementById("count").textContent = `${n} / ${total} wires`;
+  document.getElementById("barfill").style.width = (100*n/total)+"%";
+  COMPONENTS.forEach(c => { if (!c.wires.length) return;
+    const all = c.wires.every((_,i)=>ticks[`${c.id}-${i}`]);
+    document.getElementById("c-"+c.id).classList.toggle("done", all); });
+}
+cards.addEventListener("change", e => {
+  const tr = e.target.closest("tr[data-k]"); if (!tr) return;
+  ticks[tr.dataset.k] = e.target.checked; tr.classList.toggle("ok", e.target.checked); save(); progress();
+});
+document.getElementById("reset").addEventListener("click", () => {
+  ticks = {}; save(); document.querySelectorAll("tr[data-k]").forEach(tr => { tr.classList.remove("ok"); tr.querySelector("input").checked = false; }); progress();
+});
+
+// Focus a component
+let current = null;
+function focusComp(id, scroll){
+  current = (current === id) ? null : id;
+  document.querySelectorAll(".chip").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.comp === current)));
+  document.querySelectorAll(".card").forEach(el => el.classList.toggle("focus", el.id === "c-"+current));
+  document.querySelectorAll(".pin").forEach(p => {
+    const o = pinOwner[p.dataset.pin];
+    p.classList.toggle("dim", !!current && !(o && o.id === current));
+    p.classList.toggle("hit", !!current && !!o && o.id === current);
+  });
+  if (current && scroll) document.getElementById("c-"+current).scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block:"start"});
+}
+legend.addEventListener("click", e => { const b = e.target.closest(".chip"); if (b) focusComp(b.dataset.comp, true); });
+hdr.addEventListener("click", e => { const p = e.target.closest(".pin"); if (!p) return; const o = pinOwner[p.dataset.pin]; if (o) focusComp(o.id, true); });
+progress();
+</script>
