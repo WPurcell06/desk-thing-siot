@@ -1,0 +1,33 @@
+#!/bin/bash
+# Install (or remove) the nightly job: copy the Pi's raw files to the Mac and NAS, then write the health report.
+#   scripts/install_nightly.sh            # runs every day at 04:00 (a missed run, for example Mac asleep, runs when it wakes)
+#   scripts/install_nightly.sh remove
+# A per-user launchd agent: no sudo. Output goes to logs/nightly.out and logs/nightly.err.
+set -eu
+cd "$(dirname "$0")/.."
+ROOT=$(pwd)
+LABEL=com.deskhub.nightly
+PLIST=$HOME/Library/LaunchAgents/$LABEL.plist
+if [ "${1:-}" = "remove" ]; then
+  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+  rm -f "$PLIST"
+  echo "removed $LABEL"
+  exit 0
+fi
+mkdir -p "$ROOT/logs" "$HOME/Library/LaunchAgents"
+cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$ROOT/scripts/sync_pi_data.sh</string><string>week1</string></array>
+  <key>WorkingDirectory</key><string>$ROOT</string>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>$ROOT/logs/nightly.out</string>
+  <key>StandardErrorPath</key><string>$ROOT/logs/nightly.err</string>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string></dict>
+</dict></plist>
+EOF
+launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$PLIST"
+echo "installed $LABEL: daily at 04:00. Run now with: launchctl kickstart gui/$(id -u)/$LABEL"

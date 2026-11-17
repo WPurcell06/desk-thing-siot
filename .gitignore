@@ -23,3 +23,4 @@ hub/deploy/passwd
 hub/deploy/.env.local
 *.env.local
 hub/deploy/calendars.txt
+data/raw/pi/
