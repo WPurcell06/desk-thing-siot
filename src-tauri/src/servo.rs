@@ -168,11 +168,13 @@ fn slog(msg: &str) {
 }
 
 // Manual-mode position hold: the camera's weight leaves the horn a few degrees short of the target (the servo's own
-// controller has a deadband and gives up under load). Once it has stopped, re-aim at goal + trim until it is within
-// HOLD_TOL steps. The trim is kept for the next move as a starting guess (the load is similar nearby).
+// controller has a deadband and gives up under load). Once it has really stopped (HOLD_SETTLE after the last command and
+// two still readings), re-aim by the remaining error, at most HOLD_TRIES times. No trim is carried between moves: the
+// error depends on which way the horn arrived (friction), so a carried trim overshoots on the next move the other way.
 const HOLD_TOL: i32 = 2;
-const HOLD_MAX_TRIM: i32 = 60;
-const HOLD_TRIES: u8 = 8;
+const HOLD_MAX_TRIM: i32 = 40;
+const HOLD_TRIES: u8 = 3;
+const HOLD_SETTLE: Duration = Duration::from_millis(450);
 
 fn telemetry(bus: &mut Bus, id: u8) -> Option<(u16, i32, i32, f64, u8)> {
     let d = bus.read(id, 0x38, 8)?;
@@ -351,6 +353,7 @@ pub fn spawn(cfg: ServoCfg) -> ServoHandle {
             let mut det: Option<Det> = None;
             let mut pending: Option<Cmd> = None;
             let (mut goal, mut trim, mut tries, mut gspeed, mut last_log): (Option<u16>, i32, u8, u16, Instant) = (None, 0, 0, 100, Instant::now());
+            let (mut t_cmd, mut still): (Instant, u8) = (Instant::now(), 0);
             loop {
                 let mut cmds: Vec<Cmd> = pending.take().into_iter().collect();
                 while let Ok(c) = rx.try_recv() { cmds.push(c); }
@@ -378,9 +381,10 @@ pub fn spawn(cfg: ServoCfg) -> ServoHandle {
                                 bus.write(id, 0x2A, &[(cur >> 8) as u8, cur as u8, 0, 0, (speed >> 8) as u8, speed as u8]);
                             }
                             bus.write(id, 0x28, &[1]);
-                            let cmd = (pos as i32 + trim).clamp(30, 990) as u16;
+                            trim = 0;
+                            let cmd = pos;
                             let ok = bus.write(id, 0x2A, &[(cmd >> 8) as u8, cmd as u8, 0, 0, (speed >> 8) as u8, speed as u8]);
-                            goal = Some(pos); tries = 0; gspeed = speed;
+                            goal = Some(pos); tries = 0; gspeed = speed; t_cmd = Instant::now(); still = 0;
                             slog(&format!("move goal {pos} cmd {cmd} (trim {trim}) speed {speed} -> {ok}"));
                         }
                         Cmd::Move(p, _) => slog(&format!("move {p} refused: armed {armed}, detents {}, mode {}", det.is_some(), state.lock().unwrap().mode)),
@@ -444,18 +448,21 @@ pub fn spawn(cfg: ServoCfg) -> ServoHandle {
                         if !manual { goal = None; }
                         if let Some(g) = goal {
                             let err = g as i32 - pos as i32;
-                            if speed.abs() < 3 && err.abs() > HOLD_TOL && tries < HOLD_TRIES {
-                                trim = (trim + err).clamp(-HOLD_MAX_TRIM, HOLD_MAX_TRIM);
-                                let cmd = (g as i32 + trim).clamp(30, 990) as u16;
-                                bus.write(id, 0x2A, &[(cmd >> 8) as u8, cmd as u8, 0, 0, (gspeed >> 8) as u8, gspeed as u8]);
-                                tries += 1;
-                                slog(&format!("hold goal {g} pos {pos} err {err} -> cmd {cmd} (trim {trim}, try {tries})"));
-                            } else if speed.abs() < 3 && err.abs() <= HOLD_TOL {
-                                slog(&format!("settled goal {g} pos {pos} trim {trim}"));
-                                goal = None;
-                            } else if tries >= HOLD_TRIES && speed.abs() < 3 {
-                                slog(&format!("gave up goal {g} pos {pos} err {err} trim {trim} load {load}"));
-                                goal = None;
+                            still = if speed.abs() < 3 { still.saturating_add(1) } else { 0 };
+                            if t_cmd.elapsed() >= HOLD_SETTLE && still >= 2 {
+                                if err.abs() <= HOLD_TOL {
+                                    slog(&format!("settled goal {g} pos {pos} trim {trim}"));
+                                    goal = None;
+                                } else if tries < HOLD_TRIES {
+                                    trim = (trim + err).clamp(-HOLD_MAX_TRIM, HOLD_MAX_TRIM);
+                                    let cmd = (g as i32 + trim).clamp(30, 990) as u16;
+                                    bus.write(id, 0x2A, &[(cmd >> 8) as u8, cmd as u8, 0, 0, (gspeed >> 8) as u8, gspeed as u8]);
+                                    tries += 1; t_cmd = Instant::now(); still = 0;
+                                    slog(&format!("hold goal {g} pos {pos} err {err} -> cmd {cmd} (trim {trim}, try {tries})"));
+                                } else {
+                                    slog(&format!("gave up goal {g} pos {pos} err {err} trim {trim} load {load}"));
+                                    goal = None;
+                                }
                             }
                         }
                         if armed && last_log.elapsed() > Duration::from_secs(2) {

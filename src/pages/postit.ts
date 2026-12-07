@@ -9,7 +9,7 @@ import { confirmDialog } from "../ui";
 const STEPS_PER_DEG = 1023 / 300;                     // SC09: 1024 steps over 300 degrees
 const deg = (pos: number) => pos / STEPS_PER_DEG;
 // Only "down" is calibrated; the others are fixed offsets from it (degrees, + = increasing servo position)
-const OFFSETS: Record<string, number> = { down: 0, forward: 90, hidden: -15 };
+const OFFSETS: Record<string, number> = { down: 0, forward: 79.2, hidden: -15 };   // forward measured 2026-12-07: down 50 steps, forward 320 steps (94°)
 const SLOTS = ["hidden", "down", "forward"];
 const SNAP_AT = ["down", "forward"];
 const SPEED = 150;
