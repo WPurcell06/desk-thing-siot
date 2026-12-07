@@ -8,7 +8,10 @@ import { confirmDialog } from "../ui";
 // The device and this page only capture: text extraction runs on the NAS/cloud (postits/ in the repo).
 const STEPS_PER_DEG = 1023 / 300;                     // SC09: 1024 steps over 300 degrees
 const deg = (pos: number) => pos / STEPS_PER_DEG;
-const SLOTS = ["cam-1", "cam-2", "cam-3", "cam-4"];
+// Only "down" is calibrated; the others are fixed offsets from it (degrees, + = increasing servo position)
+const OFFSETS: Record<string, number> = { down: 0, forward: 90, hidden: -15 };
+const SLOTS = ["hidden", "down", "forward"];
+const SNAP_AT = ["down", "forward"];
 const SPEED = 150;
 const JOG_SPEED = 400;
 
@@ -34,10 +37,10 @@ export function postitPage(): Page {
       <div class="stat" style="min-width:90px"><b id="nsnap">0</b><span>snaps</span></div></div>
     <input id="slider" type="range" min="0" max="1023" step="1" style="width:100%;height:44px">
     <div class="row"><button data-d="-10">−10°</button><button data-d="-1">−1°</button><button data-d="1">+1°</button><button data-d="10">+10°</button><button id="aim">Aim</button></div>
-    <div class="lbl">Jog moves the servo straight away (hold to keep going) · tap a position to go · 💾 saves where it is now</div>
-    <div id="slots" style="display:grid;grid-template-columns:1fr 54px 1fr 54px;gap:8px"></div>
+    <div class="lbl">Jog to straight down, then tap “Set down here”. Forward is down +90°, hidden is down −15°.</div>
+    <div id="slots" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px"></div>
     <button id="snap" class="primary" style="height:60px;font-size:20px">📸 Snap post-it</button>
-    <div class="row"><button id="snapall" style="flex:1">Snap all saved</button><button id="stop" class="stop" style="flex:1">STOP · torque off</button></div>
+    <div class="row"><button id="snapall" style="flex:1">Snap down + forward</button><button id="stop" class="stop" style="flex:1">STOP · torque off</button></div>
     <div class="lbl" id="note"></div>
   </div>`;
   const $ = <T extends HTMLElement>(s: string) => el.querySelector(s) as T;
@@ -105,18 +108,25 @@ export function postitPage(): Page {
   };
   $("#stop").onclick = () => servoCall("servo_stop");
 
-  // ---- slots (servo presets named cam-1..cam-4, stored by the backend in bench.presets.toml)
+  // ---- positions: calibrate "down", forward/hidden follow (all three stored as presets in bench.presets.toml)
+  const posOf = (name: string): number | null => {
+    const d = sv?.presets["down"];
+    return d == null ? null : clampT(d + OFFSETS[name] * STEPS_PER_DEG);
+  };
   for (const name of SLOTS) {
     const b = document.createElement("button"); b.dataset.n = name;
-    b.onclick = () => { const p = sv?.presets[name]; if (p != null) moveTo(p); else note(`${name} is empty: jog to a position and tap 💾 next to it.`); };
-    const sb = document.createElement("button"); sb.textContent = "💾"; sb.title = `save as ${name}`;
-    sb.onclick = async () => {
-      const pos = clampT(sv?.present ? sv.pos : target);
-      await servoCall("servo_preset", { name, pos });
-      toast(`Saved ${name} at ${deg(pos).toFixed(1)}°`);
-    };
-    $("#slots").append(b, sb);
+    b.onclick = () => { const p = posOf(name); if (p != null) moveTo(p); else note("Not calibrated yet: jog to straight down and tap “Set down here”."); };
+    $("#slots").append(b);
   }
+  const cal = document.createElement("button");
+  cal.textContent = "💾 Set down here"; cal.style.gridColumn = "1 / -1";
+  cal.onclick = async () => {
+    const down = clampT(sv?.present ? sv.pos : target);
+    for (const name of SLOTS) await servoCall("servo_preset", { name, pos: clampT(down + OFFSETS[name] * STEPS_PER_DEG) });
+    const lim = SLOTS.filter((n) => Math.abs(clampT(down + OFFSETS[n] * STEPS_PER_DEG) - (down + OFFSETS[n] * STEPS_PER_DEG)) > 1);
+    toast(`Down set at ${deg(down).toFixed(1)}°` + (lim.length ? ` (${lim.join(", ")} clipped by the servo limits)` : ""));
+  };
+  $("#slots").append(cal);
 
   // ---- camera through the recorder
   const aimTick = async () => {
@@ -164,11 +174,11 @@ export function postitPage(): Page {
       if (wasAiming) setAim(true);
     }
   };
-  $("#snap").onclick = () => guard(async () => { await snap(SLOTS.find((n) => sv?.presets[n] === sv?.pos) ?? ""); });
+  $("#snap").onclick = () => guard(async () => { await snap(SLOTS.find((n) => { const p = posOf(n); return p != null && sv != null && Math.abs(sv.pos - p) <= 6; }) ?? ""); });
   $("#snapall").onclick = () => guard(async () => {
-    const saved = SLOTS.filter((n) => sv?.presets[n] != null);
-    if (!saved.length) { note("No saved positions yet."); return; }
-    for (const n of saved) { if (!(await moveTo(sv!.presets[n]))) return; if (!(await snap(n))) return; }
+    const saved = SNAP_AT.filter((n) => posOf(n) != null);
+    if (!saved.length) { note("Not calibrated yet: set down first."); return; }
+    for (const n of saved) { if (!(await moveTo(posOf(n)!))) return; if (!(await snap(n))) return; }
     note(`Done: ${saved.length} position(s).`);
   });
 
@@ -176,8 +186,8 @@ export function postitPage(): Page {
     $("#tgt").textContent = `${deg(target).toFixed(0)}°`;
     $("#nsnap").textContent = String(snaps);
     el.querySelectorAll<HTMLElement>("#slots button[data-n]").forEach((b) => {
-      const p = sv?.presets[b.dataset.n!];
-      b.textContent = p != null ? `${b.dataset.n} · ${deg(p).toFixed(0)}°` : `${b.dataset.n} · empty`;
+      const p = posOf(b.dataset.n!);
+      b.textContent = p != null ? `${b.dataset.n} · ${deg(p).toFixed(0)}°` : `${b.dataset.n} · –`;
       b.classList.toggle("sel", p != null && sv != null && Math.abs(sv.pos - p) <= 6);
     });
   };
