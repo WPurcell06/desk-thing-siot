@@ -192,6 +192,38 @@ def lines_to_items(text):
     return items
 
 
+# ---------------------------------------------------------------- API spend
+# USD per million tokens (input, output), Claude API list prices as of Dec 2026. Local and unknown models count as 0.
+PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
+SPEND_FILES = ("results.jsonl", "bench.jsonl")
+
+
+def cost_usd(model, usage):
+    model = (model or "").split(":")[-1].split("@")[0]
+    price = next((p for k, p in PRICES.items() if model.startswith(k)), None)
+    if not price or not usage:
+        return 0.0
+    return ((usage.get("in") or 0) * price[0] + (usage.get("out") or 0) * price[1]) / 1e6
+
+
+def spend(since=None):
+    """API spend from every reading logged on this machine: {"total", "today", "calls", "by_model": {model: usd}}."""
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).date().isoformat()
+    out = {"total": 0.0, "today": 0.0, "calls": 0, "by_model": {}}
+    for f in SPEND_FILES:
+        for r in read_jsonl(os.path.join(DATA, f)):
+            c = cost_usd(r.get("model") or r.get("reader"), r.get("usage"))
+            if not c:
+                continue
+            out["total"] += c
+            out["calls"] += 1
+            out["today"] += c if (r.get("at") or "").startswith(today) else 0
+            m = (r.get("model") or r.get("reader") or "?").split(":")[-1]
+            out["by_model"][m] = out["by_model"].get(m, 0) + c
+    return out
+
+
 # ---------------------------------------------------------------- metrics
 def norm(s):
     s = unicodedata.normalize("NFKC", s or "").lower()

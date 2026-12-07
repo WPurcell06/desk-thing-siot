@@ -26,7 +26,7 @@ table{border-collapse:collapse;font-size:12px;width:100%}td,th{padding:3px 6px;t
 </style>
 <header>
   <b>Post-it dashboard</b>
-  <span class=chip id=sync>sync …</span><span class=chip id=backend>model …</span><span class=chip id=queue></span>
+  <span class=chip id=sync>sync …</span><span class=chip id=backend>model …</span><span class=chip id=queue></span><span class=chip id=spend title="Claude API spend logged on this Mac (dashboard and benchmark)"></span>
   <button class=primary id=snap>📸 Snap</button><button id=live>Live view</button><span id=snapmsg class=m></span>
   <span style="flex:1"></span>
   <span class=m id=nlab></span>
@@ -78,6 +78,8 @@ function renderState() {
   $("#sync").textContent = "Pi sync: " + s.sync.msg + (s.sync.at ? " · " + s.sync.at : "");
   $("#sync").className = "chip " + (s.sync.ok === true ? "ok" : s.sync.ok === false ? "bad" : "");
   $("#backend").textContent = s.backend.model + (s.backend.ok === false ? " · " + s.backend.msg.slice(0, 90) : "");
+  if (s.spend) { $("#spend").textContent = "API $" + s.spend.today.toFixed(2) + " today (cap $" + s.budget.toFixed(2) + ") · $" + s.spend.total.toFixed(2) + " total";
+    $("#spend").className = "chip " + (s.spend.today >= s.budget ? "bad" : ""); }
   $("#backend").className = "chip " + (s.backend.ok === true ? "ok" : s.backend.ok === false ? "bad" : "");
   $("#queue").textContent = s.busy ? `reading ${s.busy[1]}… (${s.queue} queued)` : s.queue ? `${s.queue} queued` : "idle";
   const p = s.progress;

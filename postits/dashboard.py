@@ -35,9 +35,10 @@ import evaluate  # noqa: E402
 import extract  # noqa: E402
 import style_profile as style  # noqa: E402
 from common import (DATA, DEFAULT_SNAPS, LABELS, PROMPT_VERSION, RESULTS, append_jsonl, find_snaps,  # noqa: E402
-                    items_to_lines, latest_by, lines_to_items, read_jsonl)
+                    items_to_lines, latest_by, lines_to_items, read_jsonl, spend)
 
 ARMS = ("baseline", "personal")
+BUDGET = float(os.environ.get("POSTITS_BUDGET_USD", "2"))   # Claude reads stop for the day past this much spend
 TUNNELS = []                      # SSH tunnels to close on exit (Ctrl+C or kill)
 RETRY_S = 120
 
@@ -102,6 +103,10 @@ class State:
                 prof = ""
                 if arm == "personal":
                     prof = style.as_prompt(style.build(labels_all, results_all, exclude=name))
+                if not extract.MODEL.startswith("ollama:") and spend()["today"] >= BUDGET:
+                    self.backend.update(ok=False, msg="daily API budget of $%.2f reached (POSTITS_BUDGET_USD)" % BUDGET)
+                    self.failed[(name, arm)] = time.time()
+                    continue
                 if self.client is None and not extract.MODEL.startswith("ollama:"):
                     import anthropic
                     self.client = anthropic.Anthropic()
@@ -233,7 +238,7 @@ class H(BaseHTTPRequestHandler):
                                "arms": {a: (None if (n, a) not in res else ("ok" if res[(n, a)].get("ok") else "error")) for a in ARMS},
                                "queued": [a for a in ARMS if (n, a) in st.queued] + ([st.busy[1]] if st.busy and st.busy[0] == n else [])})
             photos.sort(key=lambda p: p["t"] or 0, reverse=True)
-            return self.send({"photos": photos, "sync": st.sync, "backend": st.backend, "busy": st.busy,
+            return self.send({"photos": photos, "sync": st.sync, "backend": st.backend, "busy": st.busy, "spend": spend(), "budget": BUDGET,
                               "queue": st.q.qsize(), "progress": st.progress()})
         if u.path == "/api/photo":
             res, lab = st.results(), st.labels().get(f)

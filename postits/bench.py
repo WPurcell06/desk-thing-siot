@@ -30,7 +30,8 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import evaluate  # noqa: E402
 import extract  # noqa: E402
-from common import DATA, DEFAULT_SNAPS, LABELS, PROMPT_VERSION, PostIt, append_jsonl, find_snaps, latest_by, read_jsonl  # noqa: E402
+from common import (DATA, DEFAULT_SNAPS, LABELS, PROMPT_VERSION, PostIt, append_jsonl, cost_usd, find_snaps, latest_by,
+                    read_jsonl, spend)  # noqa: E402
 
 BENCH = os.path.join(DATA, "bench.jsonl")
 KEYS = ["cer", "wer", "exact_lines", "kind_acc", "due_acc", "action_acc", "plan_f1", "section_acc"]
@@ -106,6 +107,8 @@ def table():
         toks = [(r.get("usage") or {}).get("out") for r in ok]
         toks = [t for t in toks if t]
         row["out_tokens"] = round(statistics.mean(toks)) if toks else ""
+        costs = [cost_usd(r.get("model") or reader, r.get("usage")) for r in ok]
+        row["usd_per_note"] = round(statistics.mean(costs), 4) if costs else ""
         rows.append(row)
     if not rows:
         print("nothing benchmarked yet on labelled notes")
@@ -115,11 +118,13 @@ def table():
         w = csv.DictWriter(fh, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
-    cols = ["notes", "failed"] + KEYS + ["median_s", "out_tokens"]
+    cols = ["notes", "failed"] + KEYS + ["median_s", "out_tokens", "usd_per_note"]
     print("%-38s" % "reader" + "".join("%11s" % c[:10] for c in cols))
     for r in rows:
         print("%-38s" % r["reader"][:38] + "".join("%11s" % r[c] for c in cols))
     print("lower is better for cer/wer/median_s; higher for the rest.  table:", out)
+    s = spend()
+    print("Claude API spend logged on this machine: $%.2f total, $%.2f today, %d calls" % (s["total"], s["today"], s["calls"]))
 
 
 def main():
