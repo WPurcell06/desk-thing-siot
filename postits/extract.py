@@ -62,6 +62,15 @@ Meaning rules: also say what the note is for and what the desk system should do 
 - purpose, for_date and summary describe the whole note. Do not invent items or dates that are not on the note."""
 
 
+def small_b64(path, side):
+    img = cv2.imread(path)
+    h, w = img.shape[:2]
+    if max(h, w) > side:
+        k = side / max(h, w)
+        img = cv2.resize(img, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA)
+    return base64.standard_b64encode(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes()).decode()
+
+
 def b64(path):
     with open(path, "rb") as fh:
         return base64.standard_b64encode(fh.read()).decode()
@@ -110,21 +119,42 @@ def crop_note(path, side):
         corners = grow(corners, w, h, CROP_MARGIN)          # detection can sit inside the note's edge: keep a margin
     out = os.path.join(DATA, "crops", os.path.basename(path))
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    cv2.imwrite(out, detect.warp(img, corners, long_side=1568), [cv2.IMWRITE_JPEG_QUALITY, 92])
+    crop, turned, why = detect.upright(detect.warp(img, corners, long_side=1568))
+    info.update(rotated=turned, orient=why)
+    cv2.imwrite(out, crop, [cv2.IMWRITE_JPEG_QUALITY, 92])
     return out, info
+
+
+def _local_schema():
+    """The PostIt schema without the fields that only repeat the text (per-line confidence, unreadable, layout): a local
+    model writes every output token at ~40/s, so these cost ~10 s a note and add nothing to the scores."""
+    sch = json.loads(json.dumps(PostIt.model_json_schema()))
+    for k in ("lines", "unreadable", "layout"):
+        sch["properties"].pop(k, None)
+        if k in sch.get("required", []):
+            sch["required"].remove(k)
+    return sch
+
+
+LOCAL_SCHEMA = _local_schema()
+LOCAL_SIDE = int(os.environ.get("POSTITS_LOCAL_SIDE", "1280"))   # long side of the image a local model sees
 
 
 def ollama_read(path, text):
     """Local open model through Ollama, with the same structured output (JSON schema of PostIt)."""
     import urllib.request
-    body = {"model": MODEL.split(":", 1)[1], "stream": False, "format": PostIt.model_json_schema(),
+    body = {"model": MODEL.split(":", 1)[1], "stream": False, "format": LOCAL_SCHEMA, "keep_alive": "30m",
             "options": {"temperature": 0}, "messages": [
                 {"role": "system", "content": SYSTEM},
-                {"role": "user", "content": text + "\nAnswer with JSON only.", "images": [b64(path)]}]}
+                {"role": "user", "content": text + "\nAnswer with JSON only.", "images": [small_b64(path, LOCAL_SIDE)]}]}
     req = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=600) as r:
         out = json.loads(r.read())
-    return PostIt.model_validate_json(out["message"]["content"]), out
+    d = json.loads(out["message"]["content"])
+    d.setdefault("lines", [{"text": t, "confidence": "medium"} for t in d.get("transcription", "").splitlines() if t.strip()])
+    d.setdefault("unreadable", [])
+    d.setdefault("layout", "")
+    return PostIt.model_validate(d), out
 
 
 def tidy_dates(out):

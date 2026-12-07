@@ -97,6 +97,65 @@ def warp(img, corners, long_side=1400):
     return cv2.warpPerspective(img, M, (W, H), flags=cv2.INTER_CUBIC)
 
 
+def _ink(img):
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    g = cv2.resize(g, (600, max(1, int(600 * g.shape[0] / g.shape[1]))), interpolation=cv2.INTER_AREA)
+    b = cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 41, 15)
+    m = int(0.04 * min(b.shape))                     # ignore the note's own edge
+    b[:m] = 0
+    b[-m:] = 0
+    b[:, :m] = 0
+    b[:, -m:] = 0
+    return b
+
+
+def _banding(b):
+    """How strongly the ink falls into horizontal lines (spread of the smoothed row profile)."""
+    p = cv2.GaussianBlur(b.mean(axis=1).astype(np.float32).reshape(-1, 1), (1, 9), 0).ravel()
+    return float(p.std() / (p.mean() + 1e-6))
+
+
+def _left_aligned(b):
+    """> 0 when lines start at a steady left margin and end raggedly (upright Latin writing); < 0 when upside down."""
+    rows = np.where(b.mean(axis=1) > 0.02 * 255)[0]
+    if len(rows) < 5:
+        return 0.0
+    bands, cur = [], [rows[0]]
+    for r in rows[1:]:
+        if r - cur[-1] > 3:
+            bands.append(cur)
+            cur = [r]
+        else:
+            cur.append(r)
+    bands.append(cur)
+    st, en = [], []
+    for bd in bands:
+        if len(bd) < 6:
+            continue
+        cols = np.where(b[bd[0]:bd[-1] + 1].sum(axis=0) > 0)[0]
+        if len(cols):
+            st.append(cols[0])
+            en.append(cols[-1])
+    if len(st) < 2:
+        return 0.0
+    W = b.shape[1]
+    return float((np.std(en) - np.std(st)) / W + (W - np.mean(en) - np.mean(st)) / W)
+
+
+def upright(img, min_conf=0.08):
+    """Turn a straightened note so its writing reads left to right. Returns (image, degrees turned clockwise, info).
+    Lines of writing make the ink band horizontally (picks 0/180 vs 90/270); a steady left margin picks which way up.
+    Leaves the image alone when the cue is weak (few lines, centred text)."""
+    turned = 0
+    h_band, v_band = _banding(_ink(img)), _banding(_ink(cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)))
+    if v_band > 1.2 * h_band:
+        img, turned = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE), 90
+    left = _left_aligned(_ink(img))
+    if left < -min_conf:
+        img, turned = cv2.rotate(img, cv2.ROTATE_180), (turned + 180) % 360
+    return img, turned, {"banding": round(max(h_band, v_band) / max(1e-6, min(h_band, v_band)), 2), "left": round(left, 2)}
+
+
 def scale_corners(corners, from_wh, to_wh):
     fx, fy = to_wh[0] / float(from_wh[0]), to_wh[1] / float(from_wh[1])
     return [[x * fx, y * fy] for x, y in corners]

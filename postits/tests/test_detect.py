@@ -109,3 +109,19 @@ class RevealTest(unittest.TestCase):
         scene, dark = desk(320, 240), np.full((240, 320, 3), 12, np.uint8)
         out = [cr.update(i, t) for i, t in [(scene, 0), (dark, 0.1), (scene, 0.25), (scene, 0.5), (scene, 1.2), (scene, 1.5)]]
         self.assertNotIn("fire", out)
+
+
+class UprightTest(unittest.TestCase):
+    def note(self):
+        img = np.zeros((600, 600, 3), np.uint8) + np.array((150, 230, 245), np.uint8)
+        for i, t in enumerate(["Monday", "email Tom about lab", "SIOT", "skills -> docs", "Lorraine"]):
+            cv2.putText(img, t, (40, 90 + i * 95), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (40, 40, 40), 3)
+        return img
+
+    def test_turns_any_quarter_back_upright(self):
+        base = self.note()
+        for code, want in [(None, 0), (cv2.ROTATE_180, 180), (cv2.ROTATE_90_CLOCKWISE, 270), (cv2.ROTATE_90_COUNTERCLOCKWISE, 90)]:
+            im = base if code is None else cv2.rotate(base, code)
+            out, turned, _ = detect.upright(im)
+            self.assertEqual(turned, want, code)
+            self.assertLess(float(np.abs(out.astype(int) - base.astype(int)).mean()), 1.0, code)
