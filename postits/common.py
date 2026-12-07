@@ -158,7 +158,8 @@ def items_to_lines(items):
             tail += " !" + it["priority"]
         if it.get("action") and it["action"] != default_action(k):
             tail += " >" + it["action"]
-        out.append("%s%s %s%s" % ("  " * int(it.get("level") or 0), head, it.get("text", ""), tail))
+        text = " ".join((it.get("text") or "").split())          # a model sometimes puts a newline inside an item
+        out.append("%s%s %s%s" % ("  " * int(it.get("level") or 0), head, text, tail))
     return "\n".join(out)
 
 
