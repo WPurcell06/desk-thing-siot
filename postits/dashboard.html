@@ -94,7 +94,7 @@ function renderState() {
   }
   $("#list").innerHTML = s.photos.map(ph => {
     const dot = (a) => `<span class="dot ${ph.queued.includes(a) ? "q" : ph.arms[a] || ""}" title="${a}: ${ph.queued.includes(a) ? "reading" : ph.arms[a] || "not read"}"></span>`;
-    return `<div class="ph ${ph.file === sel ? "sel" : ""}" data-f="${esc(ph.file)}">${dot("baseline")}${dot("personal")} ${ph.labelled ? (ph.not_postit ? "✕" : "✓") : ""} ${when(ph.t)}
+    return `<div class="ph ${ph.file === sel ? "sel" : ""}" data-f="${esc(ph.file)}">${dot("baseline")}${dot("personal")} ${ph.labelled ? (ph.not_postit ? "✕" : "✓") : draft(ph.file) ? "<span class=err title='unsaved edits'>✎</span>" : ""} ${when(ph.t)}
       <small>${esc(ph.file.replace(/^snap-/, "").replace(/-postit\.jpg$/, ""))}${ph.trigger ? " · " + ph.trigger : ""}</small></div>`;
   }).join("") || `<div class=m style="padding:12px">No post-it photos yet. Take one from the kiosk's Post-it camera page.</div>`;
   document.querySelectorAll(".ph").forEach(e => e.onclick = () => open(e.dataset.f));
@@ -126,18 +126,36 @@ async function open(f, keepEdits) {
     const mn = d.label ? d.label.meaning || {} : (src && src.meaning) || {};
     $("#purpose").value = mn.purpose || ""; $("#fordate").value = mn.for_date || "";
     $("#labstate").textContent = d.label ? "saved" : src ? "prefilled from the model: fix what is wrong" : "";
+    const dr = draft(f);
+    if (dr) {                              // unsaved edits from before (page reload, server restart, clicked away)
+      $("#tr").value = dr.tr; $("#items").value = dr.items; $("#purpose").value = dr.purpose || ""; $("#fordate").value = dr.fordate || "";
+      $("#notpostit").checked = !!dr.np; dirty = true;
+      $("#labstate").innerHTML = "<span class=err>unsaved edits restored: press Save</span>";
+    }
   }
   $("#profile").textContent = d.profile || "Nothing yet: it learns from the notes you correct.";
   $("#proflabels").textContent = d.profile_labels ? `${d.profile_labels} labels (this note held out)` : "";
 }
 
-$("#tr").oninput = $("#items").oninput = $("#purpose").onchange = $("#fordate").onchange = () => { dirty = true; $("#saved").textContent = ""; };
+const draft = (f) => { try { return JSON.parse(localStorage.getItem("draft:" + f) || "null"); } catch (e) { return null; } };
+function keepDraft() {
+  if (!sel) return;
+  localStorage.setItem("draft:" + sel, JSON.stringify({tr: $("#tr").value, items: $("#items").value, purpose: $("#purpose").value,
+                                                        fordate: $("#fordate").value, np: $("#notpostit").checked}));
+}
+$("#tr").oninput = $("#items").oninput = $("#purpose").onchange = $("#fordate").onchange = $("#notpostit").onchange = () => {
+  dirty = true; $("#saved").textContent = ""; keepDraft(); };
 $("#showcrop").onchange = () => sel && open(sel, true);
 async function save() {
   if (!sel) return;
-  const r = await j("/api/label", {file: sel, transcription: $("#tr").value, items: $("#items").value, not_postit: $("#notpostit").checked,
-                                    purpose: $("#purpose").value, for_date: $("#fordate").value});
-  dirty = false; $("#saved").textContent = r.ok ? `saved · ${r.n_labels} labelled` : r.error; $("#labstate").textContent = "saved";
+  let r;
+  try {
+    r = await j("/api/label", {file: sel, transcription: $("#tr").value, items: $("#items").value, not_postit: $("#notpostit").checked,
+                               purpose: $("#purpose").value, for_date: $("#fordate").value});
+  } catch (e) { r = {ok: false, error: "dashboard not reachable (restarting?): your edits are kept, press Save again"}; }
+  if (!r.ok) { keepDraft(); $("#saved").innerHTML = "<span class=err>NOT saved: " + esc(r.error || "error") + "</span>"; return; }
+  localStorage.removeItem("draft:" + sel);
+  dirty = false; $("#saved").textContent = `saved · ${r.n_labels} labelled`; $("#labstate").textContent = "saved";
   const next = state.photos.find(p => !p.labelled && p.file !== sel);
   await poll();
   if (next) setTimeout(() => open(next.file), 600);
