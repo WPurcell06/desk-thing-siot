@@ -9,10 +9,11 @@ import { confirmDialog } from "../ui";
 const STEPS_PER_DEG = 1023 / 300;                     // SC09: 1024 steps over 300 degrees
 const deg = (pos: number) => pos / STEPS_PER_DEG;
 // Only "down" is calibrated; the others are fixed offsets from it (degrees, + = increasing servo position)
-const OFFSETS: Record<string, number> = { down: 0, forward: 79.2, hidden: -15 };   // forward measured 2026-12-07: down 50 steps, forward 320 steps (94°)
+// Offsets in servo steps (1 step = 0.293°). Forward measured 2026-12-07: down 50 steps (15°), forward 320 steps (94°).
+const OFFSETS: Record<string, number> = { down: 0, forward: 270, hidden: -51 };
 const SLOTS = ["hidden", "down", "forward"];
 const SNAP_AT = ["down", "forward"];
-const SPEED = 150;
+const SPEED = 300;                                    // snaps to a saved position: as fast as the backend allows
 const JOG_SPEED = 400;
 
 interface SnapResult { ok: boolean; file?: string; w?: number; h?: number; bytes?: number; error?: string }
@@ -123,7 +124,7 @@ export function postitPage(): Page {
   // ---- positions: calibrate "down", forward/hidden follow (all three stored as presets in bench.presets.toml)
   const posOf = (name: string): number | null => {
     const d = sv?.presets["down"];
-    return d == null ? null : clampT(d + OFFSETS[name] * STEPS_PER_DEG);
+    return d == null ? null : clampT(d + OFFSETS[name]);
   };
   for (const name of SLOTS) {
     const b = document.createElement("button"); b.dataset.n = name;
@@ -134,8 +135,8 @@ export function postitPage(): Page {
   cal.textContent = "💾 Set down";
   cal.onclick = async () => {
     const down = clampT(sv?.present ? sv.pos : target);
-    for (const name of SLOTS) await servoCall("servo_preset", { name, pos: clampT(down + OFFSETS[name] * STEPS_PER_DEG) });
-    const lim = SLOTS.filter((n) => Math.abs(clampT(down + OFFSETS[n] * STEPS_PER_DEG) - (down + OFFSETS[n] * STEPS_PER_DEG)) > 1);
+    for (const name of SLOTS) await servoCall("servo_preset", { name, pos: clampT(down + OFFSETS[name]) });
+    const lim = SLOTS.filter((n) => clampT(down + OFFSETS[n]) !== down + OFFSETS[n]);
     toast(`Down set at ${deg(down).toFixed(1)}°` + (lim.length ? ` (${lim.join(", ")} clipped by the servo limits)` : ""));
   };
   $("#slots").append(cal);

@@ -171,9 +171,9 @@ fn slog(msg: &str) {
 // controller has a deadband and gives up under load). Once it has really stopped (HOLD_SETTLE after the last command and
 // two still readings), re-aim by the remaining error, at most HOLD_TRIES times. No trim is carried between moves: the
 // error depends on which way the horn arrived (friction), so a carried trim overshoots on the next move the other way.
-const HOLD_TOL: i32 = 2;
+const HOLD_TOL: i32 = 4;            // ~1.2°: smaller errors are left alone (correcting them just wobbles the camera)
 const HOLD_MAX_TRIM: i32 = 40;
-const HOLD_TRIES: u8 = 3;
+const HOLD_TRIES: u8 = 2;
 const HOLD_SETTLE: Duration = Duration::from_millis(450);
 
 fn telemetry(bus: &mut Bus, id: u8) -> Option<(u16, i32, i32, f64, u8)> {
