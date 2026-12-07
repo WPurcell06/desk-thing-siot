@@ -1,1 +1,22 @@
-{"version":"0.0.1","configurations":[{"name":"bench-dev","runtimeExecutable":"pnpm","runtimeArgs":["exec","vite"],"port":5173}]}
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "bench-dev",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "exec",
+        "vite"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "live-dash",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": [
+        "tools/live_dash.py"
+      ],
+      "port": 8770
+    }
+  ]
+}

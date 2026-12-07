@@ -28,5 +28,8 @@ data/raw/pi/
 # local dashboard secret (tools/dash.py --lan); rotated 2026-11-17 because an old copy is in history
 .dash_token
 
+# exploratory analysis copies (health data, Mac activity, Canvas deadlines): keep out of git
+analysis/
+
 # post-it pipeline outputs (photos of handwriting, labels)
 postits/data/

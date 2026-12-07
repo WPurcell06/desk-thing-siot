@@ -386,3 +386,36 @@ Rules from here: do not change the sensors, firmware, radar settings or recorder
 - **Calendar snapshot tool** (`tools/calendar_snapshot.py`) written and tested (stores times, calendar name, coarse kind and a salted title hash only). Its first run could not get macOS Calendar permission from the embedded terminal: the request got no answer. Options: run it once from the macOS Terminal app and approve the prompt, or supply a Canvas or other calendar feed URL (kept in the git-ignored `hub/deploy/calendars.txt`). Past events stay readable, so a later snapshot still covers the week, apart from events added or deleted during it.
 - `scripts/screen.sh on|off|dim|status` switches the Pi touchscreen backlight from the Mac with no sudo.
 - 53 hub and tool tests pass.
+
+## 7. Status and re-plan, 24 November 2026
+
+There are 16 days to the deadline (4pm, Thursday 10 December) and 10 to the feature freeze (Friday 4 December).
+
+### Where things stand
+
+| Item | Status on 24 Nov | Evidence |
+|---|---|---|
+| Week-1 data run, Pi side | Running. Radar, light and health had 0 gaps over the 24 hours to 04:11 UTC. The Pi rebooted at 00:07 UTC on 22 Nov and is still under-voltage (`0x50005`), as before | `logbook/health/2026-11-24.md` |
+| Week-1 data run, Mac side | **Gap.** The Mac restarted at 02:03 UTC on 22 Nov. The logger had been started from a terminal, so it did not come back until 17:07 UTC on 24 Nov: about 63 hours of Mac rows are missing. It now runs as the launch agent `com.deskhub.maclog` (starts at login, restarts within 30 s if it stops) | `data/raw/mac/week1/`, `~/Library/LaunchAgents/com.deskhub.maclog.plist` |
+| Health check | Missed the gap: it treats Mac rows as optional, so a day with 0 Mac rows was still marked Healthy. Fix: warn when there are no Mac rows for 24 hours | `tools/health_check.py` |
+| Hand labels | 0 rows; labels come from the Mac auto-state since 17 Nov | health report |
+| Stages 5 to 10 | No commits or logbook entries since 17 Nov, so they are treated here as not started. Correct this table if work exists outside the repo | `git log` |
+
+### The change
+
+The to-do app designed on 23 and 24 Nov (working name GSD, a Things replacement that knows about desk presence, calendar events and Granola) becomes the **stage 10 phone app**. It already covers what stage 10 asked for (the "I owe / waiting on" view, desk state, lamp control) and it is where the stage 9 Granola work lives: notes are pulled in, matched to their calendar events, and their Next Steps become to-dos. The same rules apply: the app reaches the NAS only through the authenticated API, MongoDB and MQTT are never exposed, and only extracted fields and a link back are stored, never raw transcripts.
+
+An MVP is built on 24 Nov. The native extras (Live Activity, Dynamic Island, the Mac notch panel, hub add-ons and layouts) wait until after the freeze. The cost is one more day away from spine A, which is already behind; from 25 Nov the priority order is A, then B, as before.
+
+### Proposed dates
+
+| Work | Dates |
+|---|---|
+| GSD MVP: API and store on the NAS, Things import, client | Tue 24 Nov |
+| 5 Pipeline and 6 state estimator on the week-1 data | 25 to 28 Nov |
+| 7 Lamp calibration, two ambient conditions | evenings of 25 and 26 Nov |
+| 8 Close the loop, alternating A/B days | 27 Nov to 3 Dec |
+| 9 Post-it set (about 30 notes) and Granola deadline resolution | 28 to 30 Nov |
+| 10 Stage 10 checks (auth, port scan, latency n = 30) and Home Assistant automations | 1 to 2 Dec |
+| 11 System evaluation | 2 to 3 Dec |
+| 12 Freeze, report, video | freeze Fri 4 Dec, report and video 4 to 9 Dec |

@@ -83,7 +83,7 @@ def score(pred, lab):
 def meaning_scores(pred, lab, pairs):
     """Interpretation, separate from reading: did it work out what the note means for the system?"""
     m = lab.get("meaning") or {}
-    pp, pr, f1 = plan_f1(plan(pred.get("items", [])), plan(lab.get("items", []), m.get("for_date")))
+    pp, pr, f1 = plan_f1(plan(pred.get("items", []), pred.get("for_date")), plan(lab.get("items", []), m.get("for_date")))
     out = {
         "due_acc": sum((a.get("due_iso") or None) == (b.get("due_iso") or m.get("for_date") if b.get("kind") != "heading" else None)
                        for a, b in pairs if b.get("kind") != "heading") / max(1, sum(b.get("kind") != "heading" for _, b in pairs)),

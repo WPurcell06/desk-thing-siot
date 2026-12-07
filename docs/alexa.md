@@ -21,7 +21,7 @@ The bearer token in each directive comes from account linking against Home Assis
 
 - `ha.example.com` serves all of Home Assistant through the tunnel, so the Home Assistant phone app also works without Tailscale (the user chose this). It is protected by Home Assistant's login, two-factor login on the admin account, and IP banning after 5 failed attempts.
 - Tunnel routes, matched in order: `^/api/alexa/smart_home$`, `^/auth/token$`, then everything on `ha.example.com`. **Back to Alexa-only:** delete the third route. Then everything except the two Alexa paths returns 404.
-- Only Home Assistant is routed. MongoDB, MQTT, Dockge and the other NAS services stay Tailscale-only.
+- Home Assistant and, since 25 Nov 2026, the GSD to-do API are routed. GSD has its own route on the same tunnel: `gsd.example.com`, path `^/api/`, to `localhost:8787`, behind a Cloudflare Access service-token policy (details in `~/dev/gsd/docs/deploy.md`). MongoDB, MQTT, Dockge and the other NAS services stay Tailscale-only.
 - Home Assistant exposes one entity to Alexa: `light.desk_lamp_desk_lamp` (filter in `configuration.yaml`).
 
 ## Where things live
