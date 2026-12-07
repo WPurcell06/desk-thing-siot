@@ -10,6 +10,7 @@ const STEPS_PER_DEG = 1023 / 300;                     // SC09: 1024 steps over 3
 const deg = (pos: number) => pos / STEPS_PER_DEG;
 const SLOTS = ["cam-1", "cam-2", "cam-3", "cam-4"];
 const SPEED = 150;
+const JOG_SPEED = 400;
 
 interface SnapResult { ok: boolean; file?: string; w?: number; h?: number; bytes?: number; error?: string }
 
@@ -32,10 +33,9 @@ export function postitPage(): Page {
       <div class="stat" style="min-width:130px"><b id="tgt">–</b><span>target</span></div>
       <div class="stat" style="min-width:90px"><b id="nsnap">0</b><span>snaps</span></div></div>
     <input id="slider" type="range" min="0" max="1023" step="1" style="width:100%;height:44px">
-    <div class="row"><button data-d="-10">−10°</button><button data-d="-1">−1°</button><button data-d="1">+1°</button><button data-d="10">+10°</button></div>
-    <div class="row"><button id="move" class="primary" style="flex:2">Move servo</button><button id="aim">Aim (live)</button></div>
-    <div class="lbl">Saved positions · tap to go · <label><input type="checkbox" id="savemode"> tap saves the target here</label></div>
-    <div class="row" id="slots"></div>
+    <div class="row"><button data-d="-10">−10°</button><button data-d="-1">−1°</button><button data-d="1">+1°</button><button data-d="10">+10°</button><button id="aim">Aim</button></div>
+    <div class="lbl">Jog moves the servo straight away (hold to keep going) · tap a position to go · 💾 saves where it is now</div>
+    <div id="slots" style="display:grid;grid-template-columns:1fr 54px 1fr 54px;gap:8px"></div>
     <button id="snap" class="primary" style="height:60px;font-size:20px">📸 Snap post-it</button>
     <div class="row"><button id="snapall" style="flex:1">Snap all saved</button><button id="stop" class="stop" style="flex:1">STOP · torque off</button></div>
     <div class="lbl" id="note"></div>
@@ -59,12 +59,34 @@ export function postitPage(): Page {
   const clampT = (p: number) => Math.round(Math.max(sv?.min_pos ?? 0, Math.min(sv?.max_pos ?? 1023, p)));
   const setTarget = (p: number) => { target = clampT(p); slider.value = String(target); render(); };
 
-  slider.oninput = () => setTarget(+slider.value);
-  el.querySelectorAll<HTMLElement>("[data-d]").forEach((b) => (b.onclick = () => setTarget(target + +b.dataset.d! * STEPS_PER_DEG)));
+  // Jogging: every change of the target is sent to the servo at once (throttled), no separate Move button
+  let jogBusy = false, jogAgain = false;
+  const jog = async () => {
+    if (!sv?.present) { note("No servo."); return; }
+    if (sv.mode !== "manual") { note("Servo is in detent mode: switch to Manual on the Servo page."); return; }
+    if (jogBusy) { jogAgain = true; return; }
+    jogBusy = true;
+    try {
+      if (!(await arm())) return;
+      do { jogAgain = false; await servoCall("servo_move", { pos: target, speed: JOG_SPEED }); await new Promise((r) => setTimeout(r, 60)); } while (jogAgain);
+    } finally { jogBusy = false; }
+  };
+  slider.oninput = () => { setTarget(+slider.value); jog(); };
+  el.querySelectorAll<HTMLElement>("[data-d]").forEach((b) => {
+    let rep = 0;
+    const step = () => { setTarget(target + +b.dataset.d! * STEPS_PER_DEG); jog(); };
+    const stopRep = () => { clearTimeout(rep); rep = 0; };
+    b.onpointerdown = (e) => {
+      e.preventDefault(); step();
+      const again = (ms: number) => { rep = window.setTimeout(() => { step(); again(120); }, ms); };
+      again(450);                                      // hold to keep jogging
+    };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = stopRep;
+  });
 
   const arm = async () => {
     if (sv?.armed) return true;
-    if (!(await confirmDialog("Move the servo?", `It will turn to ${deg(target).toFixed(0)}° with torque on. Keep fingers and the camera cable clear. STOP is always available.`, "Move"))) return false;
+    if (!(await confirmDialog("Turn the servo on?", "Torque on: the buttons on this page then move it straight away. Keep fingers and the camera cable clear. STOP is always available.", "Turn on"))) return false;
     await servoCall("servo_arm"); return true;
   };
   const moveTo = async (pos: number): Promise<boolean> => {
@@ -81,22 +103,19 @@ export function postitPage(): Page {
     await new Promise((r) => setTimeout(r, 300));       // let the mount stop wobbling before a still
     return true;
   };
-  $("#move").onclick = () => moveTo(target);
   $("#stop").onclick = () => servoCall("servo_stop");
 
   // ---- slots (servo presets named cam-1..cam-4, stored by the backend in bench.presets.toml)
   for (const name of SLOTS) {
     const b = document.createElement("button"); b.dataset.n = name;
-    b.onclick = async () => {
-      if (($("#savemode") as HTMLInputElement).checked) {
-        if (await confirmDialog(`Save ${deg(target).toFixed(0)}° as ${name}?`, "Stored in bench.presets.toml on the Pi.", "Save")) {
-          await servoCall("servo_preset", { name, pos: target }); ($("#savemode") as HTMLInputElement).checked = false;
-        }
-      } else {
-        const p = sv?.presets[name]; if (p != null) moveTo(p); else note(`${name} is empty: tick “tap saves” and tap it to store the target.`);
-      }
+    b.onclick = () => { const p = sv?.presets[name]; if (p != null) moveTo(p); else note(`${name} is empty: jog to a position and tap 💾 next to it.`); };
+    const sb = document.createElement("button"); sb.textContent = "💾"; sb.title = `save as ${name}`;
+    sb.onclick = async () => {
+      const pos = clampT(sv?.present ? sv.pos : target);
+      await servoCall("servo_preset", { name, pos });
+      toast(`Saved ${name} at ${deg(pos).toFixed(1)}°`);
     };
-    $("#slots").append(b);
+    $("#slots").append(b, sb);
   }
 
   // ---- camera through the recorder
@@ -111,7 +130,7 @@ export function postitPage(): Page {
   };
   const setAim = async (on: boolean) => {
     aiming = on; clearTimeout(aimTimer);
-    $("#aim").textContent = on ? "Stop aiming" : "Aim (live)";
+    $("#aim").textContent = on ? "Aim ■" : "Aim";
     $("#aim").classList.toggle("sel", on);
     if (!on) { $("#live").style.display = "none"; if (!usingMock) rec("/api/cam/preview?on=0", "POST").catch(() => {}); return; }
     if (usingMock) { note("Mock mode: no camera."); return; }
@@ -156,7 +175,7 @@ export function postitPage(): Page {
   const render = () => {
     $("#tgt").textContent = `${deg(target).toFixed(0)}°`;
     $("#nsnap").textContent = String(snaps);
-    el.querySelectorAll<HTMLElement>("#slots button").forEach((b) => {
+    el.querySelectorAll<HTMLElement>("#slots button[data-n]").forEach((b) => {
       const p = sv?.presets[b.dataset.n!];
       b.textContent = p != null ? `${b.dataset.n} · ${deg(p).toFixed(0)}°` : `${b.dataset.n} · empty`;
       b.classList.toggle("sel", p != null && sv != null && Math.abs(sv.pos - p) <= 6);
@@ -183,6 +202,7 @@ export function postitPage(): Page {
   const ownSnap = () => { seenSnaps += 1; };
   let first = true;
   render();
+  setAim(true);                                        // calibrating needs the picture: preview on while the page is open
   if (!isTauri) note("Browser mock: servo simulated, camera calls skipped.");
 
   return {
