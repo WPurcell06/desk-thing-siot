@@ -199,6 +199,32 @@ class TapGestureTest(unittest.TestCase):
         self.assertEqual(tg.frame(ncr, 0.0, 1.6), "rejected")
 
 
+class PresenceTest(unittest.TestCase):
+    def test_presence_needs_a_close_target_with_energy_in_a_fresh_frame(self):
+        import watch
+        p = watch.Presence(max_cm=150, min_move=15, min_still=30)
+        self.assertTrue(p.decide(83, 59, 100, 0.5)[0])
+        self.assertFalse(p.decide(83, 59, 100, 10)[0])           # stale radar
+        self.assertFalse(p.decide(320, 59, 100, 0.5)[0])         # someone across the room
+        self.assertFalse(p.decide(83, 3, 5, 0.5)[0])             # stuck flag, no energy
+        self.assertFalse(p.decide(None, None, None, 0.5)[0])
+
+    def test_finger_flag_drives_the_tap_window(self):
+        import watch
+        ncr = watch.NoteCoverReveal(remember_s=0.3)
+        scene = note(desk(320, 240), [(100, 60), (220, 70), (210, 180), (95, 170)])
+        for t in (0.0, 0.2, 0.4, 0.6):
+            ncr.update(scene, detect.find(scene), t)
+        tg = watch.TapGesture(window_s=0.5)
+        tg.tap(1.0)
+        out = [tg.frame(ncr, 0.0, t, finger=f) for t, f in ((0.9, True), (1.6, False))]
+        self.assertIn("accepted", out)
+        tg2 = watch.TapGesture(window_s=0.5)
+        tg2.tap(1.0)
+        out2 = [tg2.frame(ncr, 0.5, t, finger=False) for t in (0.9, 1.6)]   # something over it, but no fingertip
+        self.assertIn("rejected", out2)
+
+
 class UprightTest(unittest.TestCase):
     def note(self):
         img = np.zeros((600, 600, 3), np.uint8) + np.array((150, 230, 245), np.uint8)

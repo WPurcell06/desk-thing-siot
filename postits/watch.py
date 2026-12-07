@@ -1,6 +1,6 @@
 # /// script
-# requires-python = ">=3.10"
-# dependencies = ["opencv-python-headless>=4.9", "numpy>=1.26"]
+# requires-python = ">=3.10,<3.13"
+# dependencies = ["opencv-python-headless>=4.9", "numpy>=1.26", "mediapipe>=0.10.14"]
 # ///
 """Gesture capture, two gestures (either works unless --gesture picks one):
   hold     hold a post-it up to the camera and keep it still (~1.2 s)
@@ -221,11 +221,12 @@ class TapGesture:
         self.hist = collections.deque(maxlen=40)          # (t, share of the note covered by the finger)
         self.cand, self.pending, self.still_since, self.msg = None, None, None, ""
 
-    def frame(self, ncr, fg_over, now):
-        """Every preview frame. Returns 'accepted' / 'rejected' (a tap was just decided), 'fire', 'gave_up',
-        'waiting' or None."""
+    def frame(self, ncr, fg_over, now, finger=None):
+        """Every preview frame. finger: a fingertip is on the note (hand model); without it, fg_over >= over_frac
+        stands in. Returns 'accepted' / 'rejected' (a tap was just decided), 'fire', 'gave_up', 'waiting' or None."""
+        on = (fg_over >= self.over_frac) if finger is None else bool(finger)
         if ncr.mem is not None:
-            self.hist.append((now, fg_over))
+            self.hist.append((now, 1.0 if on else 0.0))
         if self.cand is not None and now >= self.cand + self.window_s:
             t = self.cand
             near = [f for ts, f in self.hist if abs(ts - t) <= self.window_s]
@@ -233,12 +234,11 @@ class TapGesture:
             if ncr.mem is None:
                 self.msg = "tap heard, but no note in view: ignored"
                 return "rejected"
-            if not near or max(near) < self.over_frac:
-                self.msg = ("tap heard, but no finger on the note at that moment (max %.0f%% of it covered): ignored"
-                            % (100 * max(near or [0])))
+            if not near or max(near) < 0.5:
+                self.msg = "tap heard, but no fingertip on the note within %.1f s of it: ignored" % self.window_s
                 return "rejected"
             self.pending, self.still_since = now, None
-            self.msg = "tap tap with a finger on the note (%.0f%% covered): waiting for your hand to go" % (100 * max(near))
+            self.msg = "tap tap with a fingertip on the note: waiting for your hand to go"
             return "accepted"
         if self.pending is None:
             return None
@@ -246,7 +246,7 @@ class TapGesture:
         if now - self.pending > self.wait_s:
             self.pending, self.msg = None, "tap: hand never left the note, no photo"
             return "gave_up"
-        if cov is not None and cov >= 0.85 and ncr.info.get("moved", 99) < 4 and fg_over < self.over_frac:
+        if cov is not None and cov >= 0.85 and ncr.info.get("moved", 99) < 4 and fg_over < self.over_frac and not on:
             self.still_since = self.still_since or now
             if now - self.still_since >= self.settle_s:
                 self.pending, self.msg = None, "tap: hand gone, note clear"
@@ -258,6 +258,74 @@ class TapGesture:
     def tap(self, t):
         """The mic heard a double tap at t (this machine's clock). Decided by frame() once t + window_s has passed."""
         self.cand = t
+
+
+HAND_MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "models", "hand_landmarker.task")
+TIPS = (4, 8, 12)                                       # thumb, index, middle fingertips (MediaPipe hand landmarks)
+
+
+class Hands:
+    """MediaPipe hand landmarker (21 points per hand, ~10 ms on a QVGA frame on the Mac). finger_on() says whether a
+    fingertip is on the remembered note: the camera's half of a tap."""
+
+    def __init__(self, model=HAND_MODEL):
+        import mediapipe as mp
+        from mediapipe.tasks import python as mpt
+        from mediapipe.tasks.python import vision
+        self.mp = mp
+        self.lm = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
+            base_options=mpt.BaseOptions(model_asset_path=model), num_hands=2,
+            min_hand_detection_confidence=0.3, min_hand_presence_confidence=0.3))
+        self.points = []                                # per hand: 21 (x, y) in pixels
+
+    def detect(self, img):
+        h, w = img.shape[:2]
+        r = self.lm.detect(self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
+        self.points = [[(p.x * w, p.y * h) for p in hand] for hand in r.hand_landmarks]
+        return self.points
+
+    def finger_on(self, mem, grow=0.1):
+        """True if a fingertip is inside the remembered note (outline grown by `grow` so a tap at the edge counts)."""
+        if mem is None or not self.points:
+            return False
+        q = np.array(mem, np.float32)
+        c = q.mean(axis=0)
+        q = (c + (q - c) * (1 + grow)).astype(np.float32)
+        return any(cv2.pointPolygonTest(q.reshape(-1, 1, 2), (float(x), float(y)), False) >= 0
+                   for hand in self.points for i, (x, y) in enumerate(hand) if i in TIPS)
+
+
+class Presence:
+    """Is someone at the desk? From the radar via the recorder's /api/status. The chip's own 'presence' flag can stick
+    on for days, so this asks for a target within max_cm with real energy, in a radar frame under 3 s old."""
+
+    def __init__(self, max_cm=150, min_move=15, min_still=30):
+        self.max_cm, self.min_move, self.min_still = max_cm, min_move, min_still
+        self.present, self.why, self.t = False, "no radar yet", 0.0
+
+    def update(self, api, now, every=1.0):
+        if now - self.t < every:
+            return self.present
+        self.t = now
+        try:
+            _, b = http(api + "/api/status", timeout=2)
+            st = json.loads(b)
+            last = st.get("last") or {}
+            v = lambda k: (last.get(k) or {}).get("v")
+            age = st.get("now", 0) - ((last.get("dist_cm") or {}).get("t") or 0)
+            self.present, self.why = self.decide(v("dist_cm"), v("energy_move"), v("energy_still"), age)
+        except Exception as e:  # noqa: BLE001
+            self.present, self.why = False, "radar status unavailable (%s)" % type(e).__name__
+        return self.present
+
+    def decide(self, dist, move, still, age):
+        if dist is None or age > 3:
+            return False, "no recent radar frame"
+        if dist > self.max_cm:
+            return False, "nearest target %d cm away" % dist
+        if (move or 0) < self.min_move and (still or 0) < self.min_still:
+            return False, "target at %d cm but too little energy" % dist
+        return True, "present at %d cm (move %d, still %d)" % (dist, move or 0, still or 0)
 
 
 def fg_over_note(img, bg, mem):
@@ -276,7 +344,7 @@ COLOURS = {"idle": (150, 150, 150), "seen": (0, 200, 255), "ready": (0, 220, 0),
            "covered": (0, 0, 255), "revealed": (255, 200, 0), "tapped": (255, 120, 0), "fire": (255, 0, 255)}
 
 
-def annotate(img, det, ncr, state, bg, scale=2):
+def annotate(img, det, ncr, state, bg, scale=2, hands=None, presence=None, finger=False):
     """The preview, twice the size, with what the watcher sees drawn on it: green = note found now, yellow dashed =
     the remembered note, red = moving foreground (your hand), and the gesture state."""
     out = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
@@ -308,8 +376,21 @@ def annotate(img, det, ncr, state, bg, scale=2):
         q = np.int32(np.array(det["corners"]) * scale)
         cv2.polylines(out, [q], True, (0, 220, 0), 2)
         _label(out, "note %s area %.2f" % (det["kind"], det["area"]), (int(q[:, 0].min()), int(q[:, 1].min()) - 6), (0, 220, 0))
+    for hand in hands or []:
+        pts = [(int(x * scale), int(y * scale)) for x, y in hand]
+        for a_, b_ in ((0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), (9, 10), (10, 11),
+                       (11, 12), (9, 13), (13, 14), (14, 15), (15, 16), (13, 17), (0, 17), (17, 18), (18, 19), (19, 20)):
+            cv2.line(out, pts[a_], pts[b_], (255, 160, 60), 1, cv2.LINE_AA)
+        for i in TIPS:
+            cv2.circle(out, pts[i], 6, (0, 0, 255) if finger else (255, 160, 60), -1)
+        _label(out, "fingertip ON note" if finger else "hand", (pts[8][0] + 8, pts[8][1] - 8),
+               (0, 0, 255) if finger else (255, 160, 60))
     c = COLOURS.get(state, (255, 255, 255))
     cv2.rectangle(out, (0, 0), (out.shape[1], 30), (0, 0, 0), -1)
+    if presence is not None:
+        cv2.rectangle(out, (0, out.shape[0] - 24), (out.shape[1], out.shape[0]), (0, 0, 0), -1)
+        _label(out, ("PRESENT  " if presence.present else "NOBODY PRESENT (no photos)  ") + presence.why,
+               (8, out.shape[0] - 7), (0, 220, 0) if presence.present else (0, 0, 255), 0.45)
     _label(out, state.upper(), (8, 22), c, 0.7)
     if ncr is not None and ncr.info:
         i = ncr.info
@@ -420,6 +501,12 @@ def main():
     cr = CoverReveal()
     ncr = NoteCoverReveal(min_area=a.min_area)
     tg = TapGesture()
+    pres = Presence()
+    try:
+        hands = Hands()
+    except Exception as e:  # noqa: BLE001
+        hands = None
+        print("hand model not available (%s): taps fall back to 'something over the note'" % e)
     use_tap = "tap" in a.gesture
     use_ncr = a.gesture in ("both", "reveal", "tap", "reveal+tap")      # tap needs the remembered note too
     tap_since = None
@@ -462,6 +549,11 @@ def main():
             trigger = "reveal" if rv == "fire" else "hold" if state == "fire" else None
             if rv != "idle" or a.gesture in ("reveal", "lens", "tap", "reveal+tap"):
                 state = rv
+            pres.update(api, now)
+            finger = None
+            if hands is not None:
+                hands.detect(img)
+                finger = hands.finger_on(ncr.mem)
             if use_tap:
                 fgo = fg_over_note(img, bg, ncr.mem)
                 try:
@@ -482,7 +574,7 @@ def main():
                             view.note(line)
                     elif e.get("type") == "knock" and view:
                         view.note("knock  peak %s  background %s" % (e.get("peak"), e.get("bg")))
-                tr = tg.frame(ncr, fgo, now)
+                tr = tg.frame(ncr, fgo, now, finger)
                 if tr in ("fire", "gave_up", "accepted", "rejected"):
                     print("  " + tg.msg)
                     if view:
@@ -491,6 +583,12 @@ def main():
                     trigger = "tap"
                 if tg.pending is not None:
                     state = "tapped"
+            if trigger and not pres.present:                # someone must be at the desk for any photo
+                msg = "would fire (%s) but nobody is present: %s" % (trigger, pres.why)
+                print("  " + msg)
+                if view:
+                    view.note(msg)
+                trigger = None
             # background for the hand overlay: follows the picture slowly, and only while nothing is covering the note
             blur = cv2.GaussianBlur(img, (7, 7), 0)
             if bg is None or bg.shape != blur.shape:
@@ -498,8 +596,9 @@ def main():
             elif ncr.state in ("idle", "seen", "ready") and ncr.info.get("moved", 99) < 3:
                 bg = cv2.addWeighted(blur, 0.2, bg, 0.8, 0)
             if view:
-                ok_, jpg = cv2.imencode(".jpg", annotate(img, det, ncr if use_ncr else None,
-                                                         "fire" if trigger else state, bg), [cv2.IMWRITE_JPEG_QUALITY, 80])
+                ok_, jpg = cv2.imencode(".jpg", annotate(img, det, ncr if use_ncr else None, "fire" if trigger else state, bg,
+                                                         hands=hands.points if hands else None, presence=pres,
+                                                         finger=bool(finger)), [cv2.IMWRITE_JPEG_QUALITY, 80])
                 view.frame, view.state = jpg.tobytes(), ("fire" if trigger else state)
             if a.debug_dir:
                 os.makedirs(a.debug_dir, exist_ok=True)
