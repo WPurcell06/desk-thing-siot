@@ -9,6 +9,7 @@ only (no learned profile), so the comparison is about the model.
 Readers (pass any number):
   ollama:<model>              local, through Ollama on this Mac, e.g. ollama:qwen2.5vl:7b
   claude:<model>[@effort]     Claude API (needs `ant auth login` or ANTHROPIC_API_KEY), e.g. claude:claude-opus-5-5@low
+  ...+ctx                     the same reader with context.md (who is writing: courses, people, shorthand)
   cf:<model>                  Cloudflare Workers AI (needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN),
                               e.g. cf:@cf/meta/llama-3.2-11b-vision-instruct
 
@@ -62,7 +63,9 @@ def cf_read(model, path, text):
 
 
 def run(reader, path, side, client):
-    """One reading: {"ok", "out", "seconds", "usage", "error"}."""
+    """One reading: {"ok", "out", "seconds", "usage", "error"}. A reader ending in +ctx also gets context.md."""
+    extract.USE_CONTEXT = reader.endswith("+ctx")
+    reader = reader.removesuffix("+ctx")
     kind, _, model = reader.partition(":")
     if kind == "ollama":
         extract.MODEL = reader

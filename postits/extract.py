@@ -194,6 +194,11 @@ def tidy_dates(out):
     return out
 
 
+CONTEXT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "context.md")
+CONTEXT = open(CONTEXT_FILE).read().strip() if os.path.exists(CONTEXT_FILE) else ""
+USE_CONTEXT = os.environ.get("POSTITS_CONTEXT", "1") != "0"     # who is writing: courses, people, shorthand (context.md)
+
+
 def read_one(client, path, side, profile_text, effort, crop=True):
     when = side.get("iso") or datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).isoformat()
     text = "Photo taken %s (capture date, for resolving relative dates). Transcribe the post-it." % when
@@ -201,6 +206,8 @@ def read_one(client, path, side, profile_text, effort, crop=True):
     if cropped and crop_info.get("source") != "full":
         text = text.replace("Photo taken", "Photo (cropped and straightened to the note) taken")
         path = cropped
+    if USE_CONTEXT and CONTEXT:
+        text = CONTEXT + "\n\n" + text
     if profile_text:
         text = profile_text + "\n\n" + text
     t0 = time.time()
