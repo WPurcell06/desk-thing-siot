@@ -54,6 +54,9 @@ Item rules: split the note into items in reading order. A heading is a title or 
 the top); items under it take it as their project. A to-do is an action; a note is information. Resolve relative due
 dates ("Thu", "tmrw") against the capture date given, but keep the original wording in `due`.
 
+No note: if the photo shows no post-it, or a blank one with nothing written, set is_postit accordingly and return an
+empty transcription, no lines and no items. Never invent text.
+
 Meaning rules: also say what the note is for and what the desk system should do with each item.
 - A heading or date at the top that names a day ("Mon", "Tues 15th", "tmrw") applies to every item under it: give those
   items that due_iso (the next such day on or after the capture date) even though the date is not written on their line.
@@ -174,6 +177,13 @@ def ollama_read(path, text):
     return PostIt.model_validate(d), out
 
 
+def empty_if_no_note(out):
+    """A reader that says there is no post-it must not also return text or items."""
+    if out.get("is_postit") is False:
+        out.update(transcription="", lines=[], items=[], for_date=None)
+    return out
+
+
 def tidy_dates(out):
     """Small local models sometimes return a full timestamp where a date is asked for: keep YYYY-MM-DD only."""
     import re
@@ -199,7 +209,7 @@ def read_one(client, path, side, profile_text, effort, crop=True):
             parsed, raw = ollama_read(path, text)
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": "ollama: %s" % e, "crop": crop_info, "model": MODEL}
-        return {"ok": True, "out": tidy_dates(parsed.model_dump()), "crop": crop_info, "model": MODEL, "seconds": round(time.time() - t0, 1),
+        return {"ok": True, "out": empty_if_no_note(tidy_dates(parsed.model_dump())), "crop": crop_info, "model": MODEL, "seconds": round(time.time() - t0, 1),
                 "usage": {"in": raw.get("prompt_eval_count"), "out": raw.get("eval_count")}}
     extra = {} if os.environ.get("POSTITS_NO_FALLBACK") else {
         "betas": ["server-side-fallback-2026-07-01"],
@@ -222,7 +232,7 @@ def read_one(client, path, side, profile_text, effort, crop=True):
     if resp.stop_reason == "refusal" or resp.parsed_output is None:
         out.update(ok=False, error="model returned %s" % resp.stop_reason)
     else:
-        out.update(ok=True, out=resp.parsed_output.model_dump())
+        out.update(ok=True, out=empty_if_no_note(resp.parsed_output.model_dump()))
     return out
 
 

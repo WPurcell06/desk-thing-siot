@@ -59,6 +59,12 @@ class T(unittest.TestCase):
         self.assertAlmostEqual(evaluate.level_acc(flat, lab), 0.5)
         self.assertEqual(evaluate.level_acc(lab, lab), 1)
 
+    def test_empty_note_scores_invention(self):
+        lab = {"transcription": "", "items": []}
+        self.assertEqual(evaluate.score({"transcription": "", "items": []}, lab)["invented"], 0)
+        s = evaluate.score({"transcription": "Tues 15th", "items": [{"kind": "todo", "text": "x", "action": "task"}]}, lab)
+        self.assertEqual((s["invented"], s["plan_f1"]), (1, 0))
+
     def test_error_rates(self):
         self.assertEqual(common.cer("abc", "abc"), 0)
         self.assertAlmostEqual(common.cer("abd", "abc"), 1 / 3)

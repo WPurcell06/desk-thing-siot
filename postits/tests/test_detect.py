@@ -111,6 +111,48 @@ class RevealTest(unittest.TestCase):
         self.assertNotIn("fire", out)
 
 
+class NoteCoverRevealTest(unittest.TestCase):
+    Q = [(100, 60), (220, 70), (210, 180), (95, 170)]
+
+    def run_seq(self, frames):
+        import watch
+        ncr = watch.NoteCoverReveal(remember_s=0.5, cover_s=0.2, settle_s=0.3)
+        out = []
+        for img, t in frames:
+            out.append(ncr.update(img, detect.find(img), t))
+        return out
+
+    def hand(self, img, x0=60, x1=260):
+        img = img.copy()
+        cv2.rectangle(img, (x0, 40), (x1, 200), (120, 150, 200), -1)      # skin-ish block over the note
+        return img
+
+    def test_cover_and_reveal_same_note_fires_once(self):
+        scene = note(desk(320, 240), self.Q)
+        seq = [(scene, 0.0), (scene, 0.3), (scene, 0.6), (scene, 0.8),              # seen -> remembered
+               (self.hand(scene), 1.0), (self.hand(scene), 1.3), (self.hand(scene), 1.6),  # covered
+               (scene, 1.9), (scene, 2.1), (scene, 2.3), (scene, 2.5)]            # revealed, settles, fires
+        out = self.run_seq(seq)
+        self.assertIn("ready", out)
+        self.assertIn("covered", out)
+        self.assertIn("revealed", out)
+        self.assertEqual(out.count("fire"), 1)
+
+    def test_note_removed_while_covered_does_not_fire(self):
+        scene, empty = note(desk(320, 240), self.Q), desk(320, 240)
+        seq = [(scene, 0.0), (scene, 0.3), (scene, 0.6), (scene, 0.8),
+               (self.hand(scene), 1.0), (self.hand(scene), 1.3), (self.hand(empty), 1.6),
+               (empty, 1.9), (empty, 2.2), (empty, 2.5)]
+        self.assertNotIn("fire", self.run_seq(seq))
+
+    def test_note_in_another_place_does_not_fire(self):
+        scene = note(desk(320, 240), self.Q)
+        moved = note(desk(320, 240), [(x + 0, y + 0) for x, y in [(10, 10), (90, 12), (88, 90), (8, 88)]])
+        seq = [(scene, 0.0), (scene, 0.3), (scene, 0.6), (scene, 0.8),
+               (self.hand(scene), 1.0), (self.hand(scene), 1.3), (moved, 1.6), (moved, 1.9), (moved, 2.2)]
+        self.assertNotIn("fire", self.run_seq(seq))
+
+
 class UprightTest(unittest.TestCase):
     def note(self):
         img = np.zeros((600, 600, 3), np.uint8) + np.array((150, 230, 245), np.uint8)

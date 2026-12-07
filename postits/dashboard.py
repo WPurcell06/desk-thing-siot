@@ -192,12 +192,13 @@ class State:
         for arm in ARMS:
             rs = [r for r in rows if r["arm"] == arm]
             if rs:
-                means[arm] = {k: round(statistics.mean(r[k] for r in rs), 3) for k in ("cer", "wer", "exact_lines", "kind_acc", "done_acc", "due_acc", "action_acc", "plan_f1")}
+                means[arm] = {k: (round(statistics.mean(r[k] for r in rs if k in r), 3) if any(k in r for r in rs) else None)
+                              for k in ("cer", "wer", "exact_lines", "kind_acc", "done_acc", "due_acc", "action_acc", "plan_f1", "invented")}
                 means[arm]["n"] = len(rs)
         # learning curve: personal CER grouped by how many labels its profile was built from
         curve = {}
         for r in rows:
-            if r["arm"] == "personal":
+            if r["arm"] == "personal" and "cer" in r:
                 curve.setdefault(r["profile_labels"], []).append(r["cer"])
         curve = [[k, round(statistics.mean(v), 3), len(v)] for k, v in sorted(curve.items())]
         return {"n_labels": len(labels), "means": means, "curve": curve,

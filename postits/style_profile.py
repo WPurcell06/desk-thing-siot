@@ -103,7 +103,9 @@ def as_prompt(p):
     for i, e in enumerate(p["examples"], 1):
         parts.append("Example %d, their own transcription:\n%s\nHow they split it into items: %s" % (
             i, e["transcription"], json.dumps(e["items"], ensure_ascii=False)))
-    parts.append("Use this only to resolve what the handwriting leaves ambiguous; always transcribe what is actually written.")
+    parts.append("Use this only to resolve what the handwriting leaves ambiguous; always transcribe what is actually written. "
+                 "The examples are other notes, not this one: never copy their words. If this photo shows no note, or a "
+                 "blank one, the answer is empty whatever the profile says.")
     return "\n\n".join(parts)
 
 

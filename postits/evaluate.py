@@ -85,6 +85,14 @@ def section_acc(pred_items, lab_items):
 
 
 def score(pred, lab):
+    if not lab.get("transcription", "").strip() and not lab.get("items"):
+        # nothing on the note (or no note): the only question is whether the reader invented something
+        made_up = bool(pred.get("transcription", "").strip() or pred.get("items"))
+        return {"invented": float(made_up), "plan_f1": 0.0 if any(action_of(i) in ("task", "event") for i in pred.get("items", [])) else 1.0}
+    return _score(pred, lab)
+
+
+def _score(pred, lab):
     t_lines = [norm(x) for x in lab["transcription"].splitlines() if x.strip()]
     p_lines = set(norm(x) for x in pred["transcription"].splitlines() if x.strip())
     pi, ti = pred.get("items", []), lab.get("items", [])
@@ -144,8 +152,8 @@ def main():
     for arm in ("baseline", "personal"):
         rs = [r for r in rows if r["arm"] == arm]
         if rs:
-            print("%-9s %4d  " % (arm, len(rs)) + "  ".join("%14.3f" % statistics.mean(r[k] for r in rs) for k in keys))
-    both = {r["file"] for r in rows if r["arm"] == "baseline"} & {r["file"] for r in rows if r["arm"] == "personal"}
+            print("%-9s %4d  " % (arm, len(rs)) + "  ".join(("%14.3f" % statistics.mean(r[k] for r in rs if k in r)) if any(k in r for r in rs) else "%14s" % "-" for k in keys))
+    both = {r["file"] for r in rows if r["arm"] == "baseline" and "cer" in r} & {r["file"] for r in rows if r["arm"] == "personal" and "cer" in r}
     if both:
         d = [next(r["cer"] for r in rows if r["file"] == f and r["arm"] == "personal") -
              next(r["cer"] for r in rows if r["file"] == f and r["arm"] == "baseline") for f in both]

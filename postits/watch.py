@@ -4,8 +4,11 @@
 # ///
 """Gesture capture, two gestures (either works unless --gesture picks one):
   hold     hold a post-it up to the camera and keep it still (~1.2 s)
-  reveal   cover the lens with your hand (~0.4 s), then take it away: the photo is taken once the picture has settled
-           (good for a note stuck where the servo is aimed: no need to pick it up)
+  reveal   with a note in view, cover it with your hand, then take your hand away: when the same note is back in
+           about the same place and the picture is still, the photo is taken (good for a note stuck where the servo is
+           aimed: no need to pick it up)
+  lens     the older gesture: cover the whole lens, then uncover it
+--view (on by default, http://127.0.0.1:8793) shows the live preview with what the watcher sees drawn on it.
 
 Runs on the Mac or NAS, not on the Pi. It pulls the recorder's low-res preview (QVGA, ~4 fps), finds the post-it with
 OpenCV (detect.py), and when the same note has been held steady for --hold seconds it asks the recorder for a full-res
@@ -109,6 +112,208 @@ class CoverReveal:
         return "idle"
 
 
+class NoteCoverReveal:
+    """The note gesture: a post-it is in view, a hand covers it, the hand comes away and the SAME note is in about the
+    same place: take the photo. States, in order:
+      idle      no note in view
+      seen      a note is in view; it must stay put for remember_s before we trust it
+      ready     note remembered (its outline and colour); now waiting for a hand to cover it
+      covered   less than cover_frac of the remembered outline still shows the note's colour, for at least cover_s
+      revealed  the note's colour is back over reveal_frac of the outline and a note is found in the same place
+                (overlap >= same_iou); waits settle_s of a still picture, then
+      fire      take the photo, then back to ready (cover and reveal again for another photo)
+    A cover that lasts longer than max_cover_s, or a note that moves while 'seen', starts over."""
+
+    def __init__(self, remember_s=0.6, cover_s=0.25, cover_frac=0.55, reveal_frac=0.8, same_iou=0.6, settle_s=0.4,
+                 max_cover_s=8.0, min_area=0.03):
+        self.remember_s, self.cover_s, self.cover_frac, self.reveal_frac = remember_s, cover_s, cover_frac, reveal_frac
+        self.same_iou, self.settle_s, self.max_cover_s, self.min_area = same_iou, settle_s, max_cover_s, min_area
+        self.state, self.t, self.mem, self.hue, self.base = "idle", 0.0, None, None, 1.0
+        self.cand, self.prev, self.still_since, self.info = None, None, None, {}
+
+    @staticmethod
+    def _poly_mask(shape, corners):
+        m = np.zeros(shape[:2], np.uint8)
+        cv2.fillPoly(m, [np.int32(corners)], 255)
+        return m
+
+    @staticmethod
+    def iou(a, b, shape):
+        ma, mb = NoteCoverReveal._poly_mask(shape, a) > 0, NoteCoverReveal._poly_mask(shape, b) > 0
+        u = np.count_nonzero(ma | mb)
+        return np.count_nonzero(ma & mb) / u if u else 0.0
+
+    def _note_pixels(self, hsv):
+        """Pixels with the remembered note's colour (hue within 10, saturated, not black)."""
+        hh = hsv[..., 0].astype(np.int16)
+        dh = np.minimum(np.abs(hh - self.hue), 180 - np.abs(hh - self.hue))
+        return (dh <= 10) & (hsv[..., 1] >= 50) & (hsv[..., 2] >= 50)
+
+    def coverage(self, hsv):
+        """Share of the remembered outline that still shows the note's colour, relative to when it was remembered."""
+        m = self._poly_mask(hsv.shape, self.mem) > 0
+        n = np.count_nonzero(m)
+        return (np.count_nonzero(self._note_pixels(hsv) & m) / n / self.base) if n else 0.0
+
+    def update(self, img, det, now):
+        """img: BGR frame, det: detect.find(img). Returns the state ('fire' once per gesture)."""
+        hsv = cv2.cvtColor(cv2.GaussianBlur(img, (5, 5), 0), cv2.COLOR_BGR2HSV)
+        g = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (80, 60), interpolation=cv2.INTER_AREA).astype(np.float32)
+        moved = float(np.mean(np.abs(g - self.prev))) if self.prev is not None else 99.0
+        self.prev = g
+        ok = det is not None and det["area"] >= self.min_area
+        cov = self.coverage(hsv) if self.mem is not None else None
+        same = self.iou(det["corners"], self.mem, img.shape) if (ok and self.mem is not None) else 0.0
+        self.info = {"coverage": cov, "same": same, "moved": moved, "for": (now - self.t) if self.t else 0.0}
+        st = self.state
+        if st in ("idle", "seen"):
+            if not ok:
+                self.state, self.cand = "idle", None
+            elif self.cand is None or self.iou(det["corners"], self.cand, img.shape) < 0.8:
+                self.state, self.cand, self.t = "seen", det["corners"], now      # new or moved: start the clock
+            elif now - self.t >= self.remember_s:
+                self.mem, self.cand = det["corners"], None
+                m = self._poly_mask(img.shape, self.mem) > 0
+                self.hue = int(np.median(hsv[..., 0][m]))
+                self.base = max(0.2, np.count_nonzero(self._note_pixels(hsv) & m) / max(1, np.count_nonzero(m)))
+                self.state, self.t = "ready", now
+        elif st == "ready":
+            if cov < self.cover_frac:
+                self.state, self.t = "covering", now
+            elif ok and same < self.same_iou and moved < 4:                     # the note was moved: learn it again
+                self.state, self.cand, self.mem, self.t = "seen", det["corners"], None, now
+            elif not ok and cov < 0.2:
+                self.state, self.mem = "idle", None
+        elif st == "covering":                                                   # must stay covered for cover_s
+            if cov >= self.cover_frac:
+                self.state = "ready"
+            elif now - self.t >= self.cover_s:
+                self.state = "covered"
+        elif st == "covered":
+            if cov >= self.reveal_frac and ok and same >= self.same_iou:
+                self.state, self.t, self.still_since = "revealed", now, None
+            elif now - self.t > self.max_cover_s:
+                self.state, self.mem = "idle", None                              # covered for ages: give up
+        elif st == "revealed":
+            if cov < self.cover_frac:
+                self.state, self.t = "covered", now                               # hand came back
+            elif moved < 4.0:
+                self.still_since = self.still_since or now
+                if now - self.still_since >= self.settle_s:
+                    self.state, self.t = "ready", now
+                    return "fire"
+            else:
+                self.still_since = None
+        return self.state
+
+
+STEPS = [("seen", "1 note in view"), ("ready", "2 remembered"), ("covered", "3 hand covers"),
+         ("revealed", "4 hand away, same note"), ("fire", "5 snap")]
+COLOURS = {"idle": (150, 150, 150), "seen": (0, 200, 255), "ready": (0, 220, 0), "covering": (0, 120, 255),
+           "covered": (0, 0, 255), "revealed": (255, 200, 0), "fire": (255, 0, 255)}
+
+
+def annotate(img, det, ncr, state, bg, scale=2):
+    """The preview, twice the size, with what the watcher sees drawn on it: green = note found now, yellow dashed =
+    the remembered note, red = moving foreground (your hand), and the gesture state."""
+    out = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
+    hand = None
+    if bg is not None:
+        d = cv2.absdiff(cv2.GaussianBlur(img, (7, 7), 0), bg).max(axis=2)
+        hand = cv2.morphologyEx((d > 40).astype(np.uint8) * 255, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        cnts, _ = cv2.findContours(hand, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cnts = [c for c in cnts if cv2.contourArea(c) > 0.01 * img.shape[0] * img.shape[1]]
+        if cnts:
+            tint = out.copy()
+            cv2.drawContours(tint, [c * scale for c in cnts], -1, (0, 0, 255), -1)
+            out = cv2.addWeighted(tint, 0.35, out, 0.65, 0)
+            big = max(cnts, key=cv2.contourArea)
+            cv2.drawContours(out, [big * scale], -1, (0, 0, 255), 2)
+            x, y, _, _ = cv2.boundingRect(big)
+            _label(out, "hand / motion", (x * scale, y * scale + 18), (0, 0, 255))
+    if ncr is not None and ncr.mem is not None:
+        q = np.int32(np.array(ncr.mem) * scale)
+        for i in range(4):
+            a, b = q[i], q[(i + 1) % 4]
+            n = max(1, int(np.linalg.norm(b - a) / 12))
+            for k in range(0, n, 2):
+                cv2.line(out, tuple(a + (b - a) * k // n), tuple(a + (b - a) * (k + 1) // n), (0, 255, 255), 2)
+        cov = ncr.info.get("coverage")
+        _label(out, "remembered note  colour %.0f%%" % (100 * cov) if cov is not None else "remembered note",
+               (int(q[:, 0].min()), int(q[:, 1].max()) + 18), (0, 255, 255))
+    if det:
+        q = np.int32(np.array(det["corners"]) * scale)
+        cv2.polylines(out, [q], True, (0, 220, 0), 2)
+        _label(out, "note %s area %.2f" % (det["kind"], det["area"]), (int(q[:, 0].min()), int(q[:, 1].min()) - 6), (0, 220, 0))
+    c = COLOURS.get(state, (255, 255, 255))
+    cv2.rectangle(out, (0, 0), (out.shape[1], 30), (0, 0, 0), -1)
+    _label(out, state.upper(), (8, 22), c, 0.7)
+    if ncr is not None and ncr.info:
+        i = ncr.info
+        _label(out, "colour %s  same place %.0f%%  motion %.1f  %.1fs" % (
+            "-" if i.get("coverage") is None else "%.0f%%" % (100 * i["coverage"]), 100 * i.get("same", 0),
+            min(99, i.get("moved", 0)), i.get("for", 0)), (150, 21), (255, 255, 255), 0.45)
+    return out
+
+
+def _label(img, text, org, colour, size=0.5):
+    cv2.putText(img, text, org, cv2.FONT_HERSHEY_SIMPLEX, size, (0, 0, 0), 4, cv2.LINE_AA)
+    cv2.putText(img, text, org, cv2.FONT_HERSHEY_SIMPLEX, size, colour, 1, cv2.LINE_AA)
+
+
+VIEW_HTML = """<!doctype html><meta charset=utf-8><title>Post-it gesture view</title>
+<style>body{font:14px system-ui;background:#111;color:#ddd;margin:16px}img{max-width:100%%;border:1px solid #333}
+.steps span{display:inline-block;padding:4px 10px;margin:0 4px 8px 0;border-radius:12px;background:#222;color:#777}
+.steps span.on{background:#2a6;color:#fff}.steps span.done{background:#264;color:#cfc}
+pre{background:#000;padding:8px;height:220px;overflow:auto;font-size:12px}</style>
+<h3>Post-it gesture: note in view, hand covers it, hand away, same note: snap</h3>
+<div class=steps id=steps></div><img id=f src="/frame.jpg"><pre id=log></pre>
+<script>
+const STEPS=%s;
+async function tick(){
+  document.getElementById('f').src='/frame.jpg?'+Date.now();
+  try{const s=await (await fetch('/state')).json();
+    const i=STEPS.findIndex(x=>x[0]==s.state);
+    document.getElementById('steps').innerHTML=STEPS.map((x,k)=>`<span class="${k==i?'on':k<i?'done':''}">${x[1]}</span>`).join('');
+    document.getElementById('log').textContent=s.log.slice().reverse().join('\\n');}catch(e){}
+  setTimeout(tick,250);}
+tick();
+</script>"""
+
+
+class View:
+    """A tiny local web page (default http://127.0.0.1:8793) with the annotated preview, the steps and a state log."""
+
+    def __init__(self, port):
+        import http.server
+        import threading
+        self.frame, self.state, self.log = b"", "idle", []
+        view = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path.startswith("/frame.jpg"):
+                    body, ct = view.frame, "image/jpeg"
+                elif self.path.startswith("/state"):
+                    body, ct = json.dumps({"state": view.state, "log": view.log[-60:]}).encode(), "application/json"
+                else:
+                    body, ct = (VIEW_HTML % json.dumps(STEPS)).encode(), "text/html; charset=utf-8"
+                self.send_response(200)
+                self.send_header("Content-Type", ct)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def note(self, line):
+        self.log.append(time.strftime("%H:%M:%S ") + line)
+
+
 def http(url, method="GET", timeout=40):
     req = urllib.request.Request(url, method=method)
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -135,7 +340,8 @@ def main():
     ap.add_argument("--hold", type=float, default=1.2, help="seconds the note must be held still")
     ap.add_argument("--move", type=float, default=0.03, help="max corner movement per frame, as a share of the frame")
     ap.add_argument("--min-area", type=float, default=0.04, help="smallest note, as a share of the preview frame")
-    ap.add_argument("--gesture", choices=["both", "hold", "reveal"], default="both")
+    ap.add_argument("--gesture", choices=["both", "hold", "reveal", "lens"], default="both", help="both = hold + reveal")
+    ap.add_argument("--view", type=int, default=8793, help="port of the live debug page (0: off)")
     ap.add_argument("--dry-run", action="store_true", help="detect only, never take a photo")
     ap.add_argument("--debug-dir", help="save each preview with the detected outline here")
     a = ap.parse_args()
@@ -148,9 +354,15 @@ def main():
         api = a.api or "http://127.0.0.1:8765"
     st = Steady(a.hold, a.move, a.min_area)
     cr = CoverReveal()
-    how = {"both": "hold a post-it still for %.1f s, or cover the lens and reveal" % a.hold,
-           "hold": "hold a post-it still for %.1f s" % a.hold, "reveal": "cover the lens, then reveal"}[a.gesture]
+    ncr = NoteCoverReveal(min_area=a.min_area)
+    how = {"both": "hold a post-it still for %.1f s, or cover the note with your hand and reveal it" % a.hold,
+           "hold": "hold a post-it still for %.1f s" % a.hold, "reveal": "cover the note with your hand, then reveal it",
+           "lens": "cover the lens, then reveal"}[a.gesture]
     print("watching %s  (%s%s)" % (api, how, ", dry run" if a.dry_run else ""))
+    view = View(a.view) if a.view else None
+    if view:
+        print("live view: http://127.0.0.1:%d" % a.view)
+    bg = None
     last_state, shots = None, 0
     try:
         http(api + "/api/cam/preview?on=1", "POST", 5)
@@ -170,19 +382,40 @@ def main():
             h, w = img.shape[:2]
             det = detect.find(img)
             now = time.time()
-            rv = cr.update(img, now) if a.gesture in ("both", "reveal") else "idle"
+            rv = "idle"
+            if a.gesture == "lens":
+                rv = cr.update(img, now)
+            elif a.gesture in ("both", "reveal"):
+                rv = ncr.update(img, det, now)
             state = st.update(det, (w, h), now) if a.gesture in ("both", "hold") else "none"
             trigger = "reveal" if rv == "fire" else "hold" if state == "fire" else None
-            if rv in ("covered", "armed", "settling"):
+            if rv != "idle" or a.gesture in ("reveal", "lens"):
                 state = rv
+            # background for the hand overlay: follows the picture slowly, and only while nothing is covering the note
+            blur = cv2.GaussianBlur(img, (7, 7), 0)
+            if bg is None or bg.shape != blur.shape:
+                bg = blur.copy()
+            elif ncr.state in ("idle", "seen", "ready") and ncr.info.get("moved", 99) < 3:
+                bg = cv2.addWeighted(blur, 0.2, bg, 0.8, 0)
+            if view:
+                ok_, jpg = cv2.imencode(".jpg", annotate(img, det, ncr if a.gesture in ("both", "reveal") else None,
+                                                         "fire" if trigger else state, bg), [cv2.IMWRITE_JPEG_QUALITY, 80])
+                view.frame, view.state = jpg.tobytes(), ("fire" if trigger else state)
             if a.debug_dir:
                 os.makedirs(a.debug_dir, exist_ok=True)
                 cv2.imwrite(os.path.join(a.debug_dir, "%d.jpg" % int(time.time() * 10)), detect.overlay(img, det))
             if state != last_state:
-                print("  %-8s %s" % (state, "" if det is None else "area %.2f score %.2f" % (det["area"], det["score"])))
+                line = "%-8s %s" % (state, "" if det is None else "note area %.2f score %.2f" % (det["area"], det["score"]))
+                if ncr.info.get("coverage") is not None:
+                    line += "  colour %.0f%% same place %.0f%%" % (100 * ncr.info["coverage"], 100 * ncr.info["same"])
+                print("  " + line)
+                if view:
+                    view.note(line)
                 last_state = state
             if trigger:
                 print("  fire     (%s)" % trigger)
+                if view:
+                    view.note("FIRE (%s)%s" % (trigger, " dry run, no photo" if a.dry_run else ""))
                 st.armed = False                            # one photo per gesture, whichever fired
             if trigger and not a.dry_run:
                 params = {"tag": "postit", "trigger": trigger}
@@ -197,6 +430,8 @@ def main():
                 if r.get("ok"):
                     shots += 1
                     print("📸 %s (%dx%d, %d KB) · next: take the note away, or cover and reveal again" % (r["file"], r["w"], r["h"], r["bytes"] // 1024))
+                    if view:
+                        view.note("photo %s" % r["file"])
                 else:
                     print("snap failed: %s" % r.get("error"))
                     st.armed = True
