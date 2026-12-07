@@ -211,37 +211,58 @@ class NoteCoverReveal:
 
 
 class TapGesture:
-    """Double tap on the note. It only counts when the mic and the camera agree at the same moment: the mic hears the
-    double knock (time t), and in a preview frame within +-window_s of t a finger is over the remembered note (a share
-    >= over_frac of the note's outline differs from the background). The decision waits until frames up to t+window_s
-    have been seen. Then the photo is taken once the hand has gone (colour back, picture still), at most wait_s later."""
+    """Double tap on the note. It only counts when the mic and the camera agree: the mic hears the double knock (time t)
+    and a preview frame from t - pre_s to t + post_s shows a hand on the remembered note. The window leans late because
+    the preview lags the sound (frame fetch + USB + the radar lines in between): the decision waits until t + post_s.
+    Camera evidence, strongest first:
+      finger  a MediaPipe fingertip inside the note (outline grown a little)
+      hand    any MediaPipe hand point inside the note
+      shape   something new over the note (fg_over >= over_frac) that was NOT there just before (pre-tap frames): a
+              finger the hand model missed (it needs most of a hand in view), but not a mug that sits on the note.
+    Then the photo is taken once the hand has gone (colour back, picture still), at most wait_s later."""
 
-    def __init__(self, window_s=0.6, settle_s=0.3, wait_s=5.0, over_frac=0.03):
-        self.window_s, self.settle_s, self.wait_s, self.over_frac = window_s, settle_s, wait_s, over_frac
-        self.hist = collections.deque(maxlen=40)          # (t, share of the note covered by the finger)
-        self.cand, self.pending, self.still_since, self.msg = None, None, None, ""
+    def __init__(self, window_s=None, pre_s=0.5, post_s=1.2, settle_s=0.3, wait_s=5.0, over_frac=0.03):
+        if window_s is not None:                            # old symmetric form (tests)
+            pre_s = post_s = window_s
+        self.pre_s, self.post_s, self.settle_s, self.wait_s, self.over_frac = pre_s, post_s, settle_s, wait_s, over_frac
+        self.window_s = post_s
+        self.hist = collections.deque(maxlen=80)          # (t, finger, hand, fg_over)
+        self.cand, self.pending, self.still_since, self.msg, self.evidence = None, None, None, "", None
 
-    def frame(self, ncr, fg_over, now, finger=None):
-        """Every preview frame. finger: a fingertip is on the note (hand model); without it, fg_over >= over_frac
-        stands in. Returns 'accepted' / 'rejected' (a tap was just decided), 'fire', 'gave_up', 'waiting' or None."""
-        on = (fg_over >= self.over_frac) if finger is None else bool(finger)
+    def frame(self, ncr, fg_over, now, finger=None, hand=None):
+        """Every preview frame. finger / hand: from the hand model (None = no model: fg_over alone decides).
+        Returns 'accepted' / 'rejected' (a tap was just decided), 'fire', 'gave_up', 'waiting' or None."""
         if ncr.mem is not None:
-            self.hist.append((now, 1.0 if on else 0.0))
-        if self.cand is not None and now >= self.cand + self.window_s:
+            self.hist.append((now, finger, hand, fg_over))
+        if self.cand is not None and now >= self.cand + self.post_s:
             t = self.cand
-            near = [f for ts, f in self.hist if abs(ts - t) <= self.window_s]
             self.cand = None
             if ncr.mem is None:
                 self.msg = "tap heard, but no note in view: ignored"
                 return "rejected"
-            if not near or max(near) < 0.5:
-                self.msg = "tap heard, but no fingertip on the note within %.1f s of it: ignored" % self.window_s
+            near = [h for h in self.hist if t - self.pre_s <= h[0] <= t + self.post_s]
+            before = [h for h in self.hist if t - self.pre_s - 1.5 <= h[0] < t - self.pre_s]
+            ev = None
+            if any(h[1] for h in near):
+                ev = "fingertip"
+            elif any(h[2] for h in near):
+                ev = "hand"
+            elif before and max(h[3] for h in near or [(0, 0, 0, 0)]) >= self.over_frac and \
+                    sum(h[3] for h in before) / len(before) < self.over_frac / 2:
+                ev = "shape over the note"
+            elif finger is None and hand is None and any(h[3] >= self.over_frac for h in near) and not before:
+                ev = "shape over the note"                  # no hand model and no history: plain foreground test
+            if ev is None:
+                self.msg = "tap heard, but nothing on the note from %.1f s before to %.1f s after it (%d frames): ignored" % (
+                    self.pre_s, self.post_s, len(near))
                 return "rejected"
+            self.evidence = ev
             self.pending, self.still_since = now, None
-            self.msg = "tap tap with a fingertip on the note: waiting for your hand to go"
+            self.msg = "tap tap with a %s on the note: waiting for your hand to go" % ev
             return "accepted"
         if self.pending is None:
             return None
+        on = bool(finger) or bool(hand)
         cov = ncr.info.get("coverage")
         if now - self.pending > self.wait_s:
             self.pending, self.msg = None, "tap: hand never left the note, no photo"
@@ -256,7 +277,7 @@ class TapGesture:
         return "waiting"
 
     def tap(self, t):
-        """The mic heard a double tap at t (this machine's clock). Decided by frame() once t + window_s has passed."""
+        """The mic heard a double tap at t (this machine's clock). Decided by frame() once t + post_s has passed."""
         self.cand = t
 
 
@@ -293,6 +314,17 @@ class Hands:
         q = (c + (q - c) * (1 + grow)).astype(np.float32)
         return any(cv2.pointPolygonTest(q.reshape(-1, 1, 2), (float(x), float(y)), False) >= 0
                    for hand in self.points for i, (x, y) in enumerate(hand) if i in TIPS)
+
+
+    def hand_on(self, mem, grow=0.25):
+        """True if any hand point is inside the note (grown by `grow`)."""
+        if mem is None or not self.points:
+            return False
+        q = np.array(mem, np.float32)
+        c = q.mean(axis=0)
+        q = (c + (q - c) * (1 + grow)).astype(np.float32)
+        return any(cv2.pointPolygonTest(q.reshape(-1, 1, 2), (float(x), float(y)), False) >= 0
+                   for hand in self.points for (x, y) in hand)
 
 
 class Presence:
@@ -450,7 +482,7 @@ tick();
 </script>"""
 
 
-def tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now):
+def tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now, hand_on=None):
     """The tap process as a checklist for the live view's panel: each step ok / act (happening now) / bad / wait."""
     note = det is not None or ncr.mem is not None
     ready = ncr.mem is not None
@@ -461,7 +493,8 @@ def tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now):
         {"name": "Ready (note remembered)", "s": "ok" if ready else ("act" if note else "wait"),
          "sub": "" if ready else "hold it still for a moment" if note else ""},
         {"name": "Someone present (radar)", "s": "ok" if pres.present else "bad", "sub": pres.why or ""},
-        {"name": "Fingertip on the note", "s": "ok" if finger else "wait", "sub": "camera sees a fingertip now" if finger else ""},
+        {"name": "Hand on the note", "s": "ok" if (finger or hand_on) else "wait",
+         "sub": "fingertip seen now" if finger else "hand seen now" if hand_on else "checked from %.1f s before to %.1f s after a tap" % (tg.pre_s, tg.post_s)},
         {"name": "Tap tap heard (mic)", "s": "ok" if heard else "wait",
          "sub": "%.1f s ago" % (now - last_tap) if last_tap is not None and now - last_tap < 30 else ""},
         {"name": "Tap confirmed (finger + sound together)", "s": "wait", "sub": ""},
@@ -469,7 +502,7 @@ def tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now):
         {"name": "Photo taken", "s": "wait", "sub": ""},
     ]
     if tg.cand is not None:
-        steps[5].update(s="act", sub="checking frames around the tap")
+        steps[5].update(s="act", sub="checking frames around the tap (camera lags the sound)")
     elif tg.pending is not None:
         steps[5]["s"] = "ok"
         steps[6].update(s="act", sub="lift your hand off the note")
@@ -567,6 +600,8 @@ def main():
     ap.add_argument("--gesture", choices=["both", "hold", "reveal", "tap", "reveal+tap", "lens"], default="reveal+tap",
                     help="both = hold + reveal")
     ap.add_argument("--view", type=int, default=8793, help="port of the live debug page (0: off)")
+    ap.add_argument("--mic-thr", type=int, default=1500, help="knock peak floor sent to the device at start (0: leave it)")
+    ap.add_argument("--mic-ratio", type=int, default=50, help="knock must be ratio/10 x the background")
     ap.add_argument("--dry-run", action="store_true", help="detect only, never take a photo")
     ap.add_argument("--debug-dir", help="save each preview with the detected outline here")
     ap.add_argument("--collect", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fingers"),
@@ -584,6 +619,7 @@ def main():
     cr = CoverReveal()
     ncr = NoteCoverReveal(min_area=a.min_area)
     tg = TapGesture()
+    tapclips = collections.deque(maxlen=40)                  # (t, jpg) of the last few seconds, saved per tap decision
     pres = Presence()
     try:
         hands = Hands()
@@ -606,6 +642,12 @@ def main():
     last_tap, last_res = None, None
     try:
         http(api + "/api/cam/preview?on=1", "POST", 5)
+        if use_tap and a.mic_thr:
+            try:                                            # the knock threshold lives on the device; set ours each start
+                http(api + "/api/cam/mic?" + urllib.parse.urlencode({"cmd": "thr %d %d" % (a.mic_thr, a.mic_ratio)}), "POST", 5)
+                print("mic knock threshold %d, %.1fx background" % (a.mic_thr, a.mic_ratio / 10))
+            except (urllib.error.URLError, OSError) as e:
+                print("could not set the mic threshold: %s" % e)
         while True:
             try:
                 code, body = http(api + "/api/cam/frame.jpg", timeout=5)
@@ -634,10 +676,11 @@ def main():
             if rv != "idle" or a.gesture in ("reveal", "lens", "tap", "reveal+tap"):
                 state = rv
             pres.update(api, now)
-            finger = None
+            finger = hand_on = None
             if hands is not None:
                 hands.detect(img)
                 finger = hands.finger_on(ncr.mem)
+                hand_on = hands.hand_on(ncr.mem)
                 if a.collect and (hands.points or now - last_neg > 5.0):     # every hand frame, a negative every 5 s
                     last_neg = now if not hands.points else last_neg
                     day = time.strftime("%Y%m%d")
@@ -678,7 +721,17 @@ def main():
                             view.note(line)
                     elif e.get("type") == "knock" and view:
                         view.note("knock  peak %s  background %s" % (e.get("peak"), e.get("bg")))
-                tr = tg.frame(ncr, fgo, now, finger)
+                tapclips.append((now, body))
+                tr = tg.frame(ncr, fgo, now, finger, hand_on)
+                if tr in ("accepted", "rejected") and a.collect:   # keep the frames around each tap: review + training
+                    d = os.path.join(a.collect, "taps", time.strftime("%Y%m%d-%H%M%S") + "-" + tr)
+                    os.makedirs(d, exist_ok=True)
+                    for ts, jb in tapclips:
+                        if now - ts <= 3.5:
+                            with open(os.path.join(d, "%d.jpg" % int(ts * 1000)), "wb") as fh:
+                                fh.write(jb)
+                    with open(os.path.join(d, "decision.json"), "w") as fh:
+                        json.dump({"result": tr, "msg": tg.msg, "evidence": tg.evidence, "at": now}, fh)
                 if tr in ("fire", "gave_up", "accepted", "rejected"):
                     last_res = (tr, tg.msg, now)
                     print("  " + tg.msg)
@@ -689,7 +742,7 @@ def main():
                 if tg.pending is not None:
                     state = "tapped"
             if view and use_tap:
-                view.pipe = tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now)
+                view.pipe = tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now, hand_on)
             if trigger and not pres.present:                # someone must be at the desk for any photo
                 msg = "would fire (%s) but nobody is present: %s" % (trigger, pres.why)
                 print("  " + msg)

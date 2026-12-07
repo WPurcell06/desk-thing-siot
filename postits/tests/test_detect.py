@@ -191,6 +191,37 @@ class TapGestureTest(unittest.TestCase):
         self.assertIn("rejected", out)
         self.assertNotIn("fire", out)
 
+    def test_finger_seen_late_because_the_preview_lags_still_counts(self):
+        import watch
+        ncr = watch.NoteCoverReveal(remember_s=0.3)
+        scene = note(desk(320, 240), self.Q)
+        for t in (0.0, 0.2, 0.4, 0.6):
+            ncr.update(scene, detect.find(scene), t)
+        tg = watch.TapGesture()                                  # default: 0.5 s before, 1.2 s after
+        tg.tap(1.0)
+        out = [tg.frame(ncr, 0.0, t, finger=f, hand=f) for t, f in ((0.9, False), (1.3, False), (1.9, True), (2.3, False))]
+        self.assertIn("accepted", out)
+
+    def test_new_shape_over_the_note_counts_but_a_mug_that_was_already_there_does_not(self):
+        import watch
+        ncr = watch.NoteCoverReveal(remember_s=0.3)
+        scene = note(desk(320, 240), self.Q)
+        for t in (0.0, 0.2, 0.4, 0.6):
+            ncr.update(scene, detect.find(scene), t)
+        tg = watch.TapGesture()
+        for t, fg in [(t, 0.0) for t in (-1.0, -0.8)]:
+            tg.frame(ncr, fg, t, finger=False, hand=False)
+        tg.tap(1.0)
+        out = [tg.frame(ncr, fg, t, finger=False, hand=False) for t, fg in ((1.2, 0.2), (2.3, 0.0))]
+        self.assertIn("accepted", out)
+        self.assertEqual(tg.evidence, "shape over the note")
+        tg2 = watch.TapGesture()
+        for t in (-1.0, -0.8):
+            tg2.frame(ncr, 0.2, t, finger=False, hand=False)       # already covered before the tap
+        tg2.tap(1.0)
+        out2 = [tg2.frame(ncr, 0.2, t, finger=False, hand=False) for t in (1.2, 2.3)]
+        self.assertIn("rejected", out2)
+
     def test_tap_without_a_note_is_ignored(self):
         import watch
         ncr = watch.NoteCoverReveal()
