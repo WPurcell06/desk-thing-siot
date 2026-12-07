@@ -128,6 +128,8 @@ class State:
                 if self.pi and (tun is None or tun.poll() is not None):
                     import watch
                     tun = watch.tunnel(self.pi, 18766)
+                    import atexit
+                    atexit.register(tun.terminate)
                     api = "http://127.0.0.1:18766"
                 elif not self.pi:
                     api = "http://127.0.0.1:8765"
