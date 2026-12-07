@@ -409,8 +409,17 @@ VIEW_HTML = """<!doctype html><meta charset=utf-8><title>Post-it gesture view</t
 <style>body{font:14px system-ui;background:#111;color:#ddd;margin:16px}img{max-width:100%%;border:1px solid #333}
 .steps span{display:inline-block;padding:4px 10px;margin:0 4px 8px 0;border-radius:12px;background:#222;color:#777}
 .steps span.on{background:#2a6;color:#fff}.steps span.done{background:#264;color:#cfc}
-pre{background:#000;padding:8px;height:220px;overflow:auto;font-size:12px}</style>
+pre{background:#000;padding:8px;height:220px;overflow:auto;font-size:12px}
+#proc{position:fixed;top:12px;right:12px;width:290px;background:#1b1b1b;border:1px solid #333;border-radius:10px;padding:10px 12px;box-shadow:0 4px 18px #000a}
+#proc .head{font-weight:600;font-size:15px;margin-bottom:8px;padding:6px 8px;border-radius:6px;background:#222}
+#proc .head.ok{background:#1f5f3a;color:#fff}#proc .head.act{background:#7a5a10;color:#fff}#proc .head.bad{background:#6a2020;color:#fff}
+#proc ol{list-style:none;margin:0;padding:0}#proc li{display:flex;gap:8px;align-items:flex-start;padding:4px 0;color:#888}
+#proc .dot{flex:none;width:18px;height:18px;border-radius:50%%;background:#333;color:#000;font-size:12px;text-align:center;line-height:18px;margin-top:1px}
+#proc li.ok{color:#cfc}#proc li.ok .dot{background:#3c3}#proc li.act{color:#fe9}#proc li.act .dot{background:#fb3;animation:p 0.8s infinite alternate}
+#proc li.bad{color:#f99}#proc li.bad .dot{background:#e44}#proc .sub{font-size:11px;color:#999}#proc .last{margin-top:8px;font-size:12px;color:#aaa;border-top:1px solid #333;padding-top:6px}
+@keyframes p{from{opacity:.4}to{opacity:1}}</style>
 <h3>Post-it gesture: note in view, then cover + reveal it, or tap it twice: snap</h3>
+<div id=proc><div class=head id=phead>…</div><ol id=plist></ol><div class=last id=plast></div></div>
 <div class=steps id=steps></div><img id=f src="/frame.jpg"><pre id=log></pre>
 <script>
 const STEPS=%s;
@@ -419,10 +428,68 @@ async function tick(){
   try{const s=await (await fetch('/state')).json();
     const i=STEPS.findIndex(x=>x[0]==s.state);
     document.getElementById('steps').innerHTML=STEPS.map((x,k)=>`<span class="${k==i?'on':k<i?'done':''}">${x[1]}</span>`).join('');
+    if(s.pipe){const P=s.pipe,M={ok:'✓',act:'…',bad:'✗',wait:''};
+      const h=document.getElementById('phead');h.textContent=P.head;h.className='head '+(P.tone||'');
+      document.getElementById('plist').innerHTML=P.steps.map(x=>`<li class="${x.s}"><span class=dot>${M[x.s]||''}</span><div>${x.name}<div class=sub>${x.sub||''}</div></div></li>`).join('');
+      document.getElementById('plast').textContent=P.last||'';}
     document.getElementById('log').textContent=s.log.slice().reverse().join('\\n');}catch(e){}
   setTimeout(tick,250);}
 tick();
 </script>"""
+
+
+def tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now):
+    """The tap process as a checklist for the live view's panel: each step ok / act (happening now) / bad / wait."""
+    note = det is not None or ncr.mem is not None
+    ready = ncr.mem is not None
+    recent = last_res if last_res and now - last_res[2] < 4 else None
+    heard = tg.cand is not None or (last_tap is not None and now - last_tap < 4)
+    steps = [
+        {"name": "Note in view", "s": "ok" if note else "act", "sub": "" if note else "put a post-it under the camera"},
+        {"name": "Ready (note remembered)", "s": "ok" if ready else ("act" if note else "wait"),
+         "sub": "" if ready else "hold it still for a moment" if note else ""},
+        {"name": "Someone present (radar)", "s": "ok" if pres.present else "bad", "sub": pres.why or ""},
+        {"name": "Fingertip on the note", "s": "ok" if finger else "wait", "sub": "camera sees a fingertip now" if finger else ""},
+        {"name": "Tap tap heard (mic)", "s": "ok" if heard else "wait",
+         "sub": "%.1f s ago" % (now - last_tap) if last_tap is not None and now - last_tap < 30 else ""},
+        {"name": "Tap confirmed (finger + sound together)", "s": "wait", "sub": ""},
+        {"name": "Hand away, note clear", "s": "wait", "sub": ""},
+        {"name": "Photo taken", "s": "wait", "sub": ""},
+    ]
+    if tg.cand is not None:
+        steps[5].update(s="act", sub="checking frames around the tap")
+    elif tg.pending is not None:
+        steps[5]["s"] = "ok"
+        steps[6].update(s="act", sub="lift your hand off the note")
+    elif recent:
+        kind, msg = recent[0], recent[1]
+        if kind == "rejected":
+            steps[5].update(s="bad", sub=msg)
+        elif kind == "gave_up":
+            steps[5]["s"] = "ok"
+            steps[6].update(s="bad", sub=msg)
+        elif kind == "fire":
+            steps[5]["s"] = steps[6]["s"] = "ok"
+            steps[7]["s"] = "ok" if pres.present else "bad"
+            steps[7]["sub"] = "" if pres.present else "blocked: nobody present"
+    if not note:
+        head, tone = "Waiting for a note", ""
+    elif not ready:
+        head, tone = "Note seen, hold it still", "act"
+    elif tg.cand is not None:
+        head, tone = "Tap heard, checking camera", "act"
+    elif tg.pending is not None:
+        head, tone = "Tap OK, now lift your hand", "act"
+    elif recent and recent[0] == "fire":
+        head, tone = "Photo taken", "ok"
+    elif recent and recent[0] in ("rejected", "gave_up"):
+        head, tone = "Tap not accepted", "bad"
+    elif not pres.present:
+        head, tone = "READY, but nobody present", "bad"
+    else:
+        head, tone = "READY: tap twice on the note", "ok"
+    last = ("last: %s (%.0f s ago)" % (last_res[1], now - last_res[2])) if last_res else ""
+    return {"head": head, "tone": tone, "steps": steps, "last": last}
 
 
 class View:
@@ -431,7 +498,7 @@ class View:
     def __init__(self, port):
         import http.server
         import threading
-        self.frame, self.state, self.log = b"", "idle", []
+        self.frame, self.state, self.log, self.pipe = b"", "idle", [], None
         view = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -442,7 +509,7 @@ class View:
                 if self.path.startswith("/frame.jpg"):
                     body, ct = view.frame, "image/jpeg"
                 elif self.path.startswith("/state"):
-                    body, ct = json.dumps({"state": view.state, "log": view.log[-60:]}).encode(), "application/json"
+                    body, ct = json.dumps({"state": view.state, "log": view.log[-60:], "pipe": view.pipe}).encode(), "application/json"
                 else:
                     body, ct = (VIEW_HTML % json.dumps(STEPS)).encode(), "text/html; charset=utf-8"
                 self.send_response(200)
@@ -523,6 +590,7 @@ def main():
         print("live view: http://127.0.0.1:%d" % a.view)
     bg = None
     last_state, shots, last_neg = None, 0, 0.0
+    last_tap, last_res = None, None
     try:
         http(api + "/api/cam/preview?on=1", "POST", 5)
         while True:
@@ -582,6 +650,7 @@ def main():
                     if e.get("type") == "tap":
                         t_tap = e["at"] + (now - tj["now"])        # Pi clock -> this machine's clock
                         tg.tap(t_tap)
+                        last_tap = t_tap
                         line = "TAP TAP heard  gap %s ms  peak %s  (%.1f s ago): checking the camera" % (
                             e.get("gap_ms"), e.get("peak"), now - t_tap)
                         print("  " + line)
@@ -591,6 +660,7 @@ def main():
                         view.note("knock  peak %s  background %s" % (e.get("peak"), e.get("bg")))
                 tr = tg.frame(ncr, fgo, now, finger)
                 if tr in ("fire", "gave_up", "accepted", "rejected"):
+                    last_res = (tr, tg.msg, now)
                     print("  " + tg.msg)
                     if view:
                         view.note(tg.msg)
@@ -598,6 +668,8 @@ def main():
                     trigger = "tap"
                 if tg.pending is not None:
                     state = "tapped"
+            if view and use_tap:
+                view.pipe = tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now)
             if trigger and not pres.present:                # someone must be at the desk for any photo
                 msg = "would fire (%s) but nobody is present: %s" % (trigger, pres.why)
                 print("  " + msg)
