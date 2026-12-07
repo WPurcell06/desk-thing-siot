@@ -18,7 +18,34 @@ import statistics
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import DATA, LABELS, RESULTS, cer, latest_by, norm, read_jsonl, wer  # noqa: E402
+from common import DATA, LABELS, RESULTS, action_of, cer, latest_by, norm, read_jsonl, wer  # noqa: E402
+
+
+def plan(items, default_due=None):
+    """What the desk system would do with a note: the tasks and events it would add, each (kind, text, date)."""
+    out = []
+    for it in items:
+        act = action_of(it)
+        if act in ("task", "event") and not it.get("done"):
+            out.append((act, norm(it.get("text", "")), it.get("due_iso") or default_due))
+    return out
+
+
+def plan_f1(pred, truth):
+    """Precision/recall of the actions the system would take. A predicted entry counts when its kind and date match a
+    true one and its text is within 25 % character error (a misread letter still adds the right task)."""
+    left, hit = list(truth), 0
+    for k, t, d in pred:
+        for j, (k2, t2, d2) in enumerate(left):
+            if k == k2 and d == d2 and cer(t, t2) <= 0.25:
+                hit += 1
+                del left[j]
+                break
+    if not pred and not truth:
+        return 1.0, 1.0, 1.0
+    p = hit / len(pred) if pred else 0.0
+    r = hit / len(truth) if truth else 0.0
+    return p, r, (2 * p * r / (p + r) if p + r else 0.0)
 
 
 def score(pred, lab):
@@ -33,7 +60,25 @@ def score(pred, lab):
         "item_count_err": abs(len(pi) - len(ti)),
         "kind_acc": sum(a.get("kind") == b.get("kind") for a, b in pairs) / max(1, len(pairs)),
         "done_acc": sum(bool(a.get("done")) == bool(b.get("done")) for a, b in pairs) / max(1, len(pairs)),
+        **meaning_scores(pred, lab, pairs),
     }
+
+
+def meaning_scores(pred, lab, pairs):
+    """Interpretation, separate from reading: did it work out what the note means for the system?"""
+    m = lab.get("meaning") or {}
+    pp, pr, f1 = plan_f1(plan(pred.get("items", [])), plan(lab.get("items", []), m.get("for_date")))
+    out = {
+        "due_acc": sum((a.get("due_iso") or None) == (b.get("due_iso") or m.get("for_date") if b.get("kind") != "heading" else None)
+                       for a, b in pairs if b.get("kind") != "heading") / max(1, sum(b.get("kind") != "heading" for _, b in pairs)),
+        "action_acc": sum(action_of(a) == action_of(b) for a, b in pairs) / max(1, len(pairs)),
+        "plan_p": pp, "plan_r": pr, "plan_f1": f1,
+    }
+    if m.get("purpose"):
+        out["purpose_ok"] = float(pred.get("purpose") == m["purpose"])
+    if "for_date" in m:
+        out["for_date_ok"] = float((pred.get("for_date") or None) == (m.get("for_date") or None))
+    return out
 
 
 def main():
@@ -49,10 +94,10 @@ def main():
     os.makedirs(DATA, exist_ok=True)
     out = os.path.join(DATA, "eval.csv")
     with open(out, "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w = csv.DictWriter(fh, fieldnames=sorted({k for r in rows for k in r}, key=lambda k: list(rows[0]).index(k) if k in rows[0] else 99), restval="")
         w.writeheader()
         w.writerows(rows)
-    keys = ["cer", "wer", "exact_lines", "item_count_err", "kind_acc", "done_acc"]
+    keys = ["cer", "wer", "exact_lines", "kind_acc", "done_acc", "due_acc", "action_acc", "plan_f1"]
     print("%-9s %4s  " % ("arm", "n") + "  ".join("%14s" % k for k in keys))
     for arm in ("baseline", "personal"):
         rs = [r for r in rows if r["arm"] == arm]

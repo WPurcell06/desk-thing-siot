@@ -20,6 +20,28 @@ class T(unittest.TestCase):
         self.assertTrue(items[2]["done"])
         self.assertEqual(common.lines_to_items(common.items_to_lines(items)), items)
 
+    def test_due_date_and_action_syntax(self):
+        items = common.lines_to_items("# Mon\n[ ] email Tom @2026-12-14\n[ ] lab mtg 3pm >event\n- room 405")
+        self.assertEqual(items[1]["due_iso"], "2026-12-14")
+        self.assertIsNone(items[1]["due"])
+        self.assertEqual(items[2]["action"], "event")
+        self.assertEqual([common.action_of(i) for i in items], ["ignore", "task", "event", "info"])
+        self.assertEqual(common.lines_to_items(common.items_to_lines(items)), items)
+
+    def test_plan_uses_the_notes_day(self):
+        # the label says the note is for Monday; the model put the date on each line: same plan
+        lab = {"transcription": "Mon\nemail Tom\nlab mtg 3pm", "meaning": {"purpose": "todo_list", "for_date": "2026-12-14"},
+               "items": common.lines_to_items("# Mon\n[ ] email Tom\n[ ] lab mtg 3pm >event")}
+        pred = {"transcription": "Mon\nemail Tim\nlab mtg 3pm", "purpose": "todo_list", "for_date": "2026-12-14",
+                "items": [{"kind": "heading", "text": "Mon", "action": "ignore"},
+                          {"kind": "todo", "text": "email Tim", "due_iso": "2026-12-14", "action": "task"},
+                          {"kind": "todo", "text": "lab mtg 3pm", "due_iso": "2026-12-14", "action": "task"}]}
+        s = evaluate.score(pred, lab)
+        self.assertEqual(s["due_acc"], 1)
+        self.assertAlmostEqual(s["action_acc"], 2 / 3)
+        self.assertAlmostEqual(s["plan_f1"], 0.5)          # email found (misread Tim is close enough); the event was not
+        self.assertEqual(s["purpose_ok"], 1)
+
     def test_error_rates(self):
         self.assertEqual(common.cer("abc", "abc"), 0)
         self.assertAlmostEqual(common.cer("abd", "abc"), 1 / 3)

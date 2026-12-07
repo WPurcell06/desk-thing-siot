@@ -187,7 +187,7 @@ class State:
         for arm in ARMS:
             rs = [r for r in rows if r["arm"] == arm]
             if rs:
-                means[arm] = {k: round(statistics.mean(r[k] for r in rs), 3) for k in ("cer", "wer", "exact_lines", "kind_acc", "done_acc")}
+                means[arm] = {k: round(statistics.mean(r[k] for r in rs), 3) for k in ("cer", "wer", "exact_lines", "kind_acc", "done_acc", "due_acc", "action_acc", "plan_f1")}
                 means[arm]["n"] = len(rs)
         # learning curve: personal CER grouped by how many labels its profile was built from
         curve = {}
@@ -246,10 +246,11 @@ class H(BaseHTTPRequestHandler):
                                       "crop": r.get("crop"), "profile_labels": r.get("profile_labels"),
                                       "transcription": (r.get("out") or {}).get("transcription", ""),
                                       "items": items_to_lines((r.get("out") or {}).get("items", [])),
-                                      "lines": (r.get("out") or {}).get("lines", []), "layout": (r.get("out") or {}).get("layout", "")}
+                                      "lines": (r.get("out") or {}).get("lines", []), "layout": (r.get("out") or {}).get("layout", ""),
+                                      "meaning": {k: (r.get("out") or {}).get(k) for k in ("purpose", "for_date", "summary")}}
             if lab:
                 out["label"] = {"transcription": lab["transcription"], "items": items_to_lines(lab.get("items", [])),
-                                "not_postit": lab.get("not_postit", False)}
+                                "not_postit": lab.get("not_postit", False), "meaning": lab.get("meaning") or {}}
             return self.send(out)
         if u.path == "/api/preview.jpg":
             if not st.api:
@@ -285,6 +286,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"error": "no such photo"}, 404)
             append_jsonl(LABELS, {"file": f, "transcription": body.get("transcription", "").replace("\r\n", "\n").strip(),
                                   "items": lines_to_items(body.get("items", "")), "not_postit": bool(body.get("not_postit")),
+                                  "meaning": {"purpose": body.get("purpose") or None, "for_date": body.get("for_date") or None},
                                   "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
             return self.send({"ok": True, "n_labels": len(st.labels())})
         if u.path == "/api/snap":

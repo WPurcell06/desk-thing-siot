@@ -17,7 +17,7 @@ DEFAULT_SNAPS = os.environ.get("POSTITS_SNAPS", os.path.join(REPO, "data", "raw"
 RESULTS = os.path.join(DATA, "results.jsonl")
 LABELS = os.path.join(DATA, "labels.jsonl")
 PROFILE = os.path.join(DATA, "profile.json")
-PROMPT_VERSION = "p1"
+PROMPT_VERSION = "p2"            # p2: adds what the note means (purpose, day, action per item)
 
 
 # ---------------------------------------------------------------- schema returned by the model
@@ -29,6 +29,9 @@ class Item(BaseModel):
     due_iso: Optional[str] = Field(description="due date as YYYY-MM-DD if it can be resolved from the capture date, else null")
     project: Optional[str] = Field(description="project/module/tag the item belongs to (from a heading, prefix or tag), else null")
     priority: Optional[Literal["high", "normal", "low"]] = Field(description="only if marked (!, *, underline, 'urgent'), else null")
+    action: Literal["task", "event", "info", "ignore"] = Field(
+        description="what the desk system should do with it: task = add to the to-do list; event = something at a set "
+                    "time or meeting (calendar); info = keep as a note; ignore = headings, doodles, crossed-out filler")
 
 
 class Line(BaseModel):
@@ -43,6 +46,11 @@ class PostIt(BaseModel):
     items: List[Item] = Field(description="the note split into to-do items / notes / headings, in order")
     unreadable: List[str] = Field(description="words or marks that could not be read, described briefly")
     layout: str = Field(description="one short phrase on how the note is structured (e.g. 'heading + dash list, ticks on the left')")
+    purpose: Literal["todo_list", "schedule", "reminder", "notes", "scratch", "other"] = Field(
+        description="what the whole note is for: todo_list = several actions; schedule = times/events; reminder = one "
+                    "thing not to forget; notes = information; scratch = sums, doodles, working")
+    for_date: Optional[str] = Field(description="YYYY-MM-DD if the whole note is about one day (e.g. headed 'Mon'), else null")
+    summary: str = Field(description="one sentence: what this note means for the writer, e.g. '4 to-dos for Monday 14 Dec, 1 done'")
 
 
 # ---------------------------------------------------------------- io
@@ -100,6 +108,20 @@ def find_snaps(root, tag="postit"):
 #   [x] text                          todo, done
 #   - text                            note
 #   # text                            heading
+#   @2026-12-14                       a resolved due date (due_iso); @Thu keeps the wording only
+#   >event                            action, when not the default (todo -> task, note -> info, heading -> ignore)
+ACTIONS = ("task", "event", "info", "ignore")
+ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def default_action(kind):
+    return {"todo": "task", "note": "info", "heading": "ignore"}.get(kind, "info")
+
+
+def action_of(it):
+    return it.get("action") or default_action(it.get("kind"))
+
+
 ITEM_RE = re.compile(r"^\s*(\[( |x|X)\]|-|#+)\s*(.*)$")
 
 
@@ -111,10 +133,12 @@ def items_to_lines(items):
         tail = ""
         if it.get("project"):
             tail += " #" + it["project"].replace(" ", "_")
-        if it.get("due"):
-            tail += " @" + it["due"].replace(" ", "_")
+        if it.get("due_iso") or it.get("due"):
+            tail += " @" + (it.get("due_iso") or it["due"]).replace(" ", "_")
         if it.get("priority") and it["priority"] != "normal":
             tail += " !" + it["priority"]
+        if it.get("action") and it["action"] != default_action(k):
+            tail += " >" + it["action"]
         out.append("%s %s%s" % (head, it.get("text", ""), tail))
     return "\n".join(out)
 
@@ -127,13 +151,18 @@ def lines_to_items(text):
         m = ITEM_RE.match(raw)
         mark, body = (m.group(1), m.group(3)) if m else ("[ ]", raw.strip())
         it = {"kind": "heading" if mark.startswith("#") else "note" if mark == "-" else "todo",
-              "done": mark.lower() == "[x]", "project": None, "due": None, "priority": None}
+              "done": mark.lower() == "[x]", "project": None, "due": None, "due_iso": None,
+              "priority": None, "action": None}
         words = []
         for w in body.split():
             if w.startswith("#") and len(w) > 1 and it["kind"] != "heading":
                 it["project"] = w[1:].replace("_", " ")
+            elif w.startswith("@") and ISO_RE.match(w[1:]):
+                it["due_iso"] = w[1:]
             elif w.startswith("@") and len(w) > 1:
                 it["due"] = w[1:].replace("_", " ")
+            elif w.startswith(">") and w[1:] in ACTIONS:
+                it["action"] = w[1:]
             elif w.startswith("!") and w[1:] in ("high", "low", "normal"):
                 it["priority"] = w[1:]
             else:

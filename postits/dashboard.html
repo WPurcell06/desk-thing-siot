@@ -42,8 +42,11 @@ table{border-collapse:collapse;font-size:12px;width:100%}td,th{padding:3px 6px;t
     <div class=card><h3>Your correction <span id=labstate></span></h3>
       <div class=m style="font-size:12px;margin-bottom:4px">Transcription: every line exactly as written</div>
       <textarea id=tr rows=8></textarea>
-      <div class=m style="font-size:12px;margin:6px 0 4px">Items: [ ] to-do #project @due !high · [x] done · - note · # heading</div>
+      <div class=m style="font-size:12px;margin:6px 0 4px">Items: [ ] to-do #project @2026-12-14 !high &gt;event · [x] done · - note · # heading · actions: task, event, info, ignore</div>
       <textarea id=items rows=7></textarea>
+      <div class=row style="margin-top:6px;font-size:12px"><span class=m>What the note is:</span>
+        <select id=purpose><option value="">?</option><option>todo_list</option><option>schedule</option><option>reminder</option><option>notes</option><option>scratch</option><option>other</option></select>
+        <span class=m>for day</span><input type=date id=fordate></div>
       <div class=row style="margin-top:6px"><button class=primary id=save>Save correction (Ctrl+Enter)</button>
         <label class=m><input type=checkbox id=notpostit> not a post-it</label><span id=saved class=m></span></div>
     </div>
@@ -82,8 +85,9 @@ function renderState() {
   $("#ptitle").textContent = p.n_labels ? `${p.n_labels} labelled` : "";
   if (p.n_labels) {
     const rows = ["baseline", "personal"].filter(a => p.means[a]).map(a => { const m = p.means[a];
-      return `<tr><td>${a}</td><td>${m.n}</td><td>${(m.cer*100).toFixed(1)}%</td><td>${(m.wer*100).toFixed(1)}%</td><td>${(m.exact_lines*100).toFixed(0)}%</td><td>${(m.kind_acc*100).toFixed(0)}%</td></tr>`; }).join("");
-    $("#pbody").innerHTML = `<table><tr class=m><th>arm</th><th>n</th><th>CER</th><th>WER</th><th>exact lines</th><th>item kinds</th></tr>${rows}</table>` +
+      const pc = (v) => v == null ? "–" : (v*100).toFixed(0) + "%";
+      return `<tr><td>${a}</td><td>${m.n}</td><td>${(m.cer*100).toFixed(1)}%</td><td>${(m.wer*100).toFixed(1)}%</td><td>${pc(m.exact_lines)}</td><td>${pc(m.kind_acc)}</td><td>${pc(m.due_acc)}</td><td>${pc(m.action_acc)}</td><td>${pc(m.plan_f1)}</td></tr>`; }).join("");
+    $("#pbody").innerHTML = `<table><tr class=m><th>arm</th><th>n</th><th>CER</th><th>WER</th><th>exact lines</th><th>item kinds</th><th title="items given the right date">dates</th><th title="task / event / info / ignore">actions</th><th title="F1 of the tasks and events the system would add">plan F1</th></tr>${rows}</table>` +
       curveSvg(p.curve, p.means.baseline?.cer) + `<div class=m style="font-size:11px">Lower is better. Blue: personal-arm error by how many of your labels its profile was built from. Personal readings never see their own label.</div>`;
   }
   $("#list").innerHTML = s.photos.map(ph => {
@@ -107,7 +111,8 @@ async function open(f, keepEdits) {
     const r = d.arms[a];
     const body = !r ? `<div class=m>not read yet</div>` : !r.ok ? `<div class=err>${esc(r.error)}</div>` :
       `<pre>${(r.lines?.length ? r.lines.map(l => `<span class="${l.confidence === "low" ? "low" : ""}" title="${l.confidence}">${esc(l.text)}</span>`).join("\n") : esc(r.transcription))}</pre>
-       <div class=m style="font-size:11px;margin-top:4px">${esc(r.layout)}</div>`;
+       <div class=m style="font-size:11px;margin-top:4px">${esc(r.layout)}</div>
+       ${r.meaning?.summary ? `<div style="margin-top:6px;font-size:12px"><b>Means:</b> ${esc(r.meaning.summary)} <span class=m>(${esc(r.meaning.purpose || "?")}${r.meaning.for_date ? " · " + esc(r.meaning.for_date) : ""})</span></div>` : ""}`;
     const sub = r ? `${esc(r.model || "")}${r.seconds ? " · " + r.seconds + " s" : ""}${a === "personal" && r.ok ? " · profile of " + r.profile_labels + " labels" : ""}` : "";
     return `<div class=card><h3><span>${a === "baseline" ? "Baseline reading" : "Personal reading"}</span><span>${sub} <button data-a="${a}" class=rr>re-read</button></span></h3>${body}</div>`;
   }).join("");
@@ -116,17 +121,20 @@ async function open(f, keepEdits) {
     const src = d.label || d.arms.personal?.ok && d.arms.personal || d.arms.baseline?.ok && d.arms.baseline;
     $("#tr").value = src ? src.transcription : ""; $("#items").value = src ? src.items : "";
     $("#notpostit").checked = !!d.label?.not_postit;
+    const mn = d.label ? d.label.meaning || {} : (src && src.meaning) || {};
+    $("#purpose").value = mn.purpose || ""; $("#fordate").value = mn.for_date || "";
     $("#labstate").textContent = d.label ? "saved" : src ? "prefilled from the model: fix what is wrong" : "";
   }
   $("#profile").textContent = d.profile || "Nothing yet: it learns from the notes you correct.";
   $("#proflabels").textContent = d.profile_labels ? `${d.profile_labels} labels (this note held out)` : "";
 }
 
-$("#tr").oninput = $("#items").oninput = () => { dirty = true; $("#saved").textContent = ""; };
+$("#tr").oninput = $("#items").oninput = $("#purpose").onchange = $("#fordate").onchange = () => { dirty = true; $("#saved").textContent = ""; };
 $("#showcrop").onchange = () => sel && open(sel, true);
 async function save() {
   if (!sel) return;
-  const r = await j("/api/label", {file: sel, transcription: $("#tr").value, items: $("#items").value, not_postit: $("#notpostit").checked});
+  const r = await j("/api/label", {file: sel, transcription: $("#tr").value, items: $("#items").value, not_postit: $("#notpostit").checked,
+                                    purpose: $("#purpose").value, for_date: $("#fordate").value});
   dirty = false; $("#saved").textContent = r.ok ? `saved · ${r.n_labels} labelled` : r.error; $("#labstate").textContent = "saved";
   const next = state.photos.find(p => !p.labelled && p.file !== sel);
   await poll();

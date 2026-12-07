@@ -52,7 +52,14 @@ Transcription rules:
 
 Item rules: split the note into items in reading order. A heading is a title or group label (often underlined or at
 the top); items under it take it as their project. A to-do is an action; a note is information. Resolve relative due
-dates ("Thu", "tmrw") against the capture date given, but keep the original wording in `due`."""
+dates ("Thu", "tmrw") against the capture date given, but keep the original wording in `due`.
+
+Meaning rules: also say what the note is for and what the desk system should do with each item.
+- A heading or date at the top that names a day ("Mon", "Tues 15th", "tmrw") applies to every item under it: give those
+  items that due_iso (the next such day on or after the capture date) even though the date is not written on their line.
+- action: task for something to do; event for something at a set time or with other people (a meeting, a lecture,
+  "3pm call"); info for facts, numbers, ideas; ignore for headings and filler.
+- purpose, for_date and summary describe the whole note. Do not invent items or dates that are not on the note."""
 
 
 def b64(path):
