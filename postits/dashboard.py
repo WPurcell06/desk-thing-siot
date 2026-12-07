@@ -24,6 +24,7 @@ import statistics
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -37,6 +38,7 @@ from common import (DATA, DEFAULT_SNAPS, LABELS, PROMPT_VERSION, RESULTS, append
                     items_to_lines, latest_by, lines_to_items, read_jsonl)
 
 ARMS = ("baseline", "personal")
+TUNNELS = []                      # SSH tunnels to close on exit (Ctrl+C or kill)
 RETRY_S = 120
 
 
@@ -50,6 +52,8 @@ class State:
         self.sync = {"ok": None, "msg": "not started", "at": None, "pulled": 0}
         self.backend = {"model": extract.MODEL, "ok": None, "msg": ""}
         self.client = None
+        self.api = None               # recorder API base (through the tunnel) once the first sync has worked
+        self.kick = threading.Event() # wakes the syncer straight after a snap
         self.failed = {}              # (file, arm) -> time of the last failed read: retried after RETRY_S, not in a loop
 
     # ---- data
@@ -127,14 +131,21 @@ class State:
             try:
                 if self.pi and (tun is None or tun.poll() is not None):
                     import watch
-                    tun = watch.tunnel(self.pi, 18766)
-                    import atexit
-                    atexit.register(tun.terminate)
-                    api = "http://127.0.0.1:18766"
+                    import socket
+                    with socket.socket() as so:            # a free local port, so a stale tunnel can never block us
+                        so.bind(("127.0.0.1", 0))
+                        port = so.getsockname()[1]
+                    try:
+                        tun = watch.tunnel(self.pi, port)
+                    except SystemExit as e:
+                        raise RuntimeError(str(e))
+                    TUNNELS.append(tun)
+                    api = "http://127.0.0.1:%d" % port
                 elif not self.pi:
                     api = "http://127.0.0.1:8765"
                 with urllib.request.urlopen(api + "/api/cam/snaps?limit=200", timeout=10) as r:
                     snaps = json.loads(r.read())["snaps"]
+                self.api = api
                 pulled = 0
                 for s in snaps:
                     if s.get("tag") != "postit":
@@ -161,7 +172,8 @@ class State:
                     tun.terminate()
                     tun = None
             self.schedule_new()
-            time.sleep(5)
+            self.kick.wait(5)
+            self.kick.clear()
 
     # ---- scores
     def progress(self):
@@ -239,6 +251,16 @@ class H(BaseHTTPRequestHandler):
                 out["label"] = {"transcription": lab["transcription"], "items": items_to_lines(lab.get("items", [])),
                                 "not_postit": lab.get("not_postit", False)}
             return self.send(out)
+        if u.path == "/api/preview.jpg":
+            if not st.api:
+                return self.send({"error": "Pi not connected yet"}, 503)
+            try:
+                with urllib.request.urlopen(st.api + "/api/cam/frame.jpg", timeout=5) as r:
+                    if r.status != 200:
+                        return self.send(b"", 204, "image/jpeg")
+                    return self.send(r.read(), ctype="image/jpeg")
+            except Exception as e:  # noqa: BLE001
+                return self.send({"error": str(e)}, 502)
         if u.path in ("/img", "/crop"):
             by = {os.path.basename(p): (p, sd) for p, sd in st.photos()}
             p, side = by.get(f, (None, {})) if u.path == "/img" else (os.path.join(DATA, "crops", os.path.basename(f)), {})
@@ -265,6 +287,30 @@ class H(BaseHTTPRequestHandler):
                                   "items": lines_to_items(body.get("items", "")), "not_postit": bool(body.get("not_postit")),
                                   "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
             return self.send({"ok": True, "n_labels": len(st.labels())})
+        if u.path == "/api/snap":
+            # full-res still from the laptop: same recorder call the kiosk makes (the servo stays where it is)
+            if not st.api:
+                return self.send({"ok": False, "error": "Pi not connected yet"}, 503)
+            q = urllib.parse.urlencode({"tag": "postit", "trigger": "dashboard"})
+            try:
+                req = urllib.request.Request(st.api + "/api/cam/snap?" + q, method="POST")
+                with urllib.request.urlopen(req, timeout=45) as r:
+                    out = json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                out = json.loads(e.read() or b"{}") or {"ok": False, "error": str(e)}
+            except Exception as e:  # noqa: BLE001
+                out = {"ok": False, "error": str(e)}
+            st.kick.set()
+            return self.send(out)
+        if u.path == "/api/preview":
+            if not st.api:
+                return self.send({"ok": False}, 503)
+            try:
+                req = urllib.request.Request(st.api + "/api/cam/preview?on=%d" % (1 if body.get("on") else 0), method="POST")
+                urllib.request.urlopen(req, timeout=5).read()
+                return self.send({"ok": True})
+            except Exception as e:  # noqa: BLE001
+                return self.send({"ok": False, "error": str(e)}, 502)
         if u.path == "/api/reread":
             f, arm = body.get("file", ""), body.get("arm", "baseline")
             st.want(f, arm, force=True)
@@ -296,7 +342,17 @@ def main():
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
     srv.st = st
     print("post-it dashboard: http://127.0.0.1:%d  (model %s, photos in %s)" % (a.port, extract.MODEL, a.snaps))
-    srv.serve_forever()
+    import signal
+
+    def bye(*_):
+        for t in TUNNELS:
+            t.terminate()
+        os._exit(0)
+    signal.signal(signal.SIGTERM, bye)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        bye()
 
 
 if __name__ == "__main__":

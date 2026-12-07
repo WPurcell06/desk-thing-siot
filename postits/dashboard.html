@@ -27,6 +27,7 @@ table{border-collapse:collapse;font-size:12px;width:100%}td,th{padding:3px 6px;t
 <header>
   <b>Post-it dashboard</b>
   <span class=chip id=sync>sync …</span><span class=chip id=backend>model …</span><span class=chip id=queue></span>
+  <button class=primary id=snap>📸 Snap</button><button id=live>Live view</button><span id=snapmsg class=m></span>
   <span style="flex:1"></span>
   <span class=m id=nlab></span>
   <button id=tune title="Re-read every labelled note with the profile learned so far (each note held out of its own profile)">Tune: re-read labelled notes</button>
@@ -34,7 +35,7 @@ table{border-collapse:collapse;font-size:12px;width:100%}td,th{padding:3px 6px;t
 <main>
   <div id=list></div>
   <div id=mid><div id=imgbox><img id=img alt="" onerror="if(!this.src.includes('/img?'))this.src=this.src.replace('/crop?','/img?')"></div>
-    <div id=imgbar><label><input type=checkbox id=showcrop checked> show the straightened crop</label><span id=imginfo></span></div></div>
+    <div id=imgbar><label><input type=checkbox id=showcrop checked> show the straightened crop</label><span id=livetag style="display:none;color:var(--bad)">● LIVE (servo stays where the kiosk left it)</span><span id=imginfo></span></div></div>
   <div id=right>
     <div class=card id=progress><h3>Progress <span id=ptitle></span></h3><div id=pbody class=m>No labelled notes yet.</div></div>
     <div id=readings></div>
@@ -134,6 +135,33 @@ async function save() {
 $("#save").onclick = save;
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } });
 $("#tune").onclick = async () => { const r = await j("/api/tune", {}); $("#tune").textContent = `queued ${r.queued} re-reads`; setTimeout(() => $("#tune").textContent = "Tune: re-read labelled notes", 4000); };
+
+// ---- take a photo from here, with an optional live view to aim
+let live = false, liveT = 0, liveUrl = "";
+async function liveTick() {
+  if (!live) return;
+  try {
+    const r = await fetch("/api/preview.jpg?" + Date.now());
+    if (r.status === 200) { const b = await r.blob(); if (liveUrl) URL.revokeObjectURL(liveUrl); liveUrl = URL.createObjectURL(b); $("#img").src = liveUrl; }
+  } catch {}
+  liveT = setTimeout(liveTick, 300);
+}
+async function setLive(on) {
+  live = on; clearTimeout(liveT);
+  $("#live").textContent = on ? "Stop live view" : "Live view"; $("#livetag").style.display = on ? "" : "none";
+  await j("/api/preview", {on});
+  if (on) liveTick(); else if (sel) open(sel, true);
+}
+$("#live").onclick = () => setLive(!live);
+$("#snap").onclick = async () => {
+  $("#snap").disabled = true; $("#snapmsg").textContent = "taking a full-res photo…";
+  const wasLive = live; if (live) await setLive(false);
+  const r = await j("/api/snap", {});
+  $("#snap").disabled = false;
+  $("#snapmsg").textContent = r.ok ? `saved ${r.file} · reading…` : `failed: ${r.error}`;
+  if (r.ok) { sel = null; setTimeout(async () => { await poll(); open(r.file); }, 1500); }
+  if (wasLive) setLive(true);
+};
 
 let lastSig = "";
 async function poll() {
