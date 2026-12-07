@@ -17,7 +17,9 @@ uv run postits/style_profile.py                                # what has been l
 **Gesture capture:** `uv run postits/watch.py --pi pi@deskpi.local` (Mac or NAS) watches the low-res
 preview through an SSH tunnel, finds the post-it with OpenCV (`detect.py`), and when you hold one up and keep it
 still for ~1.2 s it takes the full-res photo (sidecar `trigger: hold` plus the note's corners). Take the note away
-before the next one. The kiosk page shows each gesture photo as it arrives. `--dry-run` only prints detections;
+before the next one. Second gesture: cover the lens with your hand for ~0.4 s, then take it away; the photo is taken
+once the view has settled (`trigger: reveal`), handy for a note stuck where the servo points. `--gesture hold|reveal`
+limits it to one. The kiosk page shows each gesture photo as it arrives. `--dry-run` only prints detections;
 `--debug-dir out/` saves every preview with the outline drawn.
 
 **Crop:** before Claude reads a photo, `extract.py` finds the note in the full-res still and straightens it

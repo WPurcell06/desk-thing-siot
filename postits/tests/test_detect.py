@@ -88,3 +88,24 @@ class SteadyTest(unittest.TestCase):
             x = 100 + 20 * (t % 2)
             out.append(st2.update({"corners": [[x, 100], [x + 100, 100], [x + 100, 200], [x, 200]], "area": 0.13}, (320, 240), t / 10))
         self.assertNotIn("fire", out)
+
+
+class RevealTest(unittest.TestCase):
+    def test_cover_then_reveal_fires_after_settling(self):
+        import watch
+        cr = watch.CoverReveal(cover_s=0.4, settle_s=0.5)
+        scene = note(desk(320, 240), [(100, 60), (220, 70), (210, 180), (95, 170)])
+        dark = np.full((240, 320, 3), 12, np.uint8)
+        bright = cv2.convertScaleAbs(scene, alpha=1.6)          # exposure still boosted after the dark
+        seq = [(scene, 0.0), (dark, 0.2), (dark, 0.5), (dark, 0.7), (bright, 0.9), (scene, 1.1), (scene, 1.3), (scene, 1.5), (scene, 1.7), (scene, 1.9), (scene, 2.1)]
+        out = [cr.update(img, t) for img, t in seq]
+        self.assertEqual(out[:4], ["idle", "covered", "covered", "armed"])
+        self.assertEqual(out.count("fire"), 1)
+        self.assertEqual(out[-1], "idle")
+
+    def test_brief_shadow_does_not_fire(self):
+        import watch
+        cr = watch.CoverReveal(cover_s=0.4, settle_s=0.5)
+        scene, dark = desk(320, 240), np.full((240, 320, 3), 12, np.uint8)
+        out = [cr.update(i, t) for i, t in [(scene, 0), (dark, 0.1), (scene, 0.25), (scene, 0.5), (scene, 1.2), (scene, 1.5)]]
+        self.assertNotIn("fire", out)

@@ -2,7 +2,10 @@
 # requires-python = ">=3.10"
 # dependencies = ["opencv-python-headless>=4.9", "numpy>=1.26"]
 # ///
-"""Gesture capture: hold a post-it up to the camera and keep it still; this takes the full-res photo.
+"""Gesture capture, two gestures (either works unless --gesture picks one):
+  hold     hold a post-it up to the camera and keep it still (~1.2 s)
+  reveal   cover the lens with your hand (~0.4 s), then take it away: the photo is taken once the picture has settled
+           (good for a note stuck where the servo is aimed: no need to pick it up)
 
 Runs on the Mac or NAS, not on the Pi. It pulls the recorder's low-res preview (QVGA, ~4 fps), finds the post-it with
 OpenCV (detect.py), and when the same note has been held steady for --hold seconds it asks the recorder for a full-res
@@ -64,6 +67,48 @@ class Steady:
         return "holding"
 
 
+class CoverReveal:
+    """Cover the lens, then uncover it: fires once the uncovered view has stopped changing."""
+
+    def __init__(self, cover_s=0.4, settle_s=0.5, max_wait_s=4.0):
+        self.cover_s, self.settle_s, self.max_wait_s = cover_s, settle_s, max_wait_s
+        self.state, self.t, self.prev, self.still_since = "idle", 0.0, None, None
+
+    @staticmethod
+    def covered(gray):
+        """A hand on the lens: very dark, or a nearly featureless blur."""
+        return float(gray.mean()) < 35 or float(gray.std()) < 12
+
+    def update(self, img, now):
+        """img: BGR frame. Returns 'covered', 'armed', 'settling', 'fire' or 'idle'."""
+        g = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (80, 60), interpolation=cv2.INTER_AREA).astype(np.float32)
+        cov = self.covered(g)
+        moved = float(np.mean(np.abs(g - self.prev))) if self.prev is not None else 99.0
+        self.prev = g
+        if cov:
+            if self.state not in ("covered", "armed"):
+                self.state, self.t = "covered", now
+            elif self.state == "covered" and now - self.t >= self.cover_s:
+                self.state = "armed"
+            return self.state
+        if self.state == "armed":                       # just uncovered: wait for exposure and hand to settle
+            self.state, self.t, self.still_since = "settling", now, None
+            return "settling"
+        if self.state == "settling":
+            if moved < 4.0:
+                self.still_since = self.still_since or now
+                if now - self.still_since >= self.settle_s:
+                    self.state = "idle"
+                    return "fire"
+            else:
+                self.still_since = None
+            if now - self.t > self.max_wait_s:          # never settled (someone moving in view): give up
+                self.state = "idle"
+            return "settling"
+        self.state = "idle"
+        return "idle"
+
+
 def http(url, method="GET", timeout=40):
     req = urllib.request.Request(url, method=method)
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -90,6 +135,7 @@ def main():
     ap.add_argument("--hold", type=float, default=1.2, help="seconds the note must be held still")
     ap.add_argument("--move", type=float, default=0.03, help="max corner movement per frame, as a share of the frame")
     ap.add_argument("--min-area", type=float, default=0.04, help="smallest note, as a share of the preview frame")
+    ap.add_argument("--gesture", choices=["both", "hold", "reveal"], default="both")
     ap.add_argument("--dry-run", action="store_true", help="detect only, never take a photo")
     ap.add_argument("--debug-dir", help="save each preview with the detected outline here")
     a = ap.parse_args()
@@ -101,7 +147,10 @@ def main():
     else:
         api = a.api or "http://127.0.0.1:8765"
     st = Steady(a.hold, a.move, a.min_area)
-    print("watching %s  (hold a post-it still for %.1f s%s)" % (api, a.hold, ", dry run" if a.dry_run else ""))
+    cr = CoverReveal()
+    how = {"both": "hold a post-it still for %.1f s, or cover the lens and reveal" % a.hold,
+           "hold": "hold a post-it still for %.1f s" % a.hold, "reveal": "cover the lens, then reveal"}[a.gesture]
+    print("watching %s  (%s%s)" % (api, how, ", dry run" if a.dry_run else ""))
     last_state, shots = None, 0
     try:
         http(api + "/api/cam/preview?on=1", "POST", 5)
@@ -120,16 +169,26 @@ def main():
                 continue
             h, w = img.shape[:2]
             det = detect.find(img)
-            state = st.update(det, (w, h), time.time())
+            now = time.time()
+            rv = cr.update(img, now) if a.gesture in ("both", "reveal") else "idle"
+            state = st.update(det, (w, h), now) if a.gesture in ("both", "hold") else "none"
+            trigger = "reveal" if rv == "fire" else "hold" if state == "fire" else None
+            if rv in ("covered", "armed", "settling"):
+                state = rv
             if a.debug_dir:
                 os.makedirs(a.debug_dir, exist_ok=True)
                 cv2.imwrite(os.path.join(a.debug_dir, "%d.jpg" % int(time.time() * 10)), detect.overlay(img, det))
             if state != last_state:
                 print("  %-8s %s" % (state, "" if det is None else "area %.2f score %.2f" % (det["area"], det["score"])))
                 last_state = state
-            if state == "fire" and not a.dry_run:
-                hint = json.dumps([[round(x / w, 3), round(y / h, 3)] for x, y in det["corners"]], separators=(",", ":"))
-                q = urllib.parse.urlencode({"tag": "postit", "trigger": "hold", "corners": hint})
+            if trigger:
+                print("  fire     (%s)" % trigger)
+                st.armed = False                            # one photo per gesture, whichever fired
+            if trigger and not a.dry_run:
+                params = {"tag": "postit", "trigger": trigger}
+                if det:
+                    params["corners"] = json.dumps([[round(x / w, 3), round(y / h, 3)] for x, y in det["corners"]], separators=(",", ":"))
+                q = urllib.parse.urlencode(params)
                 try:
                     code, body = http(api + "/api/cam/snap?" + q, "POST")
                     r = json.loads(body)
@@ -137,7 +196,7 @@ def main():
                     r = json.loads(e.read() or b"{}")
                 if r.get("ok"):
                     shots += 1
-                    print("📸 %s (%dx%d, %d KB) · take the note away for the next one" % (r["file"], r["w"], r["h"], r["bytes"] // 1024))
+                    print("📸 %s (%dx%d, %d KB) · next: take the note away, or cover and reveal again" % (r["file"], r["w"], r["h"], r["bytes"] // 1024))
                 else:
                     print("snap failed: %s" % r.get("error"))
                     st.armed = True

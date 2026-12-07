@@ -20,7 +20,8 @@ Data recording pauses for steps 1 to 3 (about 2 minutes). Run from the Mac in `~
    `ant auth login` (or set ANTHROPIC_API_KEY), then `uv run postits/extract.py --print` and `uv run postits/label.py`.
 
 7. **Gesture capture** (Mac, after step 4 works): `uv run postits/watch.py --pi pi@deskpi.local --dry-run`
-   and hold a post-it up: it should print `seen`, then `holding`, then `fire`. Without `--dry-run` it takes the photo;
+   and hold a post-it up: it should print `seen`, then `holding`, then `fire (hold)`. Cover the lens with your hand,
+   then take it away: `covered`, `armed`, `settling`, `fire (reveal)`. Without `--dry-run` it takes the photo;
    the kiosk Post-it page shows it. If detection misses, rerun with `--debug-dir /tmp/pv` and send me a few frames.
 
 What to tell me if something is off: the JSON from step 4, and `tail -20 ~/bench-data/week1/events-*.jsonl`.
