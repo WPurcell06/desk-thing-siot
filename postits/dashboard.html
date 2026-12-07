@@ -37,6 +37,7 @@ table{border-collapse:collapse;font-size:12px;width:100%}td,th{padding:3px 6px;t
   <div id=mid><div id=imgbox><img id=img alt="" onerror="if(!this.src.includes('/img?'))this.src=this.src.replace('/crop?','/img?')"></div>
     <div id=imgbar><label><input type=checkbox id=showcrop checked> show the straightened crop</label><span id=livetag style="display:none;color:var(--bad)">● LIVE (servo stays where the kiosk left it)</span><span id=imginfo></span></div></div>
   <div id=right>
+    <div class=card id=towrite><h3>Notes to write <span id=twtitle class=m></span></h3><div id=twbody></div></div>
     <div class=card id=progress><h3>Progress <span id=ptitle></span></h3><div id=pbody class=m>No labelled notes yet.</div></div>
     <div id=readings></div>
     <div class=card><h3>Your correction <span id=labstate></span></h3>
@@ -82,6 +83,12 @@ function renderState() {
     $("#spend").className = "chip " + (s.spend.today >= s.budget ? "bad" : ""); }
   $("#backend").className = "chip " + (s.backend.ok === true ? "ok" : s.backend.ok === false ? "bad" : "");
   $("#queue").textContent = s.busy ? `reading ${s.busy[1]}… (${s.queue} queued)` : s.queue ? `${s.queue} queued` : "idle";
+  if (s.todo) {
+    const t = s.todo, left = t.samples.filter(x => !x.done);
+    $("#twtitle").textContent = `${t.n} of ${t.target} labelled · ${t.samples.length - left.length}/${t.samples.length} cases covered`;
+    $("#twbody").innerHTML = t.samples.map(x => `<div style="margin:3px 0;${x.done ? "opacity:.45" : ""}">${x.done ? "✓" : "○"} <b>${esc(x.title)}</b>: ${esc(x.text)}</div>`).join("") +
+      `<div class=m style="font-size:11px;margin-top:4px">${esc(t.extra)} Ticks come from your saved labels.</div>`;
+  }
   const p = s.progress;
   $("#nlab").textContent = `${p.n_labels} labelled of ${s.photos.length} photos`;
   $("#ptitle").textContent = p.n_labels ? `${p.n_labels} labelled` : "";

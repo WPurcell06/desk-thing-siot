@@ -204,6 +204,44 @@ class State:
                 "rows": sorted(rows, key=lambda r: (r["file"], r["arm"]))}
 
 
+# Notes still worth writing: each sample covers a case the reader must handle. Ticked once a labelled note covers it.
+ABBR = ("tmrw", "w/", " re ", "mtg", "asap", "fw", "&")
+SAMPLES = [
+    ("day", "Day list", "Heading 'Tues', then: email Dr Boyle re ethics / flash ESP fw / gym. Tick one.",
+     lambda l, it: bool((l.get("meaning") or {}).get("for_date"))),
+    ("times", "Times", "'Wed': 10am lecture / 2pm lab mtg w/ Tom / 6pm call home.",
+     lambda l, it: any(i.get("action") == "event" for i in it)),
+    ("deadline", "Deadline", "'SIOT report due Thu 10th!!' underlined, with 3 items under it.",
+     lambda l, it: any(i.get("priority") == "high" for i in it)),
+    ("crossed", "Crossed out", "5 to-dos, then strike through two of them.",
+     lambda l, it: sum(bool(i.get("done")) for i in it) >= 2),
+    ("sections", "Sections", "'Apptrak', a line, 3 items, a line across, then 'Uni' and 3 items.",
+     lambda l, it: any(i.get("kind") == "divider" for i in it)),
+    ("sub", "Sub-items", "'Radar ->' with two ↳ sub-points, one with its own ↳ under it.",
+     lambda l, it: any((i.get("level") or 0) >= 1 for i in it)),
+    ("abbr", "Abbreviations", "tmrw, w/, re, mtg, asap, fw, & across 4 items.",
+     lambda l, it: sum(a in " %s " % l.get("transcription", "").lower() for a in ABBR) >= 3),
+    ("info", "Not a to-do", "Info only: a made-up wifi password, a room number, a phone extension.",
+     lambda l, it: (l.get("meaning") or {}).get("purpose") == "notes"),
+    ("dates", "Mixed dates", "'Fri: hand in', 'Mon 14th: demo', 'next wk: retro'.",
+     lambda l, it: len({i.get("due_iso") for i in it if i.get("due_iso")}) >= 2),
+    ("undated", "No dates at all", "A plain to-do list with no day anywhere.",
+     lambda l, it: not (l.get("meaning") or {}).get("for_date") and any(i.get("kind") == "todo" for i in it)
+     and not any(i.get("due_iso") for i in it)),
+]
+TARGET = 20
+
+
+def coverage(labels):
+    labs = [l for l in labels.values() if not l.get("not_postit")]
+    out = []
+    for key, title, text, test in SAMPLES:
+        hits = [l["file"] for l in labs if test(l, l.get("items") or [])]
+        out.append({"key": key, "title": title, "text": text, "done": bool(hits), "by": hits[:3]})
+    return {"samples": out, "n": len(labs), "target": TARGET,
+            "extra": "Also vary: lamp only vs daylight, another pen colour, one written messily at an angle near the edge."}
+
+
 PAGE = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")).read() \
     if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")) else ""
 
@@ -239,7 +277,7 @@ class H(BaseHTTPRequestHandler):
                                "queued": [a for a in ARMS if (n, a) in st.queued] + ([st.busy[1]] if st.busy and st.busy[0] == n else [])})
             photos.sort(key=lambda p: p["t"] or 0, reverse=True)
             return self.send({"photos": photos, "sync": st.sync, "backend": st.backend, "busy": st.busy, "spend": spend(), "budget": BUDGET,
-                              "queue": st.q.qsize(), "progress": st.progress()})
+                              "queue": st.q.qsize(), "progress": st.progress(), "todo": coverage(st.labels())})
         if u.path == "/api/photo":
             res, lab = st.results(), st.labels().get(f)
             prof = style.build(read_jsonl(LABELS), read_jsonl(RESULTS), exclude=f)
