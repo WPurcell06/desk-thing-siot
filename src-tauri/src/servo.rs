@@ -158,6 +158,22 @@ impl Bus {
     }
 }
 
+/// Plain-text servo log for debugging over SSH: tail -f /tmp/bench-servo.log (kiosk stderr is not captured).
+fn slog(msg: &str) {
+    use std::io::Write;
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/bench-servo.log") {
+        let _ = writeln!(f, "{t:.2} {msg}");
+    }
+}
+
+// Manual-mode position hold: the camera's weight leaves the horn a few degrees short of the target (the servo's own
+// controller has a deadband and gives up under load). Once it has stopped, re-aim at goal + trim until it is within
+// HOLD_TOL steps. The trim is kept for the next move as a starting guess (the load is similar nearby).
+const HOLD_TOL: i32 = 2;
+const HOLD_MAX_TRIM: i32 = 60;
+const HOLD_TRIES: u8 = 8;
+
 fn telemetry(bus: &mut Bus, id: u8) -> Option<(u16, i32, i32, f64, u8)> {
     let d = bus.read(id, 0x38, 8)?;
     let sgn = |v: u16, bit: u16| if v & bit != 0 { -((v & (bit - 1)) as i32) } else { v as i32 };
@@ -334,12 +350,13 @@ pub fn spawn(cfg: ServoCfg) -> ServoHandle {
             let mut armed = false;
             let mut det: Option<Det> = None;
             let mut pending: Option<Cmd> = None;
+            let (mut goal, mut trim, mut tries, mut gspeed, mut last_log): (Option<u16>, i32, u8, u16, Instant) = (None, 0, 0, 100, Instant::now());
             loop {
                 let mut cmds: Vec<Cmd> = pending.take().into_iter().collect();
                 while let Ok(c) = rx.try_recv() { cmds.push(c); }
                 for c in cmds {
                     match c {
-                        Cmd::Arm => { armed = true; state.lock().unwrap().armed = true; eprintln!("servo: moves armed"); }
+                        Cmd::Arm => { armed = true; state.lock().unwrap().armed = true; slog("armed"); }
                         Cmd::Stop => {
                             let ok = bus.release(id); det = None; armed = false;
                             let mut s = state.lock().unwrap(); s.armed = false; s.mode = "manual".into();
@@ -361,10 +378,12 @@ pub fn spawn(cfg: ServoCfg) -> ServoHandle {
                                 bus.write(id, 0x2A, &[(cur >> 8) as u8, cur as u8, 0, 0, (speed >> 8) as u8, speed as u8]);
                             }
                             bus.write(id, 0x28, &[1]);
-                            let ok = bus.write(id, 0x2A, &[(pos >> 8) as u8, pos as u8, 0, 0, (speed >> 8) as u8, speed as u8]);
-                            eprintln!("servo: move to {pos} at {speed} steps/s -> {ok}");
+                            let cmd = (pos as i32 + trim).clamp(30, 990) as u16;
+                            let ok = bus.write(id, 0x2A, &[(cmd >> 8) as u8, cmd as u8, 0, 0, (speed >> 8) as u8, speed as u8]);
+                            goal = Some(pos); tries = 0; gspeed = speed;
+                            slog(&format!("move goal {pos} cmd {cmd} (trim {trim}) speed {speed} -> {ok}"));
                         }
-                        Cmd::Move(..) => eprintln!("servo: move refused (not armed, or not in manual mode)"),
+                        Cmd::Move(p, _) => slog(&format!("move {p} refused: armed {armed}, detents {}, mode {}", det.is_some(), state.lock().unwrap().mode)),
                         Cmd::Detents(true) if armed => {
                             let dets = state.lock().unwrap().detents.clone();
                             match telemetry(&mut bus, id) {
@@ -419,6 +438,29 @@ pub fn spawn(cfg: ServoCfg) -> ServoHandle {
                             let mut s = state.lock().unwrap();
                             s.mode = "manual".into(); s.error = format!("detents stopped: {e}");
                             eprintln!("servo: detents stopped: {e} (released: {ok})");
+                        }
+                        // position hold (manual mode only, after the horn has stopped)
+                        let manual = armed && det.is_none() && state.lock().unwrap().mode == "manual";
+                        if !manual { goal = None; }
+                        if let Some(g) = goal {
+                            let err = g as i32 - pos as i32;
+                            if speed.abs() < 3 && err.abs() > HOLD_TOL && tries < HOLD_TRIES {
+                                trim = (trim + err).clamp(-HOLD_MAX_TRIM, HOLD_MAX_TRIM);
+                                let cmd = (g as i32 + trim).clamp(30, 990) as u16;
+                                bus.write(id, 0x2A, &[(cmd >> 8) as u8, cmd as u8, 0, 0, (gspeed >> 8) as u8, gspeed as u8]);
+                                tries += 1;
+                                slog(&format!("hold goal {g} pos {pos} err {err} -> cmd {cmd} (trim {trim}, try {tries})"));
+                            } else if speed.abs() < 3 && err.abs() <= HOLD_TOL {
+                                slog(&format!("settled goal {g} pos {pos} trim {trim}"));
+                                goal = None;
+                            } else if tries >= HOLD_TRIES && speed.abs() < 3 {
+                                slog(&format!("gave up goal {g} pos {pos} err {err} trim {trim} load {load}"));
+                                goal = None;
+                            }
+                        }
+                        if armed && last_log.elapsed() > Duration::from_secs(2) {
+                            last_log = Instant::now();
+                            slog(&format!("tele pos {pos} speed {speed} load {load} {volts:.1}V {temp}C mode {}", state.lock().unwrap().mode));
                         }
                         let mut s = state.lock().unwrap();
                         s.present = true; s.echo = bus.echo; s.pos = pos; s.speed = speed; s.load = load; s.volts = volts; s.temp = temp;
