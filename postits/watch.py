@@ -218,13 +218,17 @@ class TapGesture:
       finger  a MediaPipe fingertip inside the note (outline grown a little)
       hand    any MediaPipe hand point inside the note
       shape   something new over the note (fg_over >= over_frac) that was NOT there just before (pre-tap frames): a
-              finger the hand model missed (it needs most of a hand in view), but not a mug that sits on the note.
+              finger the hand model missed, but not a mug that sits on the note: the note must have been clear at some
+              point in the 4 s before the tap. In practice this is the one that works: MediaPipe finds a hand in about
+              1 of 16 frames of this close, top-down, blurred view, while the share of the note covered goes
+              0 -> 0.6 -> 0 cleanly across a tap.
     Then the photo is taken once the hand has gone (colour back, picture still), at most wait_s later."""
 
-    def __init__(self, window_s=None, pre_s=0.5, post_s=1.2, settle_s=0.3, wait_s=5.0, over_frac=0.03):
+    def __init__(self, window_s=None, pre_s=0.5, post_s=1.2, settle_s=0.3, wait_s=5.0, over_frac=0.03, shape_frac=0.10):
         if window_s is not None:                            # old symmetric form (tests)
             pre_s = post_s = window_s
         self.pre_s, self.post_s, self.settle_s, self.wait_s, self.over_frac = pre_s, post_s, settle_s, wait_s, over_frac
+        self.shape_frac = shape_frac
         self.window_s = post_s
         self.hist = collections.deque(maxlen=80)          # (t, finger, hand, fg_over)
         self.cand, self.pending, self.still_since, self.msg, self.evidence = None, None, None, "", None
@@ -241,17 +245,17 @@ class TapGesture:
                 self.msg = "tap heard, but no note in view: ignored"
                 return "rejected"
             near = [h for h in self.hist if t - self.pre_s <= h[0] <= t + self.post_s]
-            before = [h for h in self.hist if t - self.pre_s - 1.5 <= h[0] < t - self.pre_s]
+            before = [h for h in self.hist if t - 4.0 <= h[0] < t - 0.2]     # the hand usually arrives ~1-2 s early
             ev = None
             if any(h[1] for h in near):
                 ev = "fingertip"
             elif any(h[2] for h in near):
                 ev = "hand"
-            elif before and max(h[3] for h in near or [(0, 0, 0, 0)]) >= self.over_frac and \
-                    sum(h[3] for h in before) / len(before) < self.over_frac / 2:
-                ev = "shape over the note"
+            elif before and max(h[3] for h in near or [(0, 0, 0, 0)]) >= self.shape_frac and \
+                    min(h[3] for h in before) < self.over_frac / 2:     # clear at some point in the last 4 s
+                ev = "hand shape"
             elif finger is None and hand is None and any(h[3] >= self.over_frac for h in near) and not before:
-                ev = "shape over the note"                  # no hand model and no history: plain foreground test
+                ev = "hand shape"                  # no hand model and no history: plain foreground test
             if ev is None:
                 self.msg = "tap heard, but nothing on the note from %.1f s before to %.1f s after it (%d frames): ignored" % (
                     self.pre_s, self.post_s, len(near))

@@ -214,7 +214,7 @@ class TapGestureTest(unittest.TestCase):
         tg.tap(1.0)
         out = [tg.frame(ncr, fg, t, finger=False, hand=False) for t, fg in ((1.2, 0.2), (2.3, 0.0))]
         self.assertIn("accepted", out)
-        self.assertEqual(tg.evidence, "shape over the note")
+        self.assertEqual(tg.evidence, "hand shape")
         tg2 = watch.TapGesture()
         for t in (-1.0, -0.8):
             tg2.frame(ncr, 0.2, t, finger=False, hand=False)       # already covered before the tap
