@@ -67,6 +67,19 @@ def b64(path):
         return base64.standard_b64encode(fh.read()).decode()
 
 
+CROP_MARGIN = 0.10     # grow the found outline by 10 % so writing near the edge (a "Monday" heading) is not cut off
+
+
+def grow(corners, w, h, k):
+    import numpy as np
+    c = np.array(corners, dtype=float)
+    m = c.mean(axis=0)
+    c = m + (c - m) * (1 + k)
+    c[:, 0] = c[:, 0].clip(0, w - 1)
+    c[:, 1] = c[:, 1].clip(0, h - 1)
+    return c.tolist()
+
+
 def crop_note(path, side):
     """Straightened crop of the post-it, saved under data/crops/. Returns (crop path or None, info).
     OpenCV finds the note in the full-res photo; if it cannot, the corners the gesture watcher saw in the preview are
@@ -93,6 +106,8 @@ def crop_note(path, side):
         corners = [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]]
     if corners is None:
         return None, info
+    if info["source"]:
+        corners = grow(corners, w, h, CROP_MARGIN)          # detection can sit inside the note's edge: keep a margin
     out = os.path.join(DATA, "crops", os.path.basename(path))
     os.makedirs(os.path.dirname(out), exist_ok=True)
     cv2.imwrite(out, detect.warp(img, corners, long_side=1568), [cv2.IMWRITE_JPEG_QUALITY, 92])
