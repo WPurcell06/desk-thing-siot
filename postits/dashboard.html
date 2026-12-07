@@ -131,8 +131,9 @@ async function open(f, keepEdits) {
     $("#tr").value = src ? src.transcription : ""; $("#items").value = src ? src.items : "";
     $("#notpostit").checked = !!d.label?.not_postit;
     const mn = d.label ? d.label.meaning || {} : (src && src.meaning) || {};
-    $("#purpose").value = mn.purpose || ""; $("#fordate").value = mn.for_date || "";
-    $("#labstate").textContent = d.label ? "saved" : src ? "prefilled from the model: fix what is wrong" : "";
+    // the model's date guess is not prefilled: a wrong date left in by accident skews every score, so set it by hand
+    $("#purpose").value = mn.purpose || ""; $("#fordate").value = d.label ? (mn.for_date || "") : "";
+    $("#labstate").textContent = d.label ? "saved" : src ? "prefilled from the model: fix what is wrong, and check every @date and >action (day left blank on purpose)" : "";
     const dr = draft(f);
     if (dr) {                              // unsaved edits from before (page reload, server restart, clicked away)
       $("#tr").value = dr.tr; $("#items").value = dr.items; $("#purpose").value = dr.purpose || ""; $("#fordate").value = dr.fordate || "";
