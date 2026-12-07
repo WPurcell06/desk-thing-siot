@@ -32,7 +32,7 @@ export function postitPage(): Page {
     <div class="live" id="live" style="display:none"><i></i>AIMING</div><div class="toast" id="toast"></div></div>
   <div class="side">
     <div class="stats">
-      <div class="stat" style="min-width:130px"><b id="ang">–</b><span>servo now</span></div>
+      <div class="stat" style="min-width:130px"><b id="ang">–</b><span id="svst">servo now</span></div>
       <div class="stat" style="min-width:130px"><b id="tgt">–</b><span>target</span></div>
       <div class="stat" style="min-width:90px"><b id="nsnap">0</b><span>snaps</span></div></div>
     <input id="slider" type="range" min="0" max="1023" step="1" style="width:100%;height:44px">
@@ -64,15 +64,20 @@ export function postitPage(): Page {
 
   // Jogging: every change of the target is sent to the servo at once (throttled), no separate Move button
   let jogBusy = false, jogAgain = false;
+  const manual = async () => {                          // leave detent/teach mode: this page drives the servo directly
+    if (sv?.mode === "detents") await servoCall("servo_detents", { on: false });
+    if (sv?.mode === "teach") await servoCall("servo_teach", { on: false });
+  };
   const jog = async () => {
-    if (!sv?.present) { note("No servo."); return; }
-    if (sv.mode !== "manual") { note("Servo is in detent mode: switch to Manual on the Servo page."); return; }
+    if (!sv?.present) { note(`No servo found${sv?.error ? `: ${sv.error}` : ""}.`); return; }
     if (jogBusy) { jogAgain = true; return; }
     jogBusy = true;
     try {
+      await manual();
       if (!(await arm())) return;
       do { jogAgain = false; await servoCall("servo_move", { pos: target, speed: JOG_SPEED }); await new Promise((r) => setTimeout(r, 60)); } while (jogAgain);
-    } finally { jogBusy = false; }
+      note("");
+    } catch (e) { note(`Servo: ${e}`); } finally { jogBusy = false; }
   };
   slider.oninput = () => { setTarget(+slider.value); jog(); };
   el.querySelectorAll<HTMLElement>("[data-d]").forEach((b) => {
@@ -82,7 +87,7 @@ export function postitPage(): Page {
     b.onpointerdown = (e) => {
       e.preventDefault(); step();
       const again = (ms: number) => { rep = window.setTimeout(() => { step(); again(120); }, ms); };
-      again(450);                                      // hold to keep jogging
+      if (sv?.armed) again(450);                       // hold to keep jogging (not while the turn-on dialog is up)
     };
     b.onpointerup = b.onpointerleave = b.onpointercancel = stopRep;
   });
@@ -93,11 +98,11 @@ export function postitPage(): Page {
     await servoCall("servo_arm"); return true;
   };
   const moveTo = async (pos: number): Promise<boolean> => {
-    if (!sv?.present) { note("No servo."); return false; }
-    if (sv.mode !== "manual") { note("Servo is in detent mode: switch to Manual on the Servo page."); return false; }
+    if (!sv?.present) { note(`No servo found${sv?.error ? `: ${sv.error}` : ""}.`); return false; }
+    try { await manual(); } catch (e) { note(`Servo: ${e}`); return false; }
     if (!(await arm())) return false;
     setTarget(pos);
-    await servoCall("servo_move", { pos: target, speed: SPEED });
+    try { await servoCall("servo_move", { pos: target, speed: SPEED }); } catch (e) { note(`Servo: ${e}`); return false; }
     const t0 = performance.now();                      // wait until it has arrived and stopped (max 4 s)
     while (performance.now() - t0 < 4000) {
       await new Promise((r) => setTimeout(r, 120));
@@ -222,6 +227,7 @@ export function postitPage(): Page {
       sv = s.servo;
       if (first && sv.present) { first = false; setTarget(sv.pos); }
       $("#ang").textContent = sv.present ? `${deg(sv.pos).toFixed(0)}°` : "–";
+      $("#svst").textContent = !sv.present ? "servo: not found" : sv.error ? `servo: ${sv.error}` : `servo ${sv.armed ? "on" : "off (first jog turns it on)"} · ${sv.mode}`;
       render();
     },
   };
