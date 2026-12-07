@@ -59,6 +59,8 @@ Meaning rules: also say what the note is for and what the desk system should do 
   items that due_iso (the next such day on or after the capture date) even though the date is not written on their line.
 - action: task for something to do; event for something at a set time or with other people (a meeting, a lecture,
   "3pm call"); info for facts, numbers, ideas; ignore for headings and filler.
+- A line of text with a rule drawn after or under it (e.g. "Software design ____") is a heading: the items below it,
+  up to the next heading or divider, take it as their project.
 - Sections: a line drawn across the note (or a long rule after a heading) separates sections. Write it as a line
   `---` in the transcription and as an item of kind divider at that point. Boxes around a group count the same way.
 - Lines starting with an arrow (->, ↳) are sub-points of the item above: keep the arrow at the start of their text.
