@@ -49,7 +49,11 @@ static bool initCamera(framesize_t size) {
   c.fb_count = 2;
   c.fb_location = CAMERA_FB_IN_PSRAM;
   c.grab_mode = CAMERA_GRAB_LATEST;
-  return esp_camera_init(&c) == ESP_OK;
+  if (esp_camera_init(&c) != ESP_OK) return false;
+  // Mounted on the drum the image came out upside-down-mirrored (vertical flip): invert the driver's default.
+  sensor_t* s = esp_camera_sensor_get();
+  if (s) s->set_vflip(s, !s->status.vflip);
+  return true;
 }
 
 static bool setupCamera() {
