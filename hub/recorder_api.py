@@ -7,6 +7,15 @@ recorder owns the XIAO. Nothing here can write to the sensors or the files.
     GET /api/variables                   the catalogue: name, label, group, unit
     GET /api/series?vars=a,b&seconds=300 aligned series ending now; step is chosen to give about 300 points
 
+Camera (the one exception to read-only: it asks the recorder, which owns the XIAO, to use the camera). The camera is
+off unless one of these needs it, and switches itself off afterwards.
+    POST /api/cam/snap?tag=postit&servo=512   full-res still; waits for it (~3-6 s) and returns its sidecar JSON
+    POST /api/cam/preview?on=1|0              live QVGA preview for aiming; stops itself 20 s after the last frame fetch
+    GET  /api/cam/frame.jpg                   latest live frame (keeps the preview alive)
+    GET  /api/cam/status                      state, counters, last error
+    GET  /api/cam/snaps?limit=50              newest saved stills (sidecars)
+    GET  /api/cam/snaps/<file>.jpg            one saved still
+
 Bound to 127.0.0.1 by default. History is kept as one-second means (3 hours), so memory stays small on a Pi 3.
 Standard library only, Python 3.9 compatible.
 """
@@ -190,10 +199,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_jpeg(self, data):
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.end_headers()
 
     def do_GET(self):
@@ -211,6 +229,25 @@ class Handler(BaseHTTPRequestHandler):
                 st["rates"] = {s: srv.agg.rate(s) for s in ("radar", "light", "health")}
                 st["last"] = srv.agg.latest()
                 return self._send(200, st)
+            cam = srv.camera
+            if u.path.startswith("/api/cam/") and cam is None:
+                return self._send(503, {"error": "no camera in this recorder"})
+            if u.path == "/api/cam/status":
+                return self._send(200, cam.status())
+            if u.path == "/api/cam/frame.jpg":
+                cam.want_preview()
+                f = cam.latest_frame()
+                if not f or time.time() - f[0] > 3:
+                    return self._send(204, {})
+                return self._send_jpeg(bytes(f[3]))
+            if u.path == "/api/cam/snaps":
+                return self._send(200, {"snaps": cam.list_snaps(int(q.get("limit", ["50"])[0]))})
+            if u.path.startswith("/api/cam/snaps/"):
+                p = cam.snap_path(u.path.rsplit("/", 1)[1])
+                if not p:
+                    return self._send(404, {"error": "no such snapshot"})
+                with open(p, "rb") as fh:
+                    return self._send_jpeg(fh.read())
             if u.path == "/api/series":
                 names = [n for n in (q.get("vars", [""])[0]).split(",") if n in CATALOGUE][:12]
                 seconds = int(float(q.get("seconds", ["300"])[0]))
@@ -220,19 +257,45 @@ class Handler(BaseHTTPRequestHandler):
             self._send(500, {"error": str(e)})
 
 
+    def do_POST(self):
+        try:
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+            cam = self.server.camera
+            if cam is None:
+                return self._send(503, {"error": "no camera in this recorder"})
+            if u.path == "/api/cam/snap":
+                meta = {}
+                for k in ("servo", "position", "note"):
+                    if k in q:
+                        v = q[k][0][:80]
+                        meta[k] = int(v) if v.lstrip("-").isdigit() else v
+                r = cam.request_snap(q.get("tag", ["snap"])[0], meta)
+                return self._send(200 if r.get("ok") else 502, r)
+            if u.path == "/api/cam/preview":
+                if q.get("on", ["1"])[0] in ("0", "false", "off"):
+                    cam.stop_preview()
+                else:
+                    cam.want_preview()
+                return self._send(200, cam.status())
+            self._send(404, {"error": "not found"})
+        except Exception as e:  # noqa: BLE001
+            self._send(500, {"error": str(e)})
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, addr, agg, status_fn=None):
+    def __init__(self, addr, agg, status_fn=None, camera=None):
         super().__init__(addr, Handler)
-        self.agg, self.status_fn = agg, status_fn
+        self.agg, self.status_fn, self.camera = agg, status_fn, camera
 
 
-def start(agg, status_fn=None, bind="127.0.0.1", port=8765):
+def start(agg, status_fn=None, bind="127.0.0.1", port=8765, camera=None):
     """Start the service in a daemon thread. Returns the server, or None if it could not start (recording is unaffected)."""
     try:
-        srv = Server((bind, port), agg, status_fn)
+        srv = Server((bind, port), agg, status_fn, camera)
     except OSError as e:
         print("data service not started: %s" % e, flush=True)
         return None

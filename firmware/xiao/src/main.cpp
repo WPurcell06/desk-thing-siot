@@ -16,7 +16,7 @@
 #endif
 
 #define FW_NAME "xiao-bench"
-#define FW_VERSION "0.2.0"
+#define FW_VERSION "0.3.0"
 
 static const uint32_t RADAR_BAUD = 256000;
 static const uint32_t EMIT_MIN_MS = 100;  // cap JSON output at 10 Hz
@@ -503,6 +503,8 @@ static void handleLine(String line) {
   } else if (lc.startsWith("cam res ")) {
     usbCamRes(lc.substring(8));
   } else if (lc.startsWith("cam ") && usbCamTune(lc)) {
+  } else if (lc == "snap chunk") {
+    usbSnapChunked();
   } else if (lc == "snap") {
     usbSnap();
 #else
@@ -510,7 +512,7 @@ static void handleLine(String line) {
     Serial.println("{\"type\":\"error\",\"msg\":\"no USB camera in this firmware\"}");
 #endif
   } else {
-    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|res?|res 0.2|res 0.75|ares?|ares on|off|ares ENTER LEAVE DWELL|filt?|filt on|off|filt T A D ON OFF TRAVEL|wifi?|cam on|cam off|cam res qvga|vga|svga|cam fps N|cam q N|cam bright N|cam contrast N|snap\"}\n");
+    Serial.printf("{\"type\":\"error\",\"msg\":\"unknown command\",\"help\":\"ping|hello|raw on|raw off|cfg?|eng on|eng off|set maxgate N S|set sens G M S|res?|res 0.2|res 0.75|ares?|ares on|off|ares ENTER LEAVE DWELL|filt?|filt on|off|filt T A D ON OFF TRAVEL|wifi?|cam on|cam off|cam res qvga|vga|svga|cam fps N|cam q N|cam bright N|cam contrast N|snap|snap chunk\"}\n");
   }
 }
 

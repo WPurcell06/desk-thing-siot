@@ -66,7 +66,11 @@ impl ServoHandle {
         self.send(Cmd::Move(pos, speed.clamp(10, self.cfg.max_speed)))
     }
     pub fn preset(&self, name: String, pos: u16) -> Result<(), String> {
-        if !["desk", "user", "parked"].contains(&name.as_str()) { return Err("unknown preset".into()); }
+        // desk / user / parked from the Servo page, plus named camera positions from the Post-it page ("cam-…")
+        let ok_name = !name.is_empty() && name.len() <= 24 && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+        if !ok_name { return Err("preset names: 1-24 of a-z 0-9 - _".into()); }
+        let n = self.state.lock().unwrap().presets.len();
+        if n >= 16 && !self.state.lock().unwrap().presets.contains_key(&name) { return Err("too many presets (16)".into()); }
         if pos < self.cfg.min_pos || pos > self.cfg.max_pos { return Err("outside soft limits".into()); }
         self.send(Cmd::Preset(name, pos))
     }

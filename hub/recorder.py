@@ -31,10 +31,11 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import envelope  # noqa: E402
-import recorder_api
+import recorder_api  # noqa: E402
+import camlink  # noqa: E402
 import lamp_state  # noqa: E402
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 NODE = "pi-recorder"
 
 
@@ -174,35 +175,23 @@ def port_users(port):
 
 # ------------------------------------------------------------------ XIAO serial link
 class Link:
-    """Newline-delimited JSON from the XIAO. Binary camera frames (camera is off) and junk are skipped."""
+    """The XIAO's USB link: NDJSON lines plus binary camera frames (camlink.Splitter). read() returns dicts for JSON
+    lines and tuples for camera traffic."""
     def __init__(self, port):
         import tty
         self.port = port
         self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
         tty.setraw(self.fd)
-        self.buf = b""
+        self.split = camlink.Splitter()
 
     def send(self, cmd):
         os.write(self.fd, (cmd + "\n").encode())
 
     def read(self, timeout):
         """Return a list of parsed JSON dicts waiting on the port (waits up to timeout seconds for bytes)."""
-        out = []
         if select.select([self.fd], [], [], timeout)[0]:
-            self.buf += os.read(self.fd, 65536)
-        while True:
-            nl = self.buf.find(b"\n")
-            if nl < 0:
-                break
-            line, self.buf = self.buf[:nl], self.buf[nl + 1:]
-            if line.startswith(b"{"):
-                try:
-                    out.append(json.loads(line))
-                except ValueError:
-                    pass
-        if len(self.buf) > 1_000_000:
-            self.buf = b""
-        return out
+            return self.split.feed(os.read(self.fd, 65536))
+        return []
 
     def close(self):
         try:
@@ -231,6 +220,8 @@ class Recorder:
         self.api = None
         self.lamp = lamp_state.LampState()
         self.started = time.time()
+        self.link = None
+        self.camera = camlink.Camera(self.dir, self._send, self.event, self.emit)
 
     # ---- output
     def writer(self, name):
@@ -312,8 +303,17 @@ class Recorder:
                 c.disconnect()
         self.pub = Pub()
 
+    def _send(self, cmd):
+        if self.link is not None:
+            try:
+                self.link.send(cmd)
+            except OSError as e:
+                self.event("xiao_send_failed", cmd=cmd, error=str(e))
+
     # ---- radar
     def handle_json(self, msg, t_recv):
+        if not isinstance(msg, dict) or self.camera.on_message(msg, t_recv):
+            return
         typ = msg.get("type")
         if typ == "radar":
             if "gate_move" not in msg:
@@ -365,7 +365,7 @@ class Recorder:
         return {"run_id": self.a.run_id, "source": self.a.source, "recording": not self.stop, "cfg_hash": self.cfg_hash,
                 "uptime_s": round(time.time() - self.started, 1), "counters": dict(self.counters), "pong": self.pong,
                 "condition": self.a.condition, "mqtt_host": self.a.mqtt_host or None, "radar_gap": self.gap_since is not None,
-                "throttled": throttled(), "version": VERSION}
+                "throttled": throttled(), "version": VERSION, "camera": self.camera.status()}
 
     # ---- main loops
     def run(self):
@@ -374,7 +374,7 @@ class Recorder:
         try:
             self.start_publisher()
             if self.a.api_port:
-                self.api = recorder_api.start(self.agg, self.status, self.a.api_bind, self.a.api_port)
+                self.api = recorder_api.start(self.agg, self.status, self.a.api_bind, self.a.api_port, camera=self.camera)
             if self.a.source == "fake":
                 self.run_fake()
             else:
@@ -392,6 +392,10 @@ class Recorder:
 
     def open_link(self):
         link = Link(self.a.port)
+        self.link = link
+        self.camera.cam_on = False                          # opening the port resets the board: camera is off
+        if self.camera.state != "off":
+            self.camera.state = "off"
         for cmd in ("hello", "eng on", "cfg?"):
             link.send(cmd)
         return link
@@ -424,7 +428,7 @@ class Recorder:
         while time.time() < t_end and not (self.hello and self.cfg) and not self.stop:
             now = time.time()
             for m in link.read(0.2):
-                if m.get("type") == "radar":
+                if isinstance(m, dict) and m.get("type") == "radar":
                     buffered.append((now, m))
                 else:
                     self.handle_json(m, now)
@@ -465,13 +469,15 @@ class Recorder:
                     return
             t_recv = time.time()
             for m in msgs:
-                if m.get("type") == "radar" and "gate_move" in m:
+                if isinstance(m, dict) and m.get("type") == "radar" and "gate_move" in m:
                     last_radar = t_recv
                     if self.gap_since is not None:
                         self.event("radar_gap_end", seconds=round(t_recv - self.gap_since, 2))
                         self.gap_since = None
                 self.handle_json(m, t_recv)
             now = time.time()
+            self.link = link
+            self.camera.tick(now)
             if light and now >= next_light:
                 try:
                     r = light.read()

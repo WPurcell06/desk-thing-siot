@@ -82,7 +82,9 @@ Commands (one per line):
 | `eng on` / `eng off` | engineering mode (per-gate energies in every frame) |
 | `set maxgate <2-8> <timeout_s>` | max range gate and no-one delay (stored in radar) |
 | `set sens <0-8\|all> <move 0-100> <still 0-100>` | per-gate sensitivity (stored in radar) |
-| `snap` | placeholder: camera not implemented. See `TODO(camera)` in `src/main.cpp` |
+| `cam on` / `cam off` | camera power (off = deinitialised, XCLK stopped); `snap` only works while on |
+| `snap` | full-res still as one `BNCH` frame (kind 2). Blocks the loop for the whole transfer |
+| `snap chunk` | fw 0.3.0: full-res still in 4 KB `BNCS`/`BNCK`/`BNCE` pieces with radar lines in between (see `src/cam_usb.h`); used by the recorder |
 
 ## Tuning (what each setting does)
 
@@ -220,3 +222,13 @@ whenever it was idle (ping lost 100%, or ~880 ms average). `cam_server.h` now tu
 
 - `src/main.cpp`: parser firmware (`bench` env). `src/raw_test.cpp`: hex dump (`raw` env). `src/cam_main.cpp`: camera over Wi-Fi (`cam` env).
 - `../../tools/radar_log.py`: CSV logger. `../../tools/dash.py`: web dashboard. `../../tools/calibrate.py` + `calib.py`: calibration.
+
+## Camera and radar on one USB link (fw 0.3.0)
+
+Only one program can hold `/dev/xiao` (opening it resets the board), and on the Pi that is the recorder. So the camera
+rides the same USB CDC link instead of a second channel (no Wi-Fi on the Pi firmware, no credentials on the device):
+the recorder multiplexes it (`hub/camlink.py`) and serves it to the kiosk on `127.0.0.1:8765/api/cam/...`.
+Bandwidth is not the limit (radar ~0.5 KB/s, QVGA preview at 4 fps ~20 KB/s, USB full speed ~1 MB/s in practice);
+the problem was that a ~400 KB still written in one go blocked the loop for seconds. `snap chunk` sends it in 4 KB
+pieces, one per `loop()` pass, so radar frames keep being parsed and emitted between pieces. The device does no
+image processing: it forwards the sensor's JPEG.

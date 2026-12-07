@@ -27,3 +27,6 @@ data/raw/pi/
 
 # local dashboard secret (tools/dash.py --lan); rotated 2026-11-17 because an old copy is in history
 .dash_token
+
+# post-it pipeline outputs (photos of handwriting, labels)
+postits/data/

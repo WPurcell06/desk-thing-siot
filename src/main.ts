@@ -9,9 +9,11 @@ import { colourPage } from "./pages/colour";
 import { servoPage } from "./pages/servo";
 import { radioPage } from "./pages/radio";
 import { dataPage } from "./pages/data";
+import { postitPage } from "./pages/postit";
 
 export interface Page { el: HTMLElement; update?(s: Snapshot): void; destroy?(): void }
-const pages: Record<string, { title: string; make: () => Page }> = {
+// bare: full-screen page without the kiosk header (the GSD pages bring their own navigation)
+const pages: Record<string, { title: string; make: () => Page; bare?: boolean }> = {
   data: { title: "Data collection", make: dataPage },
   home: { title: "Devices", make: homePage },
   touch: { title: "Touch test", make: touchPage },
@@ -21,6 +23,7 @@ const pages: Record<string, { title: string; make: () => Page }> = {
   colour: { title: "Colour sensor", make: colourPage },
   servo: { title: "Servo", make: servoPage },
   radio: { title: "Radio", make: radioPage },
+  postit: { title: "Post-it camera", make: postitPage },
 };
 
 const app = document.getElementById("app")!;
@@ -29,6 +32,8 @@ app.innerHTML = `<header><button id="back" hidden>‹ Devices</button><h1 id="ti
 const main = document.getElementById("main")!;
 const back = document.getElementById("back") as HTMLButtonElement;
 const devices = document.getElementById("devices") as HTMLButtonElement;
+const header = app.querySelector("header") as HTMLElement;
+let todosBtn: HTMLButtonElement | null = null;
 // Screen sleep: the button turns the backlight off and covers the page; a tap anywhere turns it back on.
 const veil = document.createElement("div");
 veil.id = "veil"; veil.hidden = true; veil.textContent = "Tap to wake";
@@ -53,6 +58,8 @@ export function go(id: string) {
   cur = p.make();
   main.append(cur.el);
   document.getElementById("title")!.textContent = p.title;
+  header.style.display = p.bare ? "none" : "";
+  if (todosBtn) todosBtn.hidden = curId !== "data";
   back.hidden = curId === "data";
   back.textContent = curId === "home" ? "‹ Data" : "‹ Devices";
   devices.hidden = curId !== "data";
@@ -63,6 +70,21 @@ devices.onclick = () => go("home");
 (window as any).go = go;
 subscribe((s) => { last = s; cur?.update?.(s); });
 go("data");
+
+// GSD to-do pages (src/gsd.ts): only in a build made with VITE_GSD_ENABLED=1. Without it this block is dropped at build time
+// and the kiosk is exactly as before. With it, a "To-dos" button joins the header on the start page.
+if (import.meta.env.VITE_GSD_ENABLED === "1") {
+  Promise.all([import("./pages/todos"), import("./pages/nowcard")]).then(([t, n]) => {
+    pages.todos = { title: "To-dos", make: t.todosPage, bare: true };
+    pages.now = { title: "Now", make: n.nowCardPage, bare: true };
+    todosBtn = document.createElement("button");
+    todosBtn.id = "todos";
+    todosBtn.textContent = "To-dos ›";
+    todosBtn.hidden = curId !== "data";
+    todosBtn.onclick = () => go("todos");
+    devices.before(todosBtn);
+  }).catch((e) => console.error("gsd pages", e));
+}
 
 // WebKitGTK ignores user-scalable/touch-action for its pinch-zoom; cancel touch + gesture events.
 // Only cancel moves and multi-finger starts so single taps still produce clicks.

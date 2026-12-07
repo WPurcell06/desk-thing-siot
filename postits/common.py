@@ -1,0 +1,173 @@
+"""Shared pieces of the post-it pipeline: paths, the output schema, the item line syntax, and text metrics.
+
+Runs off-device (Mac, NAS container or cloud): the Pi only captures JPEGs.
+"""
+import json
+import os
+import re
+import unicodedata
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+DATA = os.environ.get("POSTITS_DATA", os.path.join(HERE, "data"))
+DEFAULT_SNAPS = os.environ.get("POSTITS_SNAPS", os.path.join(REPO, "data", "raw", "pi", "week1", "snaps"))
+RESULTS = os.path.join(DATA, "results.jsonl")
+LABELS = os.path.join(DATA, "labels.jsonl")
+PROFILE = os.path.join(DATA, "profile.json")
+PROMPT_VERSION = "p1"
+
+
+# ---------------------------------------------------------------- schema returned by the model
+class Item(BaseModel):
+    text: str = Field(description="the item as written, abbreviations kept, without the bullet or checkbox mark")
+    kind: Literal["todo", "note", "heading"] = Field(description="todo = an action; heading = a title/group label")
+    done: bool = Field(description="true if ticked, crossed out or struck through")
+    due: Optional[str] = Field(description="due date/time exactly as written (e.g. 'Thu', '10/12', 'tmrw'), else null")
+    due_iso: Optional[str] = Field(description="due date as YYYY-MM-DD if it can be resolved from the capture date, else null")
+    project: Optional[str] = Field(description="project/module/tag the item belongs to (from a heading, prefix or tag), else null")
+    priority: Optional[Literal["high", "normal", "low"]] = Field(description="only if marked (!, *, underline, 'urgent'), else null")
+
+
+class Line(BaseModel):
+    text: str = Field(description="one handwritten line, verbatim, spelling and abbreviations kept")
+    confidence: Literal["high", "medium", "low"]
+
+
+class PostIt(BaseModel):
+    is_postit: bool = Field(description="false if there is no handwritten note in the photo")
+    transcription: str = Field(description="all handwriting verbatim, one line per written line, top to bottom")
+    lines: List[Line]
+    items: List[Item] = Field(description="the note split into to-do items / notes / headings, in order")
+    unreadable: List[str] = Field(description="words or marks that could not be read, described briefly")
+    layout: str = Field(description="one short phrase on how the note is structured (e.g. 'heading + dash list, ticks on the left')")
+
+
+# ---------------------------------------------------------------- io
+def read_jsonl(path):
+    out = []
+    if os.path.exists(path):
+        with open(path) as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    try:
+                        out.append(json.loads(line))
+                    except ValueError:
+                        pass
+    return out
+
+
+def append_jsonl(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a") as fh:
+        fh.write(json.dumps(obj, ensure_ascii=False) + "\n")
+
+
+def latest_by(rows, key):
+    """Last row per key (files are append-only; a later row replaces an earlier one)."""
+    out = {}
+    for r in rows:
+        out[key(r)] = r
+    return out
+
+
+def find_snaps(root, tag="postit"):
+    """[(jpeg path, sidecar dict)] for every snapshot under root with the given tag (all tags if tag is empty)."""
+    out = []
+    for d, _, files in os.walk(root):
+        for n in sorted(files):
+            if not (n.startswith("snap-") and n.endswith(".jpg")):
+                continue
+            side = {}
+            sp = os.path.join(d, n[:-4] + ".json")
+            if os.path.exists(sp):
+                try:
+                    with open(sp) as fh:
+                        side = json.load(fh)
+                except ValueError:
+                    pass
+            if tag and side.get("tag", tag if not side else None) != tag:
+                continue
+            out.append((os.path.join(d, n), side))
+    return sorted(out, key=lambda x: os.path.basename(x[0]))
+
+
+# ---------------------------------------------------------------- item line syntax (used by the labeller)
+#   [ ] text #project @due !high      todo, open
+#   [x] text                          todo, done
+#   - text                            note
+#   # text                            heading
+ITEM_RE = re.compile(r"^\s*(\[( |x|X)\]|-|#+)\s*(.*)$")
+
+
+def items_to_lines(items):
+    out = []
+    for it in items:
+        k = it.get("kind")
+        head = "#" if k == "heading" else "-" if k == "note" else ("[x]" if it.get("done") else "[ ]")
+        tail = ""
+        if it.get("project"):
+            tail += " #" + it["project"].replace(" ", "_")
+        if it.get("due"):
+            tail += " @" + it["due"].replace(" ", "_")
+        if it.get("priority") and it["priority"] != "normal":
+            tail += " !" + it["priority"]
+        out.append("%s %s%s" % (head, it.get("text", ""), tail))
+    return "\n".join(out)
+
+
+def lines_to_items(text):
+    items = []
+    for raw in text.splitlines():
+        if not raw.strip():
+            continue
+        m = ITEM_RE.match(raw)
+        mark, body = (m.group(1), m.group(3)) if m else ("[ ]", raw.strip())
+        it = {"kind": "heading" if mark.startswith("#") else "note" if mark == "-" else "todo",
+              "done": mark.lower() == "[x]", "project": None, "due": None, "priority": None}
+        words = []
+        for w in body.split():
+            if w.startswith("#") and len(w) > 1 and it["kind"] != "heading":
+                it["project"] = w[1:].replace("_", " ")
+            elif w.startswith("@") and len(w) > 1:
+                it["due"] = w[1:].replace("_", " ")
+            elif w.startswith("!") and w[1:] in ("high", "low", "normal"):
+                it["priority"] = w[1:]
+            else:
+                words.append(w)
+        it["text"] = " ".join(words)
+        items.append(it)
+    return items
+
+
+# ---------------------------------------------------------------- metrics
+def norm(s):
+    s = unicodedata.normalize("NFKC", s or "").lower()
+    s = re.sub(r"[‘’´`]", "'", s)
+    s = re.sub(r"[“”]", '"', s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def edit_distance(a, b):
+    if len(a) < len(b):
+        a, b = b, a
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def cer(pred, truth):
+    t = norm(truth)
+    return edit_distance(norm(pred), t) / max(1, len(t))
+
+
+def wer(pred, truth):
+    t = norm(truth).split()
+    return edit_distance(norm(pred).split(), t) / max(1, len(t))
