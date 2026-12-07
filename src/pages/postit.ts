@@ -31,9 +31,12 @@ export function postitPage(): Page {
   <div class="camwrap"><img id="img" alt=""><div class="off" id="off"><div class="big">🗒️</div><div id="offtxt">Camera off · tap Aim to preview</div></div>
     <div class="live" id="live" style="display:none"><i></i>AIMING</div><div class="toast" id="toast"></div></div>
   <div class="side">
-    <div style="display:none"><b id="ang"></b><b id="tgt"></b><b id="nsnap"></b></div>
-    <canvas id="dial" width="440" height="250" style="width:100%;aspect-ratio:440/250;touch-action:none"></canvas>
-    <div class="lbl" id="svst" style="text-align:center;margin-top:-6px">servo</div>
+    <div class="stats">
+      <div class="stat" style="min-width:130px"><b id="ang">–</b><span>servo now</span></div>
+      <div class="stat" style="min-width:130px"><b id="tgt">–</b><span>target</span></div>
+      <div class="stat" style="min-width:90px"><b id="nsnap">0</b><span>snaps</span></div></div>
+    <div class="lbl" id="svst">servo</div>
+    <div class="lbl">Turn the dial to aim (1° a click; press it for 0.3° steps). 💾 Set down once it points straight down.</div>
     <div class="row"><button data-d="-10">−10°</button><button data-d="-1">−1°</button><button data-d="1">+1°</button><button data-d="10">+10°</button><button id="aim">Aim</button></div>
     <div id="slots" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;font-size:15px"></div>
     <button id="snap" class="primary" style="height:44px;font-size:19px">📸 Snap post-it</button>
@@ -41,7 +44,7 @@ export function postitPage(): Page {
     <div class="lbl" id="note"></div>
   </div>`;
   const $ = <T extends HTMLElement>(s: string) => el.querySelector(s) as T;
-  const img = $<HTMLImageElement>("#img"), dial = $<HTMLCanvasElement>("#dial");
+  const img = $<HTMLImageElement>("#img");
   let sv: Servo | null = null, target = 512, aiming = false, aimTimer = 0, busy = false, snaps = 0, toastT = 0;
   let lastUrl = "";
 
@@ -76,42 +79,7 @@ export function postitPage(): Page {
       note("");
     } catch (e) { note(`Servo: ${e}`); } finally { jogBusy = false; }
   };
-  // ---- dial: drag anywhere on it to set the target (the servo follows while you drag)
-  const g = dial.getContext("2d")!;
-  const W = 440, H = 250, CX = 220, CY = 130, R = 104;
-  const toA = (pos: number) => ((pos / 1023) * 300 - 150) * (Math.PI / 180) - Math.PI / 2;      // 0 steps = 150° left of up
-  const fromPointer = (e: PointerEvent) => {
-    const r = dial.getBoundingClientRect();
-    const x = (e.clientX - r.left) * (W / r.width) - CX, y = (e.clientY - r.top) * (H / r.height) - CY;
-    const a = Math.max(-150, Math.min(150, Math.atan2(x, -y) * (180 / Math.PI)));
-    return ((a + 150) / 300) * 1023;
-  };
-  let dragging = false;
-  dial.onpointerdown = (e) => { try { dial.setPointerCapture(e.pointerId); } catch { /* synthetic */ } dragging = true; setTarget(fromPointer(e)); jog(); };
-  dial.onpointermove = (e) => { if (dragging) { setTarget(fromPointer(e)); jog(); } };
-  dial.onpointerup = dial.onpointercancel = () => { dragging = false; };
-  const drawDial = () => {
-    g.clearRect(0, 0, W, H); g.lineCap = "round"; g.textAlign = "center";
-    g.lineWidth = 22; g.strokeStyle = "#1d2330"; g.beginPath(); g.arc(CX, CY, R, toA(0), toA(1023)); g.stroke();
-    if (sv) { g.strokeStyle = "#2b3a52"; g.beginPath(); g.arc(CX, CY, R, toA(sv.min_pos), toA(sv.max_pos)); g.stroke(); }
-    for (const n of SLOTS) {                           // calibrated positions as ticks
-      const p = posOf(n); if (p == null) continue;
-      const a = toA(p); g.strokeStyle = "#ffb020"; g.lineWidth = 3; g.beginPath();
-      g.moveTo(CX + Math.cos(a) * (R - 16), CY + Math.sin(a) * (R - 16)); g.lineTo(CX + Math.cos(a) * (R + 16), CY + Math.sin(a) * (R + 16)); g.stroke();
-      g.fillStyle = "#ffb020"; g.font = "13px system-ui"; g.fillText(n, CX + Math.cos(a) * (R + 30), CY + Math.sin(a) * (R + 30) + 4);
-    }
-    const ta = toA(target);
-    g.fillStyle = "#4da3ff"; g.beginPath(); g.arc(CX + Math.cos(ta) * R, CY + Math.sin(ta) * R, 17, 0, 7); g.fill();
-    if (sv?.present) {
-      const pa = toA(sv.pos);
-      g.strokeStyle = "#3ddc84"; g.lineWidth = 7; g.beginPath(); g.moveTo(CX, CY); g.lineTo(CX + Math.cos(pa) * (R - 28), CY + Math.sin(pa) * (R - 28)); g.stroke();
-      g.fillStyle = "#e8ecf4"; g.beginPath(); g.arc(CX, CY, 9, 0, 7); g.fill();
-      g.font = "bold 34px system-ui"; g.fillText(`${deg(sv.pos).toFixed(1)}°`, CX, CY + 52);
-    }
-    g.font = "15px system-ui"; g.fillStyle = "#4da3ff"; g.fillText(`target ${deg(target).toFixed(1)}°`, CX, CY + 76);
-    dialRaf = requestAnimationFrame(drawDial);
-  };
-  let dialRaf = requestAnimationFrame(drawDial);
+
 
   // ---- the physical dial: each click jogs 1°, press for fine steps (one servo step, 0.3°) and again for 1°
   let fine = false;
@@ -227,7 +195,7 @@ export function postitPage(): Page {
   });
 
   const render = () => {
-    $("#tgt").textContent = `${deg(target).toFixed(0)}°`;
+    $("#tgt").textContent = `${deg(target).toFixed(1)}°`;
     $("#nsnap").textContent = String(snaps);
     el.querySelectorAll<HTMLElement>("#slots button[data-n]").forEach((b) => {
       const p = posOf(b.dataset.n!);
@@ -261,11 +229,11 @@ export function postitPage(): Page {
 
   return {
     el,
-    destroy() { offEnc(); cancelAnimationFrame(dialRaf); aiming = false; clearTimeout(aimTimer); clearTimeout(pollT); if (!usingMock) rec("/api/cam/preview?on=0", "POST").catch(() => {}); show(null); },
+    destroy() { offEnc(); aiming = false; clearTimeout(aimTimer); clearTimeout(pollT); if (!usingMock) rec("/api/cam/preview?on=0", "POST").catch(() => {}); show(null); },
     update(s: Snapshot) {
       sv = s.servo;
       if (first && sv.present) { first = false; setTarget(sv.pos); }
-      $("#ang").textContent = sv.present ? `${deg(sv.pos).toFixed(0)}°` : "–";
+      $("#ang").textContent = sv.present ? `${deg(sv.pos).toFixed(1)}°` : "–";
       $("#svst").textContent = !sv.present ? "servo: not found" : sv.error ? `servo: ${sv.error}` : `servo ${sv.armed ? "on" : "off (first jog turns it on)"} · ${sv.mode}`;
       render();
     },
