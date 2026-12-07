@@ -139,3 +139,22 @@ class StaleAckTest(unittest.TestCase):
         self.assertEqual(events, [])
         cam.on_message({"type": "ack", "cmd": "cam", "ok": True, "cam_on": True}, time.time())
         self.assertEqual(cam.state, "settling")
+
+
+class TapTest(unittest.TestCase):
+    def test_tap_events_are_kept_logged_and_mic_commands_queued(self):
+        sent, emitted = [], []
+        cam = camlink.Camera(tempfile.mkdtemp(), sent.append, lambda *a, **k: None,
+                             lambda *a: emitted.append(a))
+        self.assertTrue(cam.on_message({"t": 5, "type": "tap", "n": 2, "gap_ms": 210, "peak": 9000, "bg": 300}, 100.0))
+        self.assertTrue(cam.on_message({"t": 6, "type": "knock", "peak": 4000, "bg": 300}, 101.0))
+        self.assertTrue(cam.on_message({"type": "mic_cfg", "on": True, "thr": 2500}, 101.5))
+        self.assertEqual([e["type"] for e in cam.taps_since(99.0)], ["tap", "knock"])
+        self.assertEqual([e["type"] for e in cam.taps_since(100.0)], ["knock"])
+        self.assertEqual(emitted[0][:2], ("camera", "tap"))
+        self.assertEqual(cam.mic["thr"], 2500)
+        cam.mic_command("mic debug on")
+        with self.assertRaises(ValueError):
+            cam.mic_command("snap")
+        cam.tick(102.0)
+        self.assertEqual(sent, ["mic debug on"])

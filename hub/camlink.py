@@ -12,6 +12,7 @@ a request needs it, takes the still, checks it, saves it with a JSON sidecar and
 Nothing is processed on the device or here: the JPEG is stored as the sensor produced it, and text extraction runs
 later on the NAS/cloud (postits/).
 """
+import collections
 import json
 import os
 import queue
@@ -120,6 +121,9 @@ class Camera:
         self.lock = threading.Lock()
         self.latest = None           # (t, w, h, jpeg) live frame
         self.stats = {"snaps": 0, "snap_fail": 0, "live_frames": 0, "last_snap": None, "last_error": None}
+        self.taps = collections.deque(maxlen=200)   # mic events from fw 0.4.0: tap (double knock), knock/mic (debug)
+        self.mic = None                             # last mic status line
+        self.cmds = queue.Queue()                   # device commands from API threads, sent by the loop
 
     # ---- API side (any thread)
     def request_snap(self, tag="", meta=None, timeout=35):
@@ -133,6 +137,17 @@ class Camera:
 
     def stop_preview(self):
         self.preview_until = 0.0
+
+    def taps_since(self, since):
+        """Mic events received after `since` (recorder clock, seconds)."""
+        with self.lock:
+            return [e for e in self.taps if e["at"] > since]
+
+    def mic_command(self, cmd):
+        """Queue a `mic ...` command for the device (the loop sends it)."""
+        if not cmd.startswith("mic") or len(cmd) > 60:
+            raise ValueError("only mic commands")
+        self.cmds.put(cmd)
 
     def latest_frame(self):
         with self.lock:
@@ -187,6 +202,15 @@ class Camera:
             elif kind == "snap_end" and self.parts and m[1] == self.parts[0]:
                 self._finish_snap(now, m[2], m[3])
             return True
+        if isinstance(m, dict) and m.get("type") in ("tap", "knock", "mic"):
+            with self.lock:
+                self.taps.append({**m, "at": now})
+            if m.get("type") == "tap" and self.emit:
+                self.emit("camera", "tap", now, {k: v for k, v in m.items() if k != "type"})
+            return True
+        if isinstance(m, dict) and m.get("type") == "mic_cfg" or (isinstance(m, dict) and m.get("type") == "ack" and "thr" in m):
+            self.mic = m
+            return True
         if isinstance(m, dict) and m.get("type") == "ack" and m.get("cmd") in ("cam", "snap", "cam fps", "cam res", "cam q"):
             if m.get("cmd") == "cam":
                 self.cam_on = bool(m.get("cam_on"))
@@ -202,6 +226,8 @@ class Camera:
         return False
 
     def tick(self, now):
+        while not self.cmds.empty():
+            self.send(self.cmds.get_nowait())
         if self.state == "off" or self.state == "live":
             if self.cur is None:
                 try:

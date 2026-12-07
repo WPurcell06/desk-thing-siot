@@ -7,6 +7,8 @@
   reveal   with a note in view, cover it with your hand, then take your hand away: when the same note is back in
            about the same place and the picture is still, the photo is taken (good for a note stuck where the servo is
            aimed: no need to pick it up)
+  tap      tap the note twice with a finger: the mic on the camera board (fw 0.4.0) hears the double knock, and the
+           photo is taken if a note is in view and a hand was over it just then, once the hand has gone again
   lens     the older gesture: cover the whole lens, then uncover it
 --view (on by default, http://127.0.0.1:8793) shows the live preview with what the watcher sees drawn on it.
 
@@ -207,10 +209,60 @@ class NoteCoverReveal:
         return self.state
 
 
+class TapGesture:
+    """Double tap on the note. The mic hears the knocks (timing); the camera checks where they were: a remembered note
+    must be in view and something must have been over it in the last hand_s seconds. Then waits for the hand to go
+    (the note's colour back, picture still) before the photo, at most wait_s."""
+
+    def __init__(self, hand_s=2.0, settle_s=0.3, wait_s=5.0, over_frac=0.03):
+        self.hand_s, self.settle_s, self.wait_s, self.over_frac = hand_s, settle_s, wait_s, over_frac
+        self.last_over, self.pending, self.still_since, self.msg = 0.0, None, None, ""
+
+    def frame(self, ncr, fg_over, now):
+        """Every preview frame: fg_over = share of the remembered note's outline that differs from the background."""
+        cov = ncr.info.get("coverage")
+        if ncr.mem is not None and ((cov is not None and cov < 0.9) or fg_over >= self.over_frac):
+            self.last_over = now
+        if self.pending is None:
+            return None
+        if now - self.pending > self.wait_s:
+            self.pending, self.msg = None, "tap: hand never left the note, no photo"
+            return "gave_up"
+        if cov is not None and cov >= 0.85 and ncr.info.get("moved", 99) < 4 and fg_over < self.over_frac:
+            self.still_since = self.still_since or now
+            if now - self.still_since >= self.settle_s:
+                self.pending, self.msg = None, "tap: hand gone, note clear"
+                return "fire"
+        else:
+            self.still_since = None
+        return "waiting"
+
+    def tap(self, ncr, now):
+        """A double tap was heard. Returns True if it counts (then frame() fires once the hand is gone)."""
+        if ncr.mem is None:
+            self.msg = "tap heard, but no note remembered in view: ignored"
+            return False
+        if now - self.last_over > self.hand_s:
+            self.msg = "tap heard, but nothing was over the note: ignored (a knock elsewhere?)"
+            return False
+        self.pending, self.still_since, self.msg = now, None, "tap tap on the note: waiting for your hand to go"
+        return True
+
+
+def fg_over_note(img, bg, mem):
+    """Share of the remembered note's outline where the picture differs from the background (a finger, a hand)."""
+    if bg is None or mem is None:
+        return 0.0
+    d = cv2.absdiff(cv2.GaussianBlur(img, (7, 7), 0), bg).max(axis=2) > 40
+    m = NoteCoverReveal._poly_mask(img.shape, mem) > 0
+    n = np.count_nonzero(m)
+    return np.count_nonzero(d & m) / n if n else 0.0
+
+
 STEPS = [("seen", "1 note in view"), ("ready", "2 remembered"), ("covered", "3 hand covers"),
-         ("revealed", "4 hand away, same note"), ("fire", "5 snap")]
+         ("revealed", "4 hand away, same note"), ("tapped", "3b tap tap heard"), ("fire", "5 snap")]
 COLOURS = {"idle": (150, 150, 150), "seen": (0, 200, 255), "ready": (0, 220, 0), "covering": (0, 120, 255),
-           "covered": (0, 0, 255), "revealed": (255, 200, 0), "fire": (255, 0, 255)}
+           "covered": (0, 0, 255), "revealed": (255, 200, 0), "tapped": (255, 120, 0), "fire": (255, 0, 255)}
 
 
 def annotate(img, det, ncr, state, bg, scale=2):
@@ -266,7 +318,7 @@ VIEW_HTML = """<!doctype html><meta charset=utf-8><title>Post-it gesture view</t
 .steps span{display:inline-block;padding:4px 10px;margin:0 4px 8px 0;border-radius:12px;background:#222;color:#777}
 .steps span.on{background:#2a6;color:#fff}.steps span.done{background:#264;color:#cfc}
 pre{background:#000;padding:8px;height:220px;overflow:auto;font-size:12px}</style>
-<h3>Post-it gesture: note in view, hand covers it, hand away, same note: snap</h3>
+<h3>Post-it gesture: note in view, then cover + reveal it, or tap it twice: snap</h3>
 <div class=steps id=steps></div><img id=f src="/frame.jpg"><pre id=log></pre>
 <script>
 const STEPS=%s;
@@ -340,7 +392,8 @@ def main():
     ap.add_argument("--hold", type=float, default=1.2, help="seconds the note must be held still")
     ap.add_argument("--move", type=float, default=0.03, help="max corner movement per frame, as a share of the frame")
     ap.add_argument("--min-area", type=float, default=0.04, help="smallest note, as a share of the preview frame")
-    ap.add_argument("--gesture", choices=["both", "hold", "reveal", "lens"], default="both", help="both = hold + reveal")
+    ap.add_argument("--gesture", choices=["both", "hold", "reveal", "tap", "reveal+tap", "lens"], default="reveal+tap",
+                    help="both = hold + reveal")
     ap.add_argument("--view", type=int, default=8793, help="port of the live debug page (0: off)")
     ap.add_argument("--dry-run", action="store_true", help="detect only, never take a photo")
     ap.add_argument("--debug-dir", help="save each preview with the detected outline here")
@@ -355,7 +408,12 @@ def main():
     st = Steady(a.hold, a.move, a.min_area)
     cr = CoverReveal()
     ncr = NoteCoverReveal(min_area=a.min_area)
-    how = {"both": "hold a post-it still for %.1f s, or cover the note with your hand and reveal it" % a.hold,
+    tg = TapGesture()
+    use_tap = "tap" in a.gesture
+    use_ncr = a.gesture in ("both", "reveal", "tap", "reveal+tap")      # tap needs the remembered note too
+    tap_since = None
+    how = {"tap": "tap the note twice", "reveal+tap": "tap the note twice, or cover it with your hand and reveal it",
+           "both": "hold a post-it still for %.1f s, or cover the note with your hand and reveal it" % a.hold,
            "hold": "hold a post-it still for %.1f s" % a.hold, "reveal": "cover the note with your hand, then reveal it",
            "lens": "cover the lens, then reveal"}[a.gesture]
     print("watching %s  (%s%s)" % (api, how, ", dry run" if a.dry_run else ""))
@@ -385,12 +443,41 @@ def main():
             rv = "idle"
             if a.gesture == "lens":
                 rv = cr.update(img, now)
-            elif a.gesture in ("both", "reveal"):
+            elif use_ncr:
                 rv = ncr.update(img, det, now)
+                if a.gesture == "tap" and rv == "fire":
+                    rv = "ready"                         # tap only: cover/reveal never fires on its own
             state = st.update(det, (w, h), now) if a.gesture in ("both", "hold") else "none"
             trigger = "reveal" if rv == "fire" else "hold" if state == "fire" else None
-            if rv != "idle" or a.gesture in ("reveal", "lens"):
+            if rv != "idle" or a.gesture in ("reveal", "lens", "tap", "reveal+tap"):
                 state = rv
+            if use_tap:
+                fgo = fg_over_note(img, bg, ncr.mem)
+                try:
+                    _, tb = http(api + "/api/cam/taps" + ("?since=%f" % tap_since if tap_since is not None else "?since=1e12"), timeout=2)
+                    tj = json.loads(tb)
+                    evs = tj.get("events", [])
+                    tap_since = max([tap_since or tj["now"]] + [e["at"] for e in evs])
+                except (urllib.error.URLError, OSError, ValueError, KeyError):
+                    evs = []
+                for e in evs:
+                    if e.get("type") == "tap":
+                        ok_tap = tg.tap(ncr, now)
+                        line = "TAP TAP  gap %s ms  peak %s  -> %s" % (e.get("gap_ms"), e.get("peak"), tg.msg)
+                        print("  " + line)
+                        if view:
+                            view.note(line)
+                    elif e.get("type") == "knock" and view:
+                        view.note("knock  peak %s  background %s" % (e.get("peak"), e.get("bg")))
+                tr = tg.frame(ncr, fgo, now)
+                if tr in ("fire", "gave_up"):
+                    print("  " + tg.msg)
+                    if view:
+                        view.note(tg.msg)
+                if tr == "fire" and not trigger:
+                    trigger = "tap"
+                if tg.pending is not None:
+                    state = "tapped"
             # background for the hand overlay: follows the picture slowly, and only while nothing is covering the note
             blur = cv2.GaussianBlur(img, (7, 7), 0)
             if bg is None or bg.shape != blur.shape:
@@ -398,7 +485,7 @@ def main():
             elif ncr.state in ("idle", "seen", "ready") and ncr.info.get("moved", 99) < 3:
                 bg = cv2.addWeighted(blur, 0.2, bg, 0.8, 0)
             if view:
-                ok_, jpg = cv2.imencode(".jpg", annotate(img, det, ncr if a.gesture in ("both", "reveal") else None,
+                ok_, jpg = cv2.imencode(".jpg", annotate(img, det, ncr if use_ncr else None,
                                                          "fire" if trigger else state, bg), [cv2.IMWRITE_JPEG_QUALITY, 80])
                 view.frame, view.state = jpg.tobytes(), ("fire" if trigger else state)
             if a.debug_dir:
@@ -413,6 +500,7 @@ def main():
                     view.note(line)
                 last_state = state
             if trigger:
+                tg.pending = None                           # one photo per gesture, whichever fired
                 print("  fire     (%s)" % trigger)
                 if view:
                     view.note("FIRE (%s)%s" % (trigger, " dry run, no photo" if a.dry_run else ""))

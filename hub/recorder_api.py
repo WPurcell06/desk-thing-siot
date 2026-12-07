@@ -13,6 +13,8 @@ off unless one of these needs it, and switches itself off afterwards.
                                               (servo, position, note, trigger, corners are stored in its meta)
     POST /api/cam/preview?on=1|0              live QVGA preview for aiming; stops itself 20 s after the last frame fetch
     GET  /api/cam/frame.jpg                   latest live frame (keeps the preview alive)
+    GET  /api/cam/taps?since=T                mic events after T: {"type":"tap","n":2,...} double taps (fw 0.4.0)
+    POST /api/cam/mic?cmd=debug%20on          send a `mic ...` command (debug on|off, thr P R, gap MIN MAX, ?)
     GET  /api/cam/status                      state, counters, last error
     GET  /api/cam/snaps?limit=50              newest saved stills (sidecars)
     GET  /api/cam/snaps/<file>.jpg            one saved still
@@ -241,6 +243,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not f or time.time() - f[0] > 3:
                     return self._send(204, {})
                 return self._send_jpeg(bytes(f[3]))
+            if u.path == "/api/cam/taps":
+                return self._send(200, {"now": time.time(), "mic": cam.mic,
+                                        "events": cam.taps_since(float(q.get("since", ["0"])[0]))})
             if u.path == "/api/cam/snaps":
                 return self._send(200, {"snaps": cam.list_snaps(int(q.get("limit", ["50"])[0]))})
             if u.path.startswith("/api/cam/snaps/"):
@@ -273,6 +278,9 @@ class Handler(BaseHTTPRequestHandler):
                         meta[k] = int(v) if v.lstrip("-").isdigit() else v
                 r = cam.request_snap(q.get("tag", ["snap"])[0], meta)
                 return self._send(200 if r.get("ok") else 502, r)
+            if u.path == "/api/cam/mic":
+                cam.mic_command("mic " + q.get("cmd", ["?"])[0].strip())
+                return self._send(200, {"ok": True})
             if u.path == "/api/cam/preview":
                 if q.get("on", ["1"])[0] in ("0", "false", "off"):
                     cam.stop_preview()

@@ -153,6 +153,48 @@ class NoteCoverRevealTest(unittest.TestCase):
         self.assertNotIn("fire", self.run_seq(seq))
 
 
+class TapGestureTest(unittest.TestCase):
+    Q = [(100, 60), (220, 70), (210, 180), (95, 170)]
+
+    def setup(self):
+        import watch
+        ncr = watch.NoteCoverReveal(remember_s=0.3)
+        scene = note(desk(320, 240), self.Q)
+        for t in (0.0, 0.2, 0.4, 0.6):
+            ncr.update(scene, detect.find(scene), t)
+        self.assertIsNotNone(ncr.mem)
+        return watch, ncr, scene
+
+    def test_tap_with_finger_over_note_fires_after_hand_leaves(self):
+        watch, ncr, scene = self.setup()
+        tg = watch.TapGesture(settle_s=0.2)
+        finger = scene.copy()
+        cv2.rectangle(finger, (140, 100), (165, 230), (120, 150, 200), -1)
+        bg = cv2.GaussianBlur(scene, (7, 7), 0)
+        ncr.update(finger, detect.find(finger), 0.8)
+        tg.frame(ncr, watch.fg_over_note(finger, bg, ncr.mem), 0.8)
+        self.assertTrue(tg.tap(ncr, 0.9))
+        out = []
+        for t in (1.0, 1.2, 1.4, 1.6):
+            ncr.update(scene, detect.find(scene), t)
+            out.append(tg.frame(ncr, watch.fg_over_note(scene, bg, ncr.mem), t))
+        self.assertEqual(out.count("fire"), 1)
+
+    def test_knock_elsewhere_is_ignored(self):
+        watch, ncr, scene = self.setup()
+        tg = watch.TapGesture()
+        bg = cv2.GaussianBlur(scene, (7, 7), 0)
+        for t in (0.8, 1.0, 1.2, 3.5):
+            ncr.update(scene, detect.find(scene), t)
+            tg.frame(ncr, watch.fg_over_note(scene, bg, ncr.mem), t)
+        self.assertFalse(tg.tap(ncr, 3.6))
+
+    def test_tap_without_a_note_is_ignored(self):
+        import watch
+        ncr = watch.NoteCoverReveal()
+        self.assertFalse(watch.TapGesture().tap(ncr, 1.0))
+
+
 class UprightTest(unittest.TestCase):
     def note(self):
         img = np.zeros((600, 600, 3), np.uint8) + np.array((150, 230, 245), np.uint8)

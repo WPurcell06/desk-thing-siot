@@ -35,7 +35,7 @@ import recorder_api  # noqa: E402
 import camlink  # noqa: E402
 import lamp_state  # noqa: E402
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 NODE = "pi-recorder"
 
 
