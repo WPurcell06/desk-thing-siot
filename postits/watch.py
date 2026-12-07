@@ -644,6 +644,7 @@ def main():
     bg = None
     last_state, shots, last_neg = None, 0, 0.0
     last_tap, last_res = None, None
+    stale_since = None
     try:
         http(api + "/api/cam/preview?on=1", "POST", 5)
         if use_tap and a.mic_thr:
@@ -660,8 +661,21 @@ def main():
                 time.sleep(2)
                 continue
             if code != 200 or not body:
+                stale_since = stale_since or time.time()
+                if time.time() - stale_since > 4:        # the stream sometimes stops after a still: restart the preview
+                    print("no preview frames for 4 s: restarting the camera preview")
+                    if view:
+                        view.note("camera stream stalled: restarting the preview")
+                    try:
+                        http(api + "/api/cam/preview?on=0", "POST", 5)
+                        time.sleep(1)
+                        http(api + "/api/cam/preview?on=1", "POST", 5)
+                    except (urllib.error.URLError, OSError):
+                        pass
+                    stale_since = None
                 time.sleep(0.3)                          # camera still starting
                 continue
+            stale_since = None
             img = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
             if img is None:
                 continue
