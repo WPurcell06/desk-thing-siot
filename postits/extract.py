@@ -66,6 +66,9 @@ Meaning rules: also say what the note is for and what the desk system should do 
 - Sub-items: a line indented under an item, or starting with an arrow (->, ↳, L>), belongs to the item above it. Give it
   level 1 (level 2 if it hangs off a level-1 sub-item), its own kind and action, and drop the arrow from its item text
   (keep the arrow in the transcription). A to-do's sub-items are usually the steps of that to-do.
+- Many to-dos have no day. Only give due_iso when a day or date is written on the line or in a heading above it, and
+  only give for_date when the note as a whole is headed with a day. Otherwise both are null: the capture date is for
+  resolving words like "tmrw", never a default.
 - purpose, for_date and summary describe the whole note. Do not invent items or dates that are not on the note."""
 
 
