@@ -124,7 +124,7 @@ def meaning_scores(pred, lab, pairs):
 
 
 def main():
-    labels = {k: v for k, v in latest_by(read_jsonl(LABELS), lambda r: r["file"]).items() if not v.get("not_postit")}
+    labels = {k: v for k, v in latest_by(read_jsonl(LABELS), lambda r: r["file"]).items() if not v.get("not_postit") and not v.get("dup_of")}
     res = latest_by([r for r in read_jsonl(RESULTS) if r.get("ok")], lambda r: (r["file"], r["arm"]))
     rows = []
     for (f, arm), r in sorted(res.items()):

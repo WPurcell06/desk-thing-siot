@@ -78,6 +78,11 @@ def append_jsonl(path, obj):
         fh.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
 
+def usable(label):
+    """A label that counts for scoring and the profile: not marked 'not a post-it', not a second photo of a note."""
+    return bool(label) and not label.get("not_postit") and not label.get("dup_of")
+
+
 def latest_by(rows, key):
     """Last row per key (files are append-only; a later row replaces an earlier one)."""
     out = {}

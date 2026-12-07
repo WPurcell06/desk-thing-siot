@@ -87,7 +87,7 @@ def run(reader, path, side, client):
 
 
 def table():
-    labels = {k: v for k, v in latest_by(read_jsonl(LABELS), lambda r: r["file"]).items() if not v.get("not_postit")}
+    labels = {k: v for k, v in latest_by(read_jsonl(LABELS), lambda r: r["file"]).items() if not v.get("not_postit") and not v.get("dup_of")}
     res = latest_by([r for r in read_jsonl(BENCH) if r.get("prompt") == PROMPT_VERSION],
                     lambda r: (r["file"], r["reader"]))
     by = {}
@@ -135,7 +135,7 @@ def main():
     ap.add_argument("--table", action="store_true", help="only print the table")
     a = ap.parse_args()
     if a.readers and not a.table:
-        labels = {k for k, v in latest_by(read_jsonl(LABELS), lambda r: r["file"]).items() if not v.get("not_postit")}
+        labels = {k for k, v in latest_by(read_jsonl(LABELS), lambda r: r["file"]).items() if not v.get("not_postit") and not v.get("dup_of")}
         photos = [(p, s) for p, s in find_snaps(a.snaps, "postit") if os.path.basename(p) in labels]
         done = {(r["file"], r["reader"]) for r in read_jsonl(BENCH) if r.get("ok") and r.get("prompt") == PROMPT_VERSION}
         client = None

@@ -182,7 +182,7 @@ class State:
 
     # ---- scores
     def progress(self):
-        labels = {k: v for k, v in self.labels().items() if not v.get("not_postit")}
+        labels = {k: v for k, v in self.labels().items() if not v.get("not_postit") and not v.get("dup_of")}
         res = self.results()
         rows = []
         for (f, arm), r in res.items():
@@ -233,7 +233,7 @@ TARGET = 20
 
 
 def coverage(labels):
-    labs = [l for l in labels.values() if not l.get("not_postit")]
+    labs = [l for l in labels.values() if not l.get("not_postit") and not l.get("dup_of")]
     out = []
     for key, title, text, test in SAMPLES:
         hits = [l["file"] for l in labs if test(l, l.get("items") or [])]
@@ -329,6 +329,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"error": "no such photo"}, 404)
             append_jsonl(LABELS, {"file": f, "transcription": body.get("transcription", "").replace("\r\n", "\n").strip(),
                                   "items": lines_to_items(body.get("items", "")), "not_postit": bool(body.get("not_postit")),
+                                  "dup_of": body.get("dup_of") or None,
                                   "meaning": {"purpose": body.get("purpose") or None, "for_date": body.get("for_date") or None},
                                   "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
             return self.send({"ok": True, "n_labels": len(st.labels())})
@@ -362,7 +363,7 @@ class H(BaseHTTPRequestHandler):
             return self.send({"ok": True})
         if u.path == "/api/tune":
             # re-read every labelled photo with today's profile (each held out of its own), then the curve updates
-            labs = [k for k, v in st.labels().items() if not v.get("not_postit")]
+            labs = [k for k, v in st.labels().items() if not v.get("not_postit") and not v.get("dup_of")]
             for f in labs:
                 st.want(f, "personal", force=True)
             return self.send({"ok": True, "queued": len(labs)})
