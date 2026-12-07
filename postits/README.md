@@ -5,6 +5,13 @@ The Pi only captures: the kiosk's **Post-it camera** page aims the servo and ask
 (time, size, servo position, saved-position name) in the run folder, and the nightly `scripts/sync_pi_data.sh` copies
 them to `data/raw/pi/<run>/snaps/` on the Mac and on to the NAS. Everything below works on those copies.
 
+**Dashboard (start here):** `uv run postits/dashboard.py`, then http://127.0.0.1:8791. It pulls each new post-it
+photo from the Pi (SSH tunnel), reads it (baseline and personal), lets you correct it, and shows the learning curve.
+"Tune" re-reads every labelled note with the current profile. `POSTITS_MODEL=ollama:<model>` uses a local open model
+instead of Claude. Plan for the report: `docs/postit-training-plan.md`.
+
+The individual steps, if you want them by hand:
+
 ```
 ant auth login                                                 # or set ANTHROPIC_API_KEY
 uv run postits/extract.py --print                              # 1. baseline reading of every new photo

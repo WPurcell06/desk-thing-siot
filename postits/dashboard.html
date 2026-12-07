@@ -1,0 +1,149 @@
+<!doctype html><meta charset=utf-8><title>Post-it dashboard</title>
+<style>
+:root{--bg:#0f1115;--p:#171a21;--p2:#1e222b;--line:#2a2f3a;--t:#e8ecf4;--m:#8b95a8;--acc:#4da3ff;--ok:#3ddc84;--bad:#ff6b6b;--warn:#ffb020}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui;background:var(--bg);color:var(--t);height:100vh;display:grid;grid-template-rows:auto 1fr}
+header{display:flex;gap:16px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header b{font-size:16px}.chip{padding:3px 9px;border-radius:99px;background:var(--p2);color:var(--m);font-size:12px}
+.chip.ok{color:var(--ok)}.chip.bad{color:var(--bad)}
+main{display:grid;grid-template-columns:230px 1fr 470px;min-height:0}
+#list{overflow:auto;border-right:1px solid var(--line)}
+.ph{padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}.ph:hover{background:var(--p)}.ph.sel{background:var(--p2)}
+.ph small{color:var(--m);display:block}.dot{display:inline-block;width:8px;height:8px;border-radius:9px;margin-right:4px;background:var(--line)}
+.dot.ok{background:var(--ok)}.dot.error{background:var(--bad)}.dot.q{background:var(--warn)}
+#mid{display:grid;grid-template-rows:1fr auto;min-height:0}
+#imgbox{display:flex;align-items:center;justify-content:center;background:#000;min-height:0}#imgbox img{max-width:100%;max-height:100%}
+#imgbar{padding:6px 12px;display:flex;gap:8px;color:var(--m);font-size:12px;align-items:center}
+#right{overflow:auto;border-left:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:10px}
+.card{background:var(--p);border:1px solid var(--line);border-radius:8px;padding:10px}
+.card h3{margin:0 0 6px;font-size:13px;color:var(--m);font-weight:600;display:flex;justify-content:space-between}
+pre{margin:0;white-space:pre-wrap;font:13px ui-monospace,monospace}
+textarea{width:100%;background:var(--p2);color:var(--t);border:1px solid var(--line);border-radius:6px;font:14px ui-monospace,monospace;padding:8px}
+button{background:var(--p2);color:var(--t);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font-size:13px;cursor:pointer}
+button.primary{background:var(--acc);color:#04101f;border:0;font-weight:600}button:disabled{opacity:.5}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.m{color:var(--m)}.err{color:var(--bad)}
+table{border-collapse:collapse;font-size:12px;width:100%}td,th{padding:3px 6px;text-align:right}th:first-child,td:first-child{text-align:left}
+.low{background:rgba(255,176,32,.15)}
+</style>
+<header>
+  <b>Post-it dashboard</b>
+  <span class=chip id=sync>sync …</span><span class=chip id=backend>model …</span><span class=chip id=queue></span>
+  <span style="flex:1"></span>
+  <span class=m id=nlab></span>
+  <button id=tune title="Re-read every labelled note with the profile learned so far (each note held out of its own profile)">Tune: re-read labelled notes</button>
+</header>
+<main>
+  <div id=list></div>
+  <div id=mid><div id=imgbox><img id=img alt="" onerror="if(!this.src.includes('/img?'))this.src=this.src.replace('/crop?','/img?')"></div>
+    <div id=imgbar><label><input type=checkbox id=showcrop checked> show the straightened crop</label><span id=imginfo></span></div></div>
+  <div id=right>
+    <div class=card id=progress><h3>Progress <span id=ptitle></span></h3><div id=pbody class=m>No labelled notes yet.</div></div>
+    <div id=readings></div>
+    <div class=card><h3>Your correction <span id=labstate></span></h3>
+      <div class=m style="font-size:12px;margin-bottom:4px">Transcription: every line exactly as written</div>
+      <textarea id=tr rows=8></textarea>
+      <div class=m style="font-size:12px;margin:6px 0 4px">Items: [ ] to-do #project @due !high · [x] done · - note · # heading</div>
+      <textarea id=items rows=7></textarea>
+      <div class=row style="margin-top:6px"><button class=primary id=save>Save correction (Ctrl+Enter)</button>
+        <label class=m><input type=checkbox id=notpostit> not a post-it</label><span id=saved class=m></span></div>
+    </div>
+    <div class=card><h3>What it has learned about your writing <span id=proflabels></span></h3><pre id=profile class=m></pre></div>
+  </div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+let sel = null, state = null, dirty = false;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const when = (t) => t ? new Date(t * 1000).toLocaleString([], {day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit", second:"2-digit"}) : "";
+async function j(url, body) { const r = await fetch(url, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {}); return r.json(); }
+
+function curveSvg(curve, base) {
+  if (!curve.length) return "";
+  const W = 430, H = 120, P = 26, maxX = Math.max(1, ...curve.map(c => c[0])), maxY = Math.max(0.05, base ?? 0, ...curve.map(c => c[1])) * 1.15;
+  const x = (v) => P + (W - P - 8) * v / maxX, y = (v) => H - 18 - (H - 30) * v / maxY;
+  let s = `<svg width=${W} height=${H} style="display:block;margin-top:6px">`;
+  s += `<line x1=${P} y1=${H-18} x2=${W-8} y2=${H-18} stroke="#2a2f3a"/><text x=${P} y=${H-4} fill="#8b95a8" font-size=10>0</text><text x=${W-30} y=${H-4} fill="#8b95a8" font-size=10>${maxX} labels</text>`;
+  if (base != null) s += `<line x1=${P} x2=${W-8} y1=${y(base)} y2=${y(base)} stroke="#8b95a8" stroke-dasharray="4 4"/><text x=${W-80} y=${y(base)-4} fill="#8b95a8" font-size=10>baseline ${(base*100).toFixed(1)}%</text>`;
+  s += `<polyline fill=none stroke="#4da3ff" stroke-width=2 points="${curve.map(c => x(c[0]) + "," + y(c[1])).join(" ")}"/>`;
+  curve.forEach(c => s += `<circle cx=${x(c[0])} cy=${y(c[1])} r=3.5 fill="#4da3ff"><title>${c[2]} reading(s) with a profile of ${c[0]} labels: CER ${(c[1]*100).toFixed(1)}%</title></circle>`);
+  s += `<text x=2 y=12 fill="#8b95a8" font-size=10>CER</text></svg>`;
+  return s;
+}
+
+function renderState() {
+  const s = state;
+  $("#sync").textContent = "Pi sync: " + s.sync.msg + (s.sync.at ? " · " + s.sync.at : "");
+  $("#sync").className = "chip " + (s.sync.ok === true ? "ok" : s.sync.ok === false ? "bad" : "");
+  $("#backend").textContent = s.backend.model + (s.backend.ok === false ? " · " + s.backend.msg.slice(0, 90) : "");
+  $("#backend").className = "chip " + (s.backend.ok === true ? "ok" : s.backend.ok === false ? "bad" : "");
+  $("#queue").textContent = s.busy ? `reading ${s.busy[1]}… (${s.queue} queued)` : s.queue ? `${s.queue} queued` : "idle";
+  const p = s.progress;
+  $("#nlab").textContent = `${p.n_labels} labelled of ${s.photos.length} photos`;
+  $("#ptitle").textContent = p.n_labels ? `${p.n_labels} labelled` : "";
+  if (p.n_labels) {
+    const rows = ["baseline", "personal"].filter(a => p.means[a]).map(a => { const m = p.means[a];
+      return `<tr><td>${a}</td><td>${m.n}</td><td>${(m.cer*100).toFixed(1)}%</td><td>${(m.wer*100).toFixed(1)}%</td><td>${(m.exact_lines*100).toFixed(0)}%</td><td>${(m.kind_acc*100).toFixed(0)}%</td></tr>`; }).join("");
+    $("#pbody").innerHTML = `<table><tr class=m><th>arm</th><th>n</th><th>CER</th><th>WER</th><th>exact lines</th><th>item kinds</th></tr>${rows}</table>` +
+      curveSvg(p.curve, p.means.baseline?.cer) + `<div class=m style="font-size:11px">Lower is better. Blue: personal-arm error by how many of your labels its profile was built from. Personal readings never see their own label.</div>`;
+  }
+  $("#list").innerHTML = s.photos.map(ph => {
+    const dot = (a) => `<span class="dot ${ph.queued.includes(a) ? "q" : ph.arms[a] || ""}" title="${a}: ${ph.queued.includes(a) ? "reading" : ph.arms[a] || "not read"}"></span>`;
+    return `<div class="ph ${ph.file === sel ? "sel" : ""}" data-f="${esc(ph.file)}">${dot("baseline")}${dot("personal")} ${ph.labelled ? (ph.not_postit ? "✕" : "✓") : ""} ${when(ph.t)}
+      <small>${esc(ph.file.replace(/^snap-/, "").replace(/-postit\.jpg$/, ""))}${ph.trigger ? " · " + ph.trigger : ""}</small></div>`;
+  }).join("") || `<div class=m style="padding:12px">No post-it photos yet. Take one from the kiosk's Post-it camera page.</div>`;
+  document.querySelectorAll(".ph").forEach(e => e.onclick = () => open(e.dataset.f));
+  if (!sel && s.photos.length) open(s.photos[0].file);
+}
+
+async function open(f, keepEdits) {
+  if (sel !== f) { dirty = false; keepEdits = false; }
+  sel = f;
+  document.querySelectorAll(".ph").forEach(e => e.classList.toggle("sel", e.dataset.f === f));
+  const d = await j("/api/photo?f=" + encodeURIComponent(f));
+  const crop = ["personal", "baseline"].map(a => d.arms[a]?.crop).find(c => c && c.source);
+  $("#img").src = ($("#showcrop").checked && crop ? "/crop?f=" : "/img?f=") + encodeURIComponent(f) + "&v=" + Date.now() % 100000;
+  $("#imginfo").textContent = crop ? `crop: ${crop.source}${crop.score ? " (score " + crop.score + ")" : ""}` : "whole photo";
+  $("#readings").innerHTML = ["baseline", "personal"].map(a => {
+    const r = d.arms[a];
+    const body = !r ? `<div class=m>not read yet</div>` : !r.ok ? `<div class=err>${esc(r.error)}</div>` :
+      `<pre>${(r.lines?.length ? r.lines.map(l => `<span class="${l.confidence === "low" ? "low" : ""}" title="${l.confidence}">${esc(l.text)}</span>`).join("\n") : esc(r.transcription))}</pre>
+       <div class=m style="font-size:11px;margin-top:4px">${esc(r.layout)}</div>`;
+    const sub = r ? `${esc(r.model || "")}${r.seconds ? " · " + r.seconds + " s" : ""}${a === "personal" && r.ok ? " · profile of " + r.profile_labels + " labels" : ""}` : "";
+    return `<div class=card><h3><span>${a === "baseline" ? "Baseline reading" : "Personal reading"}</span><span>${sub} <button data-a="${a}" class=rr>re-read</button></span></h3>${body}</div>`;
+  }).join("");
+  document.querySelectorAll(".rr").forEach(b => b.onclick = async () => { await j("/api/reread", {file: sel, arm: b.dataset.a}); b.disabled = true; b.textContent = "queued"; });
+  if (!keepEdits) {
+    const src = d.label || d.arms.personal?.ok && d.arms.personal || d.arms.baseline?.ok && d.arms.baseline;
+    $("#tr").value = src ? src.transcription : ""; $("#items").value = src ? src.items : "";
+    $("#notpostit").checked = !!d.label?.not_postit;
+    $("#labstate").textContent = d.label ? "saved" : src ? "prefilled from the model: fix what is wrong" : "";
+  }
+  $("#profile").textContent = d.profile || "Nothing yet: it learns from the notes you correct.";
+  $("#proflabels").textContent = d.profile_labels ? `${d.profile_labels} labels (this note held out)` : "";
+}
+
+$("#tr").oninput = $("#items").oninput = () => { dirty = true; $("#saved").textContent = ""; };
+$("#showcrop").onchange = () => sel && open(sel, true);
+async function save() {
+  if (!sel) return;
+  const r = await j("/api/label", {file: sel, transcription: $("#tr").value, items: $("#items").value, not_postit: $("#notpostit").checked});
+  dirty = false; $("#saved").textContent = r.ok ? `saved · ${r.n_labels} labelled` : r.error; $("#labstate").textContent = "saved";
+  const next = state.photos.find(p => !p.labelled && p.file !== sel);
+  await poll();
+  if (next) setTimeout(() => open(next.file), 600);
+}
+$("#save").onclick = save;
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } });
+$("#tune").onclick = async () => { const r = await j("/api/tune", {}); $("#tune").textContent = `queued ${r.queued} re-reads`; setTimeout(() => $("#tune").textContent = "Tune: re-read labelled notes", 4000); };
+
+let lastSig = "";
+async function poll() {
+  try {
+    state = await j("/api/state");
+    renderState();
+    const cur = state.photos.find(p => p.file === sel);
+    const sig = cur ? JSON.stringify([cur.arms, cur.queued]) : "";
+    if (sel && sig !== lastSig) { lastSig = sig; open(sel, dirty); }
+  } catch (e) { $("#sync").textContent = "dashboard server not reachable"; }
+}
+poll(); setInterval(poll, 3000);
+</script>

@@ -1,0 +1,301 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["anthropic>=2.18", "pydantic>=2", "opencv-python-headless>=4.9", "numpy>=1.26"]
+# ///
+"""Post-it dashboard: every photo you take shows up here with what the model read, you correct it, and the
+handwriting profile learns from your corrections. Runs on the Mac (127.0.0.1 only), never on the Pi.
+
+  * sync    pulls new post-it stills from the Pi's recorder (SSH tunnel, same key as the deploy scripts)
+  * read    reads each new photo twice: baseline (generic prompt) and personal (your learned style profile,
+            built without that photo's own label, so the comparison stays fair)
+  * label   your corrected transcription and items become ground truth (labels.jsonl)
+  * tune    re-reads every labelled photo with the current profile and re-scores both arms
+  * progress  error rate (CER) of baseline vs personal as the number of labelled notes grows
+
+    uv run postits/dashboard.py                       # then open http://127.0.0.1:8791
+    POSTITS_MODEL=ollama:qwen2.5vl:7b uv run postits/dashboard.py   # a local open model instead of Claude
+"""
+import argparse
+import html
+import json
+import os
+import queue
+import statistics
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import evaluate  # noqa: E402
+import extract  # noqa: E402
+import style_profile as style  # noqa: E402
+from common import (DATA, DEFAULT_SNAPS, LABELS, PROMPT_VERSION, RESULTS, append_jsonl, find_snaps,  # noqa: E402
+                    items_to_lines, latest_by, lines_to_items, read_jsonl)
+
+ARMS = ("baseline", "personal")
+RETRY_S = 120
+
+
+class State:
+    def __init__(self, snaps, pi, effort):
+        self.snaps, self.pi, self.effort = snaps, pi, effort
+        self.lock = threading.Lock()
+        self.q = queue.Queue()
+        self.queued = set()
+        self.busy = None              # (file, arm) being read
+        self.sync = {"ok": None, "msg": "not started", "at": None, "pulled": 0}
+        self.backend = {"model": extract.MODEL, "ok": None, "msg": ""}
+        self.client = None
+        self.failed = {}              # (file, arm) -> time of the last failed read: retried after RETRY_S, not in a loop
+
+    # ---- data
+    def photos(self):
+        return find_snaps(self.snaps, "postit")
+
+    def results(self):
+        return latest_by([r for r in read_jsonl(RESULTS) if r.get("prompt") == PROMPT_VERSION],
+                         lambda r: (r["file"], r["arm"]))
+
+    def labels(self):
+        return latest_by(read_jsonl(LABELS), lambda r: r["file"])
+
+    # ---- reading
+    def want(self, name, arm, force=False):
+        if not force and time.time() - self.failed.get((name, arm), 0) < RETRY_S:
+            return
+        with self.lock:
+            if (name, arm) in self.queued:
+                return
+            self.queued.add((name, arm))
+        self.q.put((name, arm, force))
+
+    def schedule_new(self):
+        res = self.results()
+        n_lab = len(self.labels())
+        for path, _ in self.photos():
+            n = os.path.basename(path)
+            if not (res.get((n, "baseline")) or {}).get("ok"):
+                self.want(n, "baseline")
+            if n_lab and not (res.get((n, "personal")) or {}).get("ok"):
+                self.want(n, "personal")
+
+    def reader(self):
+        while True:
+            name, arm, force = self.q.get()
+            try:
+                by = {os.path.basename(p): (p, s) for p, s in self.photos()}
+                if name not in by:
+                    continue
+                if not force and (self.results().get((name, arm)) or {}).get("ok"):
+                    continue
+                self.busy = (name, arm)
+                path, side = by[name]
+                labels_all, results_all = read_jsonl(LABELS), read_jsonl(RESULTS)
+                prof = ""
+                if arm == "personal":
+                    prof = style.as_prompt(style.build(labels_all, results_all, exclude=name))
+                if self.client is None and not extract.MODEL.startswith("ollama:"):
+                    import anthropic
+                    self.client = anthropic.Anthropic()
+                try:
+                    r = extract.read_one(self.client, path, side, prof, self.effort)
+                except Exception as e:  # noqa: BLE001  (no credentials, network, rate limit)
+                    r = {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
+                self.backend.update(ok=r.get("ok"), msg=r.get("error", ""))
+                r.update(file=name, path=os.path.relpath(path), arm=arm, prompt=PROMPT_VERSION, effort=self.effort,
+                         profile_labels=(style.build(labels_all, results_all, exclude=name)["n_labels"] if prof else 0),
+                         meta=side.get("meta", {}), at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                append_jsonl(RESULTS, r)
+                if not r.get("ok"):
+                    self.failed[(name, arm)] = time.time()
+                    time.sleep(2)
+                else:
+                    self.failed.pop((name, arm), None)
+            finally:
+                self.busy = None
+                with self.lock:
+                    self.queued.discard((name, arm))
+
+    # ---- sync from the Pi
+    def syncer(self):
+        api, tun = None, None
+        while True:
+            try:
+                if self.pi and (tun is None or tun.poll() is not None):
+                    import watch
+                    tun = watch.tunnel(self.pi, 18766)
+                    api = "http://127.0.0.1:18766"
+                elif not self.pi:
+                    api = "http://127.0.0.1:8765"
+                with urllib.request.urlopen(api + "/api/cam/snaps?limit=200", timeout=10) as r:
+                    snaps = json.loads(r.read())["snaps"]
+                pulled = 0
+                for s in snaps:
+                    if s.get("tag") != "postit":
+                        continue
+                    day = s["file"].split("-")[1]
+                    d = os.path.join(self.snaps, day)
+                    jp = os.path.join(d, s["file"])
+                    if os.path.exists(jp):
+                        continue
+                    os.makedirs(d, exist_ok=True)
+                    with urllib.request.urlopen(api + "/api/cam/snaps/" + urllib.parse.quote(s["file"]), timeout=30) as r:
+                        data = r.read()
+                    with open(jp + ".part", "wb") as fh:
+                        fh.write(data)
+                    os.replace(jp + ".part", jp)
+                    with open(jp[:-4] + ".json", "w") as fh:
+                        json.dump(s, fh, indent=1)
+                    pulled += 1
+                self.sync.update(ok=True, msg="up to date" if not pulled else "pulled %d new" % pulled,
+                                 at=time.strftime("%H:%M:%S"), pulled=self.sync["pulled"] + pulled)
+            except Exception as e:  # noqa: BLE001
+                self.sync.update(ok=False, msg="%s: %s" % (type(e).__name__, e), at=time.strftime("%H:%M:%S"))
+                if tun is not None:
+                    tun.terminate()
+                    tun = None
+            self.schedule_new()
+            time.sleep(5)
+
+    # ---- scores
+    def progress(self):
+        labels = {k: v for k, v in self.labels().items() if not v.get("not_postit")}
+        res = self.results()
+        rows = []
+        for (f, arm), r in res.items():
+            if f in labels and r.get("ok"):
+                rows.append(dict(file=f, arm=arm, profile_labels=r.get("profile_labels", 0), **evaluate.score(r["out"], labels[f])))
+        means = {}
+        for arm in ARMS:
+            rs = [r for r in rows if r["arm"] == arm]
+            if rs:
+                means[arm] = {k: round(statistics.mean(r[k] for r in rs), 3) for k in ("cer", "wer", "exact_lines", "kind_acc", "done_acc")}
+                means[arm]["n"] = len(rs)
+        # learning curve: personal CER grouped by how many labels its profile was built from
+        curve = {}
+        for r in rows:
+            if r["arm"] == "personal":
+                curve.setdefault(r["profile_labels"], []).append(r["cer"])
+        curve = [[k, round(statistics.mean(v), 3), len(v)] for k, v in sorted(curve.items())]
+        return {"n_labels": len(labels), "means": means, "curve": curve,
+                "rows": sorted(rows, key=lambda r: (r["file"], r["arm"]))}
+
+
+PAGE = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")).read() \
+    if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")) else ""
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, body, code=200, ctype="application/json"):
+        b = body if isinstance(body, bytes) else (json.dumps(body) if ctype == "application/json" else body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        st: State = self.server.st
+        u = urllib.parse.urlparse(self.path)
+        q = urllib.parse.parse_qs(u.query)
+        f = q.get("f", [""])[0]
+        if u.path == "/":
+            return self.send(PAGE, ctype="text/html; charset=utf-8")
+        if u.path == "/api/state":
+            res, labels = st.results(), st.labels()
+            photos = []
+            for path, side in st.photos():
+                n = os.path.basename(path)
+                photos.append({"file": n, "t": side.get("t"), "trigger": (side.get("meta") or {}).get("trigger"),
+                               "labelled": n in labels, "not_postit": bool((labels.get(n) or {}).get("not_postit")),
+                               "arms": {a: (None if (n, a) not in res else ("ok" if res[(n, a)].get("ok") else "error")) for a in ARMS},
+                               "queued": [a for a in ARMS if (n, a) in st.queued] + ([st.busy[1]] if st.busy and st.busy[0] == n else [])})
+            photos.sort(key=lambda p: p["t"] or 0, reverse=True)
+            return self.send({"photos": photos, "sync": st.sync, "backend": st.backend, "busy": st.busy,
+                              "queue": st.q.qsize(), "progress": st.progress()})
+        if u.path == "/api/photo":
+            res, lab = st.results(), st.labels().get(f)
+            prof = style.build(read_jsonl(LABELS), read_jsonl(RESULTS), exclude=f)
+            out = {"file": f, "label": None, "arms": {}, "profile": style.as_prompt(prof), "profile_labels": prof["n_labels"]}
+            for a in ARMS:
+                r = res.get((f, a))
+                if r:
+                    out["arms"][a] = {"ok": r.get("ok"), "error": r.get("error"), "model": r.get("model"), "seconds": r.get("seconds"),
+                                      "crop": r.get("crop"), "profile_labels": r.get("profile_labels"),
+                                      "transcription": (r.get("out") or {}).get("transcription", ""),
+                                      "items": items_to_lines((r.get("out") or {}).get("items", [])),
+                                      "lines": (r.get("out") or {}).get("lines", []), "layout": (r.get("out") or {}).get("layout", "")}
+            if lab:
+                out["label"] = {"transcription": lab["transcription"], "items": items_to_lines(lab.get("items", [])),
+                                "not_postit": lab.get("not_postit", False)}
+            return self.send(out)
+        if u.path in ("/img", "/crop"):
+            by = {os.path.basename(p): (p, sd) for p, sd in st.photos()}
+            p, side = by.get(f, (None, {})) if u.path == "/img" else (os.path.join(DATA, "crops", os.path.basename(f)), {})
+            if not p or not os.path.exists(p):
+                return self.send({"error": "not found"}, 404)
+            if (side.get("t") or 9e12) < extract.FLIP_BEFORE:      # taken before the firmware flip fix
+                import cv2
+                ok, buf = cv2.imencode(".jpg", cv2.flip(cv2.imread(p), 0))
+                return self.send(buf.tobytes(), ctype="image/jpeg")
+            with open(p, "rb") as fh:
+                return self.send(fh.read(), ctype="image/jpeg")
+        self.send({"error": "not found"}, 404)
+
+    def do_POST(self):
+        st: State = self.server.st
+        u = urllib.parse.urlparse(self.path)
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        body = json.loads(self.rfile.read(n) or b"{}")
+        if u.path == "/api/label":
+            f = body.get("file", "")
+            if f not in {os.path.basename(p) for p, _ in st.photos()}:
+                return self.send({"error": "no such photo"}, 404)
+            append_jsonl(LABELS, {"file": f, "transcription": body.get("transcription", "").replace("\r\n", "\n").strip(),
+                                  "items": lines_to_items(body.get("items", "")), "not_postit": bool(body.get("not_postit")),
+                                  "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+            return self.send({"ok": True, "n_labels": len(st.labels())})
+        if u.path == "/api/reread":
+            f, arm = body.get("file", ""), body.get("arm", "baseline")
+            st.want(f, arm, force=True)
+            return self.send({"ok": True})
+        if u.path == "/api/tune":
+            # re-read every labelled photo with today's profile (each held out of its own), then the curve updates
+            labs = [k for k, v in st.labels().items() if not v.get("not_postit")]
+            for f in labs:
+                st.want(f, "personal", force=True)
+            return self.send({"ok": True, "queued": len(labs)})
+        self.send({"error": "not found"}, 404)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--pi", default="pi@deskpi.local", help="user@host of the Pi ('' = recorder API on this machine)")
+    ap.add_argument("--snaps", default=DEFAULT_SNAPS, help="where post-it stills are kept (the nightly sync uses the same place)")
+    ap.add_argument("--port", type=int, default=8791)
+    ap.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
+    ap.add_argument("--no-sync", action="store_true", help="only read photos already on this machine")
+    a = ap.parse_args()
+    st = State(a.snaps, a.pi, a.effort)
+    threading.Thread(target=st.reader, daemon=True).start()
+    if a.no_sync:
+        st.sync.update(ok=None, msg="sync off")
+        threading.Thread(target=lambda: [st.schedule_new() or time.sleep(10) for _ in iter(int, 1)], daemon=True).start()
+    else:
+        threading.Thread(target=st.syncer, daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
+    srv.st = st
+    print("post-it dashboard: http://127.0.0.1:%d  (model %s, photos in %s)" % (a.port, extract.MODEL, a.snaps))
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

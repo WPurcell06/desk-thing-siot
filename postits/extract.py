@@ -36,7 +36,10 @@ import detect  # noqa: E402
 from common import (DATA, DEFAULT_SNAPS, LABELS, PROMPT_VERSION, RESULTS, PostIt, append_jsonl, find_snaps,  # noqa: E402
                     latest_by, read_jsonl)
 
-MODEL = os.environ.get("POSTITS_MODEL", "claude-opus-5-5")
+MODEL = os.environ.get("POSTITS_MODEL", "claude-opus-5-5")   # or "ollama:<model>" for a local open model
+OLLAMA = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+# Snaps taken before XIAO fw 0.3.1 (2026-12-07 19:33 UTC) came out vertically flipped: undo it before reading.
+FLIP_BEFORE = 1796671980.0
 
 SYSTEM = """You read photos of handwritten sticky notes (post-its) from one person's desk and transcribe them exactly.
 
@@ -64,6 +67,8 @@ def crop_note(path, side):
     img = cv2.imread(path)
     if img is None:
         return None, {"source": None}
+    if (side.get("t") or 9e12) < FLIP_BEFORE:
+        img = cv2.flip(img, 0)
     h, w = img.shape[:2]
     det = detect.find(img)
     corners, info = None, {"source": None}
@@ -77,12 +82,27 @@ def crop_note(path, side):
             pts = None
         if pts and len(pts) == 4:
             corners, info = [[x * w, y * h] for x, y in pts], {"source": "hint"}
+    if corners is None and (side.get("t") or 9e12) < FLIP_BEFORE:   # still send the un-flipped photo
+        corners = [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]]
     if corners is None:
         return None, info
     out = os.path.join(DATA, "crops", os.path.basename(path))
     os.makedirs(os.path.dirname(out), exist_ok=True)
     cv2.imwrite(out, detect.warp(img, corners, long_side=1568), [cv2.IMWRITE_JPEG_QUALITY, 92])
     return out, info
+
+
+def ollama_read(path, text):
+    """Local open model through Ollama, with the same structured output (JSON schema of PostIt)."""
+    import urllib.request
+    body = {"model": MODEL.split(":", 1)[1], "stream": False, "format": PostIt.model_json_schema(),
+            "options": {"temperature": 0}, "messages": [
+                {"role": "system", "content": SYSTEM},
+                {"role": "user", "content": text + "\nAnswer with JSON only.", "images": [b64(path)]}]}
+    req = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as r:
+        out = json.loads(r.read())
+    return PostIt.model_validate_json(out["message"]["content"]), out
 
 
 def read_one(client, path, side, profile_text, effort, crop=True):
@@ -95,6 +115,13 @@ def read_one(client, path, side, profile_text, effort, crop=True):
     if profile_text:
         text = profile_text + "\n\n" + text
     t0 = time.time()
+    if MODEL.startswith("ollama:"):
+        try:
+            parsed, raw = ollama_read(path, text)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": "ollama: %s" % e, "crop": crop_info, "model": MODEL}
+        return {"ok": True, "out": parsed.model_dump(), "crop": crop_info, "model": MODEL, "seconds": round(time.time() - t0, 1),
+                "usage": {"in": raw.get("prompt_eval_count"), "out": raw.get("eval_count")}}
     extra = {} if os.environ.get("POSTITS_NO_FALLBACK") else {
         "betas": ["server-side-fallback-2026-07-01"],
         "fallbacks": "default",                            # a declined request is retried on a fallback model
@@ -152,7 +179,7 @@ def main():
     print("%d photo(s) found, %d to read with arm=%s model=%s" % (len(photos), len(todo), a.arm, MODEL))
     if not todo:
         return
-    client = anthropic.Anthropic()
+    client = None if MODEL.startswith("ollama:") else anthropic.Anthropic()
     for i, (path, side) in enumerate(todo, 1):
         name = os.path.basename(path)
         prof = ""
