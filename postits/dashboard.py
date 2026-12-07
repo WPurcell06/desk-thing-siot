@@ -229,8 +229,27 @@ SAMPLES = [
     ("undated", "No dates at all", "A plain to-do list with no day anywhere.",
      lambda l, it: not (l.get("meaning") or {}).get("for_date") and any(i.get("kind") == "todo" for i in it)
      and not any(i.get("due_iso") for i in it)),
+    # round 2 (7 Dec benchmark): where the readers were weakest
+    ("relday", "Relative days", "'tmrw: book room', 'Fri: hand in form', 'next wk: retro w/ Rhys' (no dates written as numbers).",
+     lambda l, it: any(w in l.get("transcription", "").lower() for w in ("tmrw", "tomorrow", "next wk", "next week"))
+     and len({i.get("due_iso") for i in it if i.get("due_iso")}) >= 2),
+    ("both", "Task + event", "'Thu': 9am physio / email David re CAD / 3pm I+E mtg / finish slides.",
+     lambda l, it: {"event", "task"} <= {i.get("action") or ("task" if i.get("kind") == "todo" else "info") for i in it}),
+    ("ticks", "Ticks not strikes", "6 to-dos: tick 2, cross 1 out, leave 3. Different 'done' marks on one note.",
+     lambda l, it: sum(bool(i.get("done")) for i in it) >= 3),
+    ("wrapped", "Long wrapped lines", "3 to-dos, each long enough to run onto a 2nd line under itself (no dash on the 2nd line).",
+     lambda l, it: len([x for x in l.get("transcription", "").splitlines() if x.strip()])
+     >= len([i for i in it if i.get("kind") != "divider"]) + 3),
+    ("deep", "Two levels deep", "'SIOT ->' / '  Radar ->' / '    breathing rate' / '    validate w/ Whoop' / '  Camera'.",
+     lambda l, it: any((i.get("level") or 0) >= 2 for i in it)),
+    ("mix", "Notes + to-dos", "'Ethics form' heading, 'ref: EE-2026-114', 'deadline Fri', then '[ ] sign it', '[ ] send to David'.",
+     lambda l, it: "info" in {i.get("action") for i in it} and any(i.get("kind") == "todo" and i.get("action") in (None, "task") for i in it)),
+    ("blank", "Blank note", "An empty post-it in view: the reader must return nothing.",
+     lambda l, it: not l.get("transcription", "").strip() and not l.get("not_postit")),
+    ("long", "Packed note", "10+ short items in small writing, filling the note.",
+     lambda l, it: len([i for i in it if i.get("kind") == "todo"]) >= 10),
 ]
-TARGET = 20
+TARGET = 30
 
 
 def coverage(labels):
@@ -240,7 +259,9 @@ def coverage(labels):
         hits = [l["file"] for l in labs if test(l, l.get("items") or [])]
         out.append({"key": key, "title": title, "text": text, "done": bool(hits), "by": hits[:3]})
     return {"samples": out, "n": len(labs), "target": TARGET,
-            "extra": "Also vary: lamp only vs daylight, another pen colour, one written messily at an angle near the edge."}
+            "extra": "Also vary (photo conditions, not checked automatically): lamp only vs daylight, a pink or blue note, "
+                     "a red or pencil note, a title written sideways or diagonally, two notes in view at once, "
+                     "a note partly under the keyboard, one written messily at an angle near the edge."}
 
 
 PAGE = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")).read() \
