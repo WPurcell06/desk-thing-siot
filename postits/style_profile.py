@@ -34,7 +34,8 @@ def words(s):
 
 def build(labels, results, exclude=None, n_examples=4):
     """Profile from labels (dicts with file, transcription, items) and baseline results. exclude: file held out."""
-    labels = [l for l in labels if l.get("file") != exclude and l.get("transcription", "").strip()]
+    labels = list(latest_by(labels, lambda l: l.get("file")).values())        # a relabelled note counts once
+    labels = [l for l in labels if l.get("file") != exclude and not l.get("not_postit") and l.get("transcription", "").strip()]
     base = latest_by([r for r in results if r.get("arm") == "baseline" and r.get("ok")], lambda r: r["file"])
     misreads, vocab = collections.Counter(), collections.Counter()
     struct = collections.Counter()
