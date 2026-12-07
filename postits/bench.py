@@ -93,10 +93,14 @@ def table():
     labels = {k: v for k, v in latest_by(read_jsonl(LABELS), lambda r: r["file"]).items() if not v.get("not_postit") and not v.get("dup_of")}
     res = latest_by([r for r in read_jsonl(BENCH) if r.get("prompt") == PROMPT_VERSION],
                     lambda r: (r["file"], r["reader"]))
-    by = {}
+    blanks = {k for k, v in latest_by(read_jsonl(LABELS), lambda r: r["file"]).items() if v.get("not_postit")}
+    by, empty = {}, {}
     for (f, reader), r in res.items():
         if f in labels:
             by.setdefault(reader, []).append(r)
+        elif f in blanks and r.get("ok"):                   # blank note / no note: the right answer is nothing
+            o = r["out"]
+            empty.setdefault(reader, []).append(not (o.get("transcription") or "").strip() and not o.get("items"))
     rows = []
     for reader, rs in sorted(by.items()):
         ok = [r for r in rs if r.get("ok")]
@@ -112,6 +116,8 @@ def table():
         row["out_tokens"] = round(statistics.mean(toks)) if toks else ""
         costs = [cost_usd(r.get("model") or reader, r.get("usage")) for r in ok]
         row["usd_per_note"] = round(statistics.mean(costs), 4) if costs else ""
+        e = empty.get(reader, [])
+        row["blank_ok"] = "%d/%d" % (sum(e), len(e)) if e else ""
         rows.append(row)
     if not rows:
         print("nothing benchmarked yet on labelled notes")
@@ -121,7 +127,7 @@ def table():
         w = csv.DictWriter(fh, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
-    cols = ["notes", "failed"] + KEYS + ["median_s", "out_tokens", "usd_per_note"]
+    cols = ["notes", "failed"] + KEYS + ["median_s", "out_tokens", "usd_per_note", "blank_ok"]
     print("%-38s" % "reader" + "".join("%11s" % c[:10] for c in cols))
     for r in rows:
         print("%-38s" % r["reader"][:38] + "".join("%11s" % r[c] for c in cols))
@@ -138,7 +144,7 @@ def main():
     ap.add_argument("--table", action="store_true", help="only print the table")
     a = ap.parse_args()
     if a.readers and not a.table:
-        labels = {k for k, v in latest_by(read_jsonl(LABELS), lambda r: r["file"]).items() if not v.get("not_postit") and not v.get("dup_of")}
+        labels = {k for k, v in latest_by(read_jsonl(LABELS), lambda r: r["file"]).items() if not v.get("dup_of")}
         photos = [(p, s) for p, s in find_snaps(a.snaps, "postit") if os.path.basename(p) in labels]
         done = {(r["file"], r["reader"]) for r in read_jsonl(BENCH) if r.get("ok") and r.get("prompt") == PROMPT_VERSION}
         client = None

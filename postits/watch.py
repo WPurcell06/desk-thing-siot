@@ -34,6 +34,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 
 import cv2
 import numpy as np
@@ -541,6 +542,139 @@ def tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now, hand_on=None):
     return {"head": head, "tone": tone, "steps": steps, "last": last}
 
 
+# ---------------------------------------------------------------- tap trial (for the report: hit and false-trigger rates)
+TRIAL_KINDS = [
+    ("tap", True, "Double tap ON the note with a fingertip"),
+    ("desk", False, "Knock twice on the DESK, away from the note (hand nowhere near the note)"),
+    ("type", False, "Type on the keyboard for ~5 s (no tapping the note)"),
+    ("single", False, "Tap the note ONCE only"),
+    ("rest", False, "Rest your hand on the note for 2 s, then take it away, no knocking"),
+]
+TRIAL_PLAN = (["tap"] * 20) + (["desk"] * 4) + (["type"] * 3) + (["single"] * 3) + (["rest"] * 2)
+TRIAL_WINDOW_S = 9.0
+
+
+TRIAL_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fingers", "trial.jsonl")
+
+
+class Trial:
+    """A guided run of tap trials. Each trial: press Start, do the action, the watcher's decisions inside the next
+    TRIAL_WINDOW_S seconds are recorded (heard / camera verdict / fired). While the trial is open no photo is taken."""
+
+    def __init__(self, path):
+        import random
+        self.path = path
+        plan = TRIAL_PLAN[:]
+        random.Random(7).shuffle(plan)
+        self.plan, self.results, self.cur, self.lock = plan, [], None, __import__("threading").Lock()
+        self.run_id = time.strftime("%Y%m%d-%H%M%S")
+
+    def start(self):
+        with self.lock:
+            if self.cur is None and len(self.results) < len(self.plan):
+                self.cur = {"i": len(self.results), "kind": self.plan[len(self.results)], "start": time.time(), "events": []}
+
+    def event(self, kind, detail=""):
+        with self.lock:
+            if self.cur is not None:
+                self.cur["events"].append({"t": round(time.time() - self.cur["start"], 2), "kind": kind, "detail": detail})
+
+    def tick(self, now):
+        """Close the open trial when it has an answer or the window ran out."""
+        with self.lock:
+            c = self.cur
+            if c is None:
+                return
+            kinds = [e["kind"] for e in c["events"]]
+            done = "fire_tap" in kinds or "rejected" in kinds or "gave_up" in kinds or "blocked" in kinds
+            if not done and now - c["start"] < TRIAL_WINDOW_S:
+                return
+            expect = dict((k, e) for k, e, _ in TRIAL_KINDS)[c["kind"]]
+            fired = "fire_tap" in kinds
+            heard = "heard" in kinds
+            cam = "accepted" if "accepted" in kinds else "rejected" if "rejected" in kinds else None
+            r = {"run": self.run_id, "i": c["i"], "kind": c["kind"], "expect_fire": expect, "fired": fired, "heard": heard,
+                 "camera": cam, "blocked_presence": "blocked" in kinds, "reveal_fired": "fire_reveal" in kinds,
+                 "correct": fired == expect, "events": c["events"], "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            self.results.append(r)
+            self.cur = None
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path, "a") as fh:
+                fh.write(json.dumps(r) + "\n")
+
+    def undo(self):
+        with self.lock:
+            if self.cur is not None:
+                self.cur = None
+            elif self.results:
+                self.results.pop()                         # the file keeps it; summaries use the latest run's list
+
+    def state(self):
+        with self.lock:
+            instr = dict((k, t) for k, _, t in TRIAL_KINDS)
+            nxt = self.plan[len(self.results)] if len(self.results) < len(self.plan) else None
+            R = self.results
+            pos = [r for r in R if r["expect_fire"]]
+            neg = [r for r in R if not r["expect_fire"]]
+            summ = {"done": len(R), "total": len(self.plan),
+                    "hits": sum(r["fired"] for r in pos), "positives": len(pos),
+                    "false_fires": sum(r["fired"] for r in neg), "negatives": len(neg),
+                    "heard": sum(r["heard"] for r in pos), "cam_ok": sum(r["camera"] == "accepted" for r in pos),
+                    "neg_heard": sum(r["heard"] for r in neg)}
+            cur = None
+            if self.cur:
+                cur = dict(self.cur, left=round(TRIAL_WINDOW_S - (time.time() - self.cur["start"]), 1),
+                           text=instr[self.cur["kind"]])
+            return {"run": self.run_id, "next": nxt, "next_text": instr.get(nxt, ""), "cur": cur, "summary": summ,
+                    "results": [{k: r[k] for k in ("i", "kind", "expect_fire", "fired", "heard", "camera", "correct",
+                                                    "blocked_presence")} for r in R]}
+
+
+TRIAL_HTML = """<!doctype html><meta charset=utf-8><title>Tap trial</title>
+<style>body{font:15px system-ui;background:#111;color:#ddd;margin:20px;max-width:1100px}
+.big{font-size:26px;font-weight:600;margin:10px 0}.box{background:#1b1b1b;border:1px solid #333;border-radius:10px;padding:14px;margin:10px 0}
+button{font:16px system-ui;padding:10px 18px;border-radius:8px;border:0;background:#4da3ff;color:#001;font-weight:600;cursor:pointer;margin-right:8px}
+button.sec{background:#333;color:#ddd}table{border-collapse:collapse;width:100%%;font-size:13px}td,th{padding:4px 8px;border-bottom:1px solid #2a2a2a;text-align:left}
+.ok{color:#5d5}.bad{color:#f66}.m{color:#888}.wrap{display:grid;grid-template-columns:1fr 360px;gap:16px}img{width:100%%;border-radius:8px}
+.stat{display:inline-block;margin-right:22px}.stat b{font-size:22px;display:block}</style>
+<h2>Tap trial <span class=m id=run></span></h2>
+<div class=wrap><div>
+<div class=box><div class=m>Next</div><div class=big id=next>…</div>
+<button id=go>Start (space)</button><button class=sec id=undo>Undo last</button>
+<div id=cur class=big style="color:#fb3"></div><div class=m>Press Start, then do it within %d s. No photos are taken during the trial.
+Make sure the note shows READY and you are PRESENT before each one.</div></div>
+<div class=box id=summ></div>
+<div class=box><table><thead><tr><th>#</th><th>action</th><th>should fire</th><th>mic heard</th><th>camera</th><th>fired</th><th></th></tr></thead><tbody id=rows></tbody></table></div>
+</div><div><img id=f src="/frame.jpg"><div class=box id=pipe style="font-size:13px"></div></div></div>
+<script>
+const $=q=>document.querySelector(q);
+async function act(p){await fetch(p);tick(true)}
+$('#go').onclick=()=>act('/trial/start');$('#undo').onclick=()=>act('/trial/undo');
+document.onkeydown=e=>{if(e.code=='Space'){e.preventDefault();act('/trial/start')}};
+const pct=(a,b)=>b?Math.round(100*a/b)+'%%':'–';
+async function tick(once){
+  $('#f').src='/frame.jpg?'+Date.now();
+  try{const s=await (await fetch('/trial/state')).json();const S=s.summary;
+    $('#run').textContent='run '+s.run+' · '+S.done+'/'+S.total;
+    $('#next').textContent=s.next?s.next_text:'All done. Results are saved.';
+    $('#go').disabled=!s.next||!!s.cur;
+    $('#cur').textContent=s.cur?('Now: '+s.cur.text+'  ('+Math.max(0,s.cur.left)+' s)'):'';
+    $('#summ').innerHTML=`<span class=stat><b>${S.hits}/${S.positives}</b>real taps fired (${pct(S.hits,S.positives)})</span>
+      <span class=stat><b>${S.false_fires}/${S.negatives}</b>false fires (${pct(S.false_fires,S.negatives)})</span>
+      <span class=stat><b>${S.heard}/${S.positives}</b>taps heard by the mic</span>
+      <span class=stat><b>${S.cam_ok}/${S.positives}</b>taps the camera confirmed</span>
+      <span class=stat><b>${S.neg_heard}/${S.negatives}</b>non-taps the mic heard as a tap</span>`;
+    $('#rows').innerHTML=s.results.slice().reverse().map(r=>`<tr><td>${r.i+1}</td><td>${r.kind}</td><td>${r.expect_fire?'yes':'no'}</td>
+      <td>${r.heard?'yes':'no'}</td><td>${r.camera||'–'}</td><td>${r.fired?'FIRED':'no'}${r.blocked_presence?' (blocked: not present)':''}</td>
+      <td class=${r.correct?'ok':'bad'}>${r.correct?'✓':'✗'}</td></tr>`).join('');
+    const st=await (await fetch('/state')).json();
+    if(st.pipe)$('#pipe').innerHTML='<b>'+st.pipe.head+'</b><br>'+st.pipe.steps.map(x=>(x.s=='ok'?'✓ ':x.s=='bad'?'✗ ':x.s=='act'?'… ':'· ')+x.name).join('<br>');
+  }catch(e){}
+  if(!once)setTimeout(tick,400);}
+tick();
+</script>""" % TRIAL_WINDOW_S
+
+
 class View:
     """A tiny local web page (default http://127.0.0.1:8793) with the annotated preview, the steps and a state log."""
 
@@ -549,6 +683,7 @@ class View:
         import threading
         self.frame, self.state, self.log, self.pipe, self.mic = b"", "idle", [], None, None
         self.audio = collections.deque(maxlen=400)
+        self.trial = Trial(TRIAL_LOG)
         view = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -558,6 +693,16 @@ class View:
             def do_GET(self):
                 if self.path.startswith("/frame.jpg"):
                     body, ct = view.frame, "image/jpeg"
+                elif self.path.startswith("/trial/state"):
+                    body, ct = json.dumps(view.trial.state()).encode(), "application/json"
+                elif self.path.startswith("/trial/start"):
+                    view.trial.start()
+                    body, ct = b"{}", "application/json"
+                elif self.path.startswith("/trial/undo"):
+                    view.trial.undo()
+                    body, ct = b"{}", "application/json"
+                elif self.path.startswith("/trial"):
+                    body, ct = TRIAL_HTML.encode(), "text/html; charset=utf-8"
                 elif self.path.startswith("/state"):
                     body, ct = json.dumps({"state": view.state, "log": view.log[-60:], "pipe": view.pipe, "now": time.time(), "mic": view.mic, "audio": [a for a in list(view.audio) if a["t"] > time.time() - 60]}).encode(), "application/json"
                 else:
@@ -731,6 +876,8 @@ def main():
                     if e.get("type") == "tap":
                         t_tap = e["at"] + (now - tj["now"])        # Pi clock -> this machine's clock
                         tg.tap(t_tap)
+                        if view:
+                            view.trial.event("heard", "gap %s ms peak %s" % (e.get("gap_ms"), e.get("peak")))
                         last_tap = t_tap
                         line = "TAP TAP heard  gap %s ms  peak %s  (%.1f s ago): checking the camera" % (
                             e.get("gap_ms"), e.get("peak"), now - t_tap)
@@ -752,6 +899,8 @@ def main():
                         json.dump({"result": tr, "msg": tg.msg, "evidence": tg.evidence, "at": now}, fh)
                 if tr in ("fire", "gave_up", "accepted", "rejected"):
                     last_res = (tr, tg.msg, now)
+                    if view and tr != "fire":
+                        view.trial.event(tr, tg.msg)
                     print("  " + tg.msg)
                     if view:
                         view.note(tg.msg)
@@ -762,6 +911,8 @@ def main():
             if view and use_tap:
                 view.pipe = tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now, hand_on)
             if trigger and not pres.present:                # someone must be at the desk for any photo
+                if view:
+                    view.trial.event("blocked", pres.why)
                 msg = "would fire (%s) but nobody is present: %s" % (trigger, pres.why)
                 print("  " + msg)
                 if view:
@@ -795,7 +946,14 @@ def main():
                 if view:
                     view.note("FIRE (%s)%s" % (trigger, " dry run, no photo" if a.dry_run else ""))
                 st.armed = False                            # one photo per gesture, whichever fired
-            if trigger and not a.dry_run:
+            in_trial = bool(view and view.trial.cur is not None)
+            if trigger and view:
+                view.trial.event("fire_" + trigger)
+            if view:
+                view.trial.tick(now)
+            if trigger and in_trial:
+                print("  (tap trial running: no photo)")
+            if trigger and not a.dry_run and not in_trial:
                 params = {"tag": "postit", "trigger": trigger}
                 if det:
                     params["corners"] = json.dumps([[round(x / w, 3), round(y / h, 3)] for x, y in det["corners"]], separators=(",", ":"))
