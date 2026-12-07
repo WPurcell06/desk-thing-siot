@@ -54,6 +54,15 @@ Internal working notes. Structure and numbers only: the report prose is Will's. 
   matter; low CER with low plan F1 shows the reader read it right but understood it wrong (e.g. missed that "Mon"
   applied to the whole list).
 
+## Model benchmark (E7)
+
+- `uv run postits/bench.py <reader> ...` reads every labelled note with each reader (same crop, prompt p2, baseline
+  arm) and prints one row per reader: CER, WER, item/date/action/section accuracy, plan F1, median seconds, output tokens.
+- Candidates: local on the Mac (Qwen2.5-VL 7B and 3B, Llama 3.2 Vision 11B via Ollama), Claude (Opus/Sonnet/Haiku 5.5,
+  needs `ant auth login`), Cloudflare Workers AI (Llama 3.2 11B Vision, needs an account token). Llama 3.2 Vision run
+  locally is the same model Cloudflare hosts, so its accuracy row stands for the Cloudflare option; only latency differs.
+- Rerun as labels accumulate; report the table at the final n with per-note paired differences.
+
 ## Metrics
 
 - CER and WER on the transcription (case and spacing normalised).
