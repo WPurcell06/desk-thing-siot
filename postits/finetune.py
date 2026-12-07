@@ -137,7 +137,7 @@ def eval_(a):
     from mlx_vlm.prompt_utils import apply_chat_template
     labels, photos = notes(a.snaps)
     rows = read_jsonl(os.path.join(FT, "valid.jsonl"))
-    runs = [("ft:base-shortprompt", None), ("ft:" + a.run, os.path.join(FT, a.run))]
+    runs = ([] if a.no_base else [("ft:base-shortprompt", None)]) + [("ft:" + a.run, os.path.join(FT, a.run))]
     for reader, adapter in runs:
         model, proc = load(BASE, adapter_path=adapter) if adapter else load(BASE)
         for r in rows:
@@ -148,13 +148,7 @@ def eval_(a):
             txt = generate(model, proc, p, [img], max_tokens=1500, temperature=0.0, verbose=False)
             txt = getattr(txt, "text", txt)
             sec = time.time() - t0
-            try:
-                d = json.loads(txt[txt.find("{"): txt.rfind("}") + 1])
-                d.setdefault("lines", [{"text": t, "confidence": "medium"} for t in d.get("transcription", "").splitlines() if t.strip()])
-                out = PostIt.model_validate(d).model_dump()
-                ok = True
-            except Exception as e:  # noqa: BLE001
-                out, ok = {"raw": txt[:2000], "error": str(e)}, False
+            out, ok = lenient(txt)
             sc = evaluate.score(out, labels[f]) if ok else {}
             rec = {"file": f, "reader": reader, "ok": ok, "seconds": round(sec, 1), "out": out, "score": sc,
                    "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
@@ -163,9 +157,53 @@ def eval_(a):
         del model
 
 
+KINDS = {"todo", "note", "heading", "divider"}
+
+
+def lenient(txt):
+    """Model text -> (PostIt dict, ok). The training targets leave out default fields (level 1, not done, no due), so
+    fill them back in; a kind outside the schema becomes a to-do. Broken JSON is a real failure."""
+    try:
+        d = json.loads(txt[txt.find("{"): txt.rfind("}") + 1])
+        for it in d.get("items") or []:
+            it.setdefault("level", 0)                    # 0 == False, so the targets dropped top-level levels too
+            it.setdefault("done", False)
+            for k in ("due", "due_iso", "project", "priority"):
+                it.setdefault(k, None)
+            if it.get("kind") not in KINDS:
+                it["kind"] = "todo"
+            if it.get("action") not in ("task", "event", "info", "ignore"):
+                it["action"] = {"todo": "task", "note": "info"}.get(it["kind"], "ignore")
+            if it.get("priority") not in (None, "high", "normal", "low"):
+                it["priority"] = None
+        for k, v in (("unreadable", []), ("layout", ""), ("summary", ""), ("for_date", None)):
+            d.setdefault(k, v)
+        if d.get("purpose") not in ("todo_list", "schedule", "reminder", "notes", "scratch", "other"):
+            d["purpose"] = "other"
+        d["transcription"] = "\n".join(l for l in d.get("transcription", "").splitlines() if l.strip())
+        d.setdefault("lines", [{"text": t, "confidence": "medium"} for t in d["transcription"].splitlines()])
+        return PostIt.model_validate(d).model_dump(), True
+    except Exception as e:  # noqa: BLE001
+        return {"raw": txt[:4000], "error": str(e)[:500]}, False
+
+
+def rescore(a):
+    """Score the last eval's stored raw outputs again (after a parser fix), without running the model."""
+    labels, _ = notes(a.snaps)
+    rows = read_jsonl(os.path.join(FT, "eval.jsonl"))
+    last = {}
+    for r in rows:
+        last[(r["reader"], r["file"])] = r
+    for (reader, f), r in sorted(last.items()):
+        txt = r["out"].get("raw") if not r["ok"] else json.dumps(r["out"])
+        out, ok = lenient(txt)
+        sc = evaluate.score(out, labels[f]) if ok else {}
+        print("%-22s %s  %s" % (reader, f[14:29], {k: round(v, 2) for k, v in sc.items()} if ok else "FAILED: " + out["error"][:120]))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["export", "train", "eval"])
+    ap.add_argument("cmd", choices=["export", "train", "eval", "rescore"])
     ap.add_argument("--snaps", default=DEFAULT_SNAPS)
     ap.add_argument("--hold", default=HOLD)
     ap.add_argument("--aug", type=int, default=12)
@@ -173,9 +211,10 @@ def main():
     ap.add_argument("--iters", type=int, default=300)
     ap.add_argument("--rank", type=int, default=8)
     ap.add_argument("--lr", type=float, default=1e-4)
+    ap.add_argument("--no-base", action="store_true", help="eval: skip the base model")
     ap.add_argument("--minutes", type=float, default=60)
     a = ap.parse_args()
-    {"export": export, "train": train, "eval": eval_}[a.cmd](a)
+    {"export": export, "train": train, "eval": eval_, "rescore": rescore}[a.cmd](a)
 
 
 if __name__ == "__main__":
