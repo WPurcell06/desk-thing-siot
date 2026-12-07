@@ -205,7 +205,7 @@ def lines_to_items(text):
 # ---------------------------------------------------------------- API spend
 # USD per million tokens (input, output), Claude API list prices as of Dec 2026. Local and unknown models count as 0.
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
-SPEND_FILES = ("results.jsonl", "bench.jsonl")
+SPEND_FILES = ("results.jsonl", "bench.jsonl", "adhoc.jsonl")   # adhoc: one-off test reads (ad-hoc scripts)
 
 
 def cost_usd(model, usage):
