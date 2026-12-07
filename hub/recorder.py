@@ -312,7 +312,7 @@ class Recorder:
 
     # ---- radar
     def handle_json(self, msg, t_recv):
-        if not isinstance(msg, dict) or self.camera.on_message(msg, t_recv):
+        if self.camera.on_message(msg, t_recv) or not isinstance(msg, dict):   # camera first: frames are tuples
             return
         typ = msg.get("type")
         if typ == "radar":

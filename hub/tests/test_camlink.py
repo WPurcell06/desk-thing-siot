@@ -125,3 +125,17 @@ class CameraTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StaleAckTest(unittest.TestCase):
+    def test_late_cam_off_reply_does_not_fail_a_preview_start(self):
+        events = []
+        cam = camlink.Camera(tempfile.mkdtemp(), lambda c: None, lambda k, **x: events.append(k))
+        cam.want_preview()
+        cam.tick(time.time())
+        self.assertEqual(cam.state, "starting")
+        cam.on_message({"type": "ack", "cmd": "cam", "ok": True, "cam_on": False}, time.time())   # from the last snap
+        self.assertEqual(cam.state, "starting")
+        self.assertEqual(events, [])
+        cam.on_message({"type": "ack", "cmd": "cam", "ok": True, "cam_on": True}, time.time())
+        self.assertEqual(cam.state, "settling")

@@ -173,3 +173,19 @@ class TestRecorder(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CameraRoutingTest(unittest.TestCase):
+    def test_binary_camera_frames_reach_the_camera(self):
+        # Regression: tuples (binary camera frames) were dropped before camera.on_message saw them.
+        seen = []
+
+        class Cam:
+            def on_message(self, m, now):
+                seen.append(m)
+                return isinstance(m, tuple)
+
+        r = recorder.Recorder.__new__(recorder.Recorder)
+        r.camera = Cam()
+        r.handle_json(("snap_chunk", 1, 0, b"x"), 0.0)
+        self.assertEqual(seen, [("snap_chunk", 1, 0, b"x")])

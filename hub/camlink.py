@@ -193,8 +193,9 @@ class Camera:
                 if self.state == "starting":
                     if m.get("ok") and self.cam_on:
                         self.state, self.deadline = "settling", now + self.SETTLE_S
-                    else:
+                    elif not m.get("ok"):
                         self._fail(m.get("msg") or "camera did not switch on")
+                    # ok but off: the late reply to an earlier `cam off`; keep waiting for the `cam on` reply
             elif m.get("cmd") == "snap" and self.state == "snapping" and not m.get("ok"):
                 self._fail(m.get("msg") or "snapshot failed on the device")
             return True
