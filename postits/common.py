@@ -23,7 +23,9 @@ PROMPT_VERSION = "p2"            # p2: adds what the note means (purpose, day, a
 # ---------------------------------------------------------------- schema returned by the model
 class Item(BaseModel):
     text: str = Field(description="the item as written, abbreviations kept, without the bullet or checkbox mark")
-    kind: Literal["todo", "note", "heading"] = Field(description="todo = an action; heading = a title/group label")
+    kind: Literal["todo", "note", "heading", "divider"] = Field(
+        description="todo = an action; heading = a title/group label; divider = a line drawn across the note that "
+                    "separates sections (text '---')")
     done: bool = Field(description="true if ticked, crossed out or struck through")
     due: Optional[str] = Field(description="due date/time exactly as written (e.g. 'Thu', '10/12', 'tmrw'), else null")
     due_iso: Optional[str] = Field(description="due date as YYYY-MM-DD if it can be resolved from the capture date, else null")
@@ -108,6 +110,7 @@ def find_snaps(root, tag="postit"):
 #   [x] text                          todo, done
 #   - text                            note
 #   # text                            heading
+#   ---                               a line drawn across the note: starts a new section
 #   @2026-12-14                       a resolved due date (due_iso); @Thu keeps the wording only
 #   >event                            action, when not the default (todo -> task, note -> info, heading -> ignore)
 ACTIONS = ("task", "event", "info", "ignore")
@@ -115,7 +118,17 @@ ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def default_action(kind):
-    return {"todo": "task", "note": "info", "heading": "ignore"}.get(kind, "info")
+    return {"todo": "task", "note": "info", "heading": "ignore", "divider": "ignore"}.get(kind, "info")
+
+
+def sections(items):
+    """Section number of each item: dividers (lines drawn across the note) start a new section."""
+    out, n = [], 0
+    for it in items:
+        if it.get("kind") == "divider":
+            n += 1
+        out.append(n)
+    return out
 
 
 def action_of(it):
@@ -129,6 +142,9 @@ def items_to_lines(items):
     out = []
     for it in items:
         k = it.get("kind")
+        if k == "divider":
+            out.append("---")
+            continue
         head = "#" if k == "heading" else "-" if k == "note" else ("[x]" if it.get("done") else "[ ]")
         tail = ""
         if it.get("project"):
@@ -147,6 +163,10 @@ def lines_to_items(text):
     items = []
     for raw in text.splitlines():
         if not raw.strip():
+            continue
+        if re.match(r"^\s*(-{3,}|_{3,}|={3,})\s*$", raw):
+            items.append({"kind": "divider", "text": "---", "done": False, "project": None, "due": None, "due_iso": None,
+                          "priority": None, "action": None})
             continue
         m = ITEM_RE.match(raw)
         mark, body = (m.group(1), m.group(3)) if m else ("[ ]", raw.strip())

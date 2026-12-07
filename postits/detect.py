@@ -54,7 +54,10 @@ def _masks(img):
     s, v = hsv[..., 1], hsv[..., 2]
     colour = (far & (s >= 60) & (v >= 90)).astype(np.uint8) * 255
     pale = (far & (s < 50) & (v >= 170)).astype(np.uint8) * 255   # white / pastel notes
-    return [("colour", colour), ("pale", pale)]
+    # a big note can be most of the frame, so it IS the median colour and differs from nothing: also take any strongly
+    # coloured, bright region on its own
+    vivid = ((s >= 70) & (v >= 140)).astype(np.uint8) * 255
+    return [("colour", colour), ("pale", pale), ("vivid", vivid)]
 
 
 def find(img):

@@ -59,6 +59,9 @@ Meaning rules: also say what the note is for and what the desk system should do 
   items that due_iso (the next such day on or after the capture date) even though the date is not written on their line.
 - action: task for something to do; event for something at a set time or with other people (a meeting, a lecture,
   "3pm call"); info for facts, numbers, ideas; ignore for headings and filler.
+- Sections: a line drawn across the note (or a long rule after a heading) separates sections. Write it as a line
+  `---` in the transcription and as an item of kind divider at that point. Boxes around a group count the same way.
+- Lines starting with an arrow (->, ↳) are sub-points of the item above: keep the arrow at the start of their text.
 - purpose, for_date and summary describe the whole note. Do not invent items or dates that are not on the note."""
 
 
@@ -113,9 +116,9 @@ def crop_note(path, side):
             corners, info = [[x * w, y * h] for x, y in pts], {"source": "hint"}
     if corners is None and (side.get("t") or 9e12) < FLIP_BEFORE:   # still send the un-flipped photo
         corners = [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]]
-    if corners is None:
-        return None, info
-    if info["source"]:
+    if corners is None:          # no outline found: still straighten the whole photo so a sideways note is turned upright
+        corners, info = [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], {"source": "full"}
+    if info["source"] in ("detect", "hint"):
         corners = grow(corners, w, h, CROP_MARGIN)          # detection can sit inside the note's edge: keep a margin
     out = os.path.join(DATA, "crops", os.path.basename(path))
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -171,7 +174,7 @@ def read_one(client, path, side, profile_text, effort, crop=True):
     when = side.get("iso") or datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).isoformat()
     text = "Photo taken %s (capture date, for resolving relative dates). Transcribe the post-it." % when
     cropped, crop_info = crop_note(path, side) if crop else (None, {"source": None})
-    if cropped:
+    if cropped and crop_info.get("source") != "full":
         text = text.replace("Photo taken", "Photo (cropped and straightened to the note) taken")
         path = cropped
     if profile_text:

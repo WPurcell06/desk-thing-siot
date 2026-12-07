@@ -18,7 +18,7 @@ import statistics
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import DATA, LABELS, RESULTS, action_of, cer, latest_by, norm, read_jsonl, wer  # noqa: E402
+from common import DATA, LABELS, RESULTS, action_of, sections, cer, latest_by, norm, read_jsonl, wer  # noqa: E402
 
 
 def plan(items, default_due=None):
@@ -48,6 +48,22 @@ def plan_f1(pred, truth):
     return p, r, (2 * p * r / (p + r) if p + r else 0.0)
 
 
+def section_acc(pred_items, lab_items):
+    """For labelled notes with dividers: share of labelled items the reader put in the same section (matched by text)."""
+    if not any(it.get("kind") == "divider" for it in lab_items):
+        return None
+    ps, ls = sections(pred_items), sections(lab_items)
+    hits = tot = 0
+    for it, s in zip(lab_items, ls):
+        if it.get("kind") == "divider" or not it.get("text"):
+            continue
+        tot += 1
+        best = min(((cer(p.get("text", ""), it["text"]), q) for p, q in zip(pred_items, ps) if p.get("kind") != "divider"),
+                   default=(1, None))
+        hits += best[0] <= 0.35 and best[1] == s
+    return hits / max(1, tot)
+
+
 def score(pred, lab):
     t_lines = [norm(x) for x in lab["transcription"].splitlines() if x.strip()]
     p_lines = set(norm(x) for x in pred["transcription"].splitlines() if x.strip())
@@ -74,6 +90,9 @@ def meaning_scores(pred, lab, pairs):
         "action_acc": sum(action_of(a) == action_of(b) for a, b in pairs) / max(1, len(pairs)),
         "plan_p": pp, "plan_r": pr, "plan_f1": f1,
     }
+    sa = section_acc(pred.get("items", []), lab.get("items", []))
+    if sa is not None:
+        out["section_acc"] = sa
     if m.get("purpose"):
         out["purpose_ok"] = float(pred.get("purpose") == m["purpose"])
     if "for_date" in m:

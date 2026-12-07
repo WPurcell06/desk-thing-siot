@@ -42,6 +42,15 @@ class T(unittest.TestCase):
         self.assertAlmostEqual(s["plan_f1"], 0.5)          # email found (misread Tim is close enough); the event was not
         self.assertEqual(s["purpose_ok"], 1)
 
+    def test_sections(self):
+        lab = common.lines_to_items("# software design\n[ ] stack -> where processing?\n[ ] -> where software sits\n---\n[ ] Discussion\n[ ] Limitations")
+        self.assertEqual([i["kind"] for i in lab][3], "divider")
+        self.assertEqual(common.sections(lab), [0, 0, 0, 1, 1, 1])
+        self.assertEqual(common.lines_to_items(common.items_to_lines(lab)), lab)
+        flat = [dict(i) for i in lab if i["kind"] != "divider"]            # reader missed the drawn line
+        self.assertAlmostEqual(evaluate.section_acc(flat, lab), 3 / 5)
+        self.assertEqual(evaluate.section_acc(lab, lab), 1)
+
     def test_error_rates(self):
         self.assertEqual(common.cer("abc", "abc"), 0)
         self.assertAlmostEqual(common.cer("abd", "abc"), 1 / 3)
