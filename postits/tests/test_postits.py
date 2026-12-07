@@ -51,6 +51,14 @@ class T(unittest.TestCase):
         self.assertAlmostEqual(evaluate.section_acc(flat, lab), 3 / 5)
         self.assertEqual(evaluate.section_acc(lab, lab), 1)
 
+    def test_sub_items(self):
+        lab = common.lines_to_items("[ ] Radar\n  [ ] compute\n    [ ] cores\n[ ] gym")
+        self.assertEqual([i["level"] for i in lab], [0, 1, 2, 0])
+        self.assertEqual(common.lines_to_items(common.items_to_lines(lab)), lab)
+        flat = [dict(i, level=0, text="-> " + i["text"] if i["level"] else i["text"]) for i in lab]
+        self.assertAlmostEqual(evaluate.level_acc(flat, lab), 0.5)
+        self.assertEqual(evaluate.level_acc(lab, lab), 1)
+
     def test_error_rates(self):
         self.assertEqual(common.cer("abc", "abc"), 0)
         self.assertAlmostEqual(common.cer("abd", "abc"), 1 / 3)

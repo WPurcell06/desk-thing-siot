@@ -48,6 +48,26 @@ def plan_f1(pred, truth):
     return p, r, (2 * p * r / (p + r) if p + r else 0.0)
 
 
+def _strip_arrow(t):
+    import re
+    return re.sub(r"^\s*(->|↳|L>|>|-)\s*", "", t or "")
+
+
+def level_acc(pred_items, lab_items):
+    """For labelled notes with sub-items: share of labelled items the reader gave the right nesting level."""
+    if not any(it.get("level") for it in lab_items):
+        return None
+    hits = tot = 0
+    for it in lab_items:
+        if it.get("kind") == "divider" or not it.get("text"):
+            continue
+        tot += 1
+        best = min(((cer(_strip_arrow(p.get("text")), _strip_arrow(it["text"])), p) for p in pred_items
+                    if p.get("kind") != "divider"), default=(1, None), key=lambda x: x[0])
+        hits += best[0] <= 0.35 and int(best[1].get("level") or 0) == int(it.get("level") or 0)
+    return hits / max(1, tot)
+
+
 def section_acc(pred_items, lab_items):
     """For labelled notes with dividers: share of labelled items the reader put in the same section (matched by text)."""
     if not any(it.get("kind") == "divider" for it in lab_items):
@@ -90,6 +110,9 @@ def meaning_scores(pred, lab, pairs):
         "action_acc": sum(action_of(a) == action_of(b) for a, b in pairs) / max(1, len(pairs)),
         "plan_p": pp, "plan_r": pr, "plan_f1": f1,
     }
+    la = level_acc(pred.get("items", []), lab.get("items", []))
+    if la is not None:
+        out["level_acc"] = la
     sa = section_acc(pred.get("items", []), lab.get("items", []))
     if sa is not None:
         out["section_acc"] = sa

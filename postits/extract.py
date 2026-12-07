@@ -63,7 +63,9 @@ Meaning rules: also say what the note is for and what the desk system should do 
   up to the next heading or divider, take it as their project.
 - Sections: a line drawn across the note (or a long rule after a heading) separates sections. Write it as a line
   `---` in the transcription and as an item of kind divider at that point. Boxes around a group count the same way.
-- Lines starting with an arrow (->, ↳) are sub-points of the item above: keep the arrow at the start of their text.
+- Sub-items: a line indented under an item, or starting with an arrow (->, ↳, L>), belongs to the item above it. Give it
+  level 1 (level 2 if it hangs off a level-1 sub-item), its own kind and action, and drop the arrow from its item text
+  (keep the arrow in the transcription). A to-do's sub-items are usually the steps of that to-do.
 - purpose, for_date and summary describe the whole note. Do not invent items or dates that are not on the note."""
 
 

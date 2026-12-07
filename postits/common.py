@@ -17,12 +17,14 @@ DEFAULT_SNAPS = os.environ.get("POSTITS_SNAPS", os.path.join(REPO, "data", "raw"
 RESULTS = os.path.join(DATA, "results.jsonl")
 LABELS = os.path.join(DATA, "labels.jsonl")
 PROFILE = os.path.join(DATA, "profile.json")
-PROMPT_VERSION = "p2"            # p2: adds what the note means (purpose, day, action per item)
+PROMPT_VERSION = "p3"            # p2: what the note means (purpose, day, action); p3: dividers, headings, sub-item levels
 
 
 # ---------------------------------------------------------------- schema returned by the model
 class Item(BaseModel):
-    text: str = Field(description="the item as written, abbreviations kept, without the bullet or checkbox mark")
+    text: str = Field(description="the item as written, abbreviations kept, without the bullet, checkbox or sub-item arrow")
+    level: int = Field(ge=0, le=3, description="0 = top-level item; 1 = sub-item of the item above it (indented or "
+                                              "starting with an arrow such as ↳, L>, ->); 2 = sub-item of a sub-item")
     kind: Literal["todo", "note", "heading", "divider"] = Field(
         description="todo = an action; heading = a title/group label; divider = a line drawn across the note that "
                     "separates sections (text '---')")
@@ -110,6 +112,7 @@ def find_snaps(root, tag="postit"):
 #   [x] text                          todo, done
 #   - text                            note
 #   # text                            heading
+#     [ ] text                        two spaces of indent per level: a sub-item of the item above
 #   ---                               a line drawn across the note: starts a new section
 #   @2026-12-14                       a resolved due date (due_iso); @Thu keeps the wording only
 #   >event                            action, when not the default (todo -> task, note -> info, heading -> ignore)
@@ -155,7 +158,7 @@ def items_to_lines(items):
             tail += " !" + it["priority"]
         if it.get("action") and it["action"] != default_action(k):
             tail += " >" + it["action"]
-        out.append("%s %s%s" % (head, it.get("text", ""), tail))
+        out.append("%s%s %s%s" % ("  " * int(it.get("level") or 0), head, it.get("text", ""), tail))
     return "\n".join(out)
 
 
@@ -166,13 +169,14 @@ def lines_to_items(text):
             continue
         if re.match(r"^\s*(-{3,}|_{3,}|={3,})\s*$", raw):
             items.append({"kind": "divider", "text": "---", "done": False, "project": None, "due": None, "due_iso": None,
-                          "priority": None, "action": None})
+                          "priority": None, "action": None, "level": 0})
             continue
         m = ITEM_RE.match(raw)
+        indent = len(raw.expandtabs(2)) - len(raw.expandtabs(2).lstrip())
         mark, body = (m.group(1), m.group(3)) if m else ("[ ]", raw.strip())
         it = {"kind": "heading" if mark.startswith("#") else "note" if mark == "-" else "todo",
               "done": mark.lower() == "[x]", "project": None, "due": None, "due_iso": None,
-              "priority": None, "action": None}
+              "priority": None, "action": None, "level": min(3, indent // 2)}
         words = []
         for w in body.split():
             if w.startswith("#") and len(w) > 1 and it["kind"] != "heading":
