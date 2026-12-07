@@ -112,6 +112,16 @@ def ollama_read(path, text):
     return PostIt.model_validate_json(out["message"]["content"]), out
 
 
+def tidy_dates(out):
+    """Small local models sometimes return a full timestamp where a date is asked for: keep YYYY-MM-DD only."""
+    import re
+    fix = lambda v: (re.match(r"\d{4}-\d{2}-\d{2}", v).group(0) if isinstance(v, str) and re.match(r"\d{4}-\d{2}-\d{2}", v) else v)
+    out["for_date"] = fix(out.get("for_date"))
+    for it in out.get("items", []):
+        it["due_iso"] = fix(it.get("due_iso"))
+    return out
+
+
 def read_one(client, path, side, profile_text, effort, crop=True):
     when = side.get("iso") or datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).isoformat()
     text = "Photo taken %s (capture date, for resolving relative dates). Transcribe the post-it." % when
@@ -127,7 +137,7 @@ def read_one(client, path, side, profile_text, effort, crop=True):
             parsed, raw = ollama_read(path, text)
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": "ollama: %s" % e, "crop": crop_info, "model": MODEL}
-        return {"ok": True, "out": parsed.model_dump(), "crop": crop_info, "model": MODEL, "seconds": round(time.time() - t0, 1),
+        return {"ok": True, "out": tidy_dates(parsed.model_dump()), "crop": crop_info, "model": MODEL, "seconds": round(time.time() - t0, 1),
                 "usage": {"in": raw.get("prompt_eval_count"), "out": raw.get("eval_count")}}
     extra = {} if os.environ.get("POSTITS_NO_FALLBACK") else {
         "betas": ["server-side-fallback-2026-07-01"],
