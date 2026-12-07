@@ -419,7 +419,7 @@ pre{background:#000;padding:8px;height:220px;overflow:auto;font-size:12px}
 #proc li.bad{color:#f99}#proc li.bad .dot{background:#e44}#proc .sub{font-size:11px;color:#999}#proc .last{margin-top:8px;font-size:12px;color:#aaa;border-top:1px solid #333;padding-top:6px}
 @keyframes p{from{opacity:.4}to{opacity:1}}</style>
 <h3>Post-it gesture: note in view, then cover + reveal it, or tap it twice: snap</h3>
-<div id=proc><div class=head id=phead>…</div><ol id=plist></ol><div class=last id=plast></div></div>
+<div id=proc><div class=head id=phead>…</div><ol id=plist></ol><div class=last id=plast></div><div class=last>Microphone <span id=amic class=sub></span></div><canvas id=aud width=580 height=180 style="width:100%%;height:90px;background:#111;border-radius:6px"></canvas><div class=sub>grey = loudest each second · orange = knock · green = tap tap · dashed = knock threshold · last 60 s</div></div>
 <div class=steps id=steps></div><img id=f src="/frame.jpg"><pre id=log></pre>
 <script>
 const STEPS=%s;
@@ -432,8 +432,20 @@ async function tick(){
       const h=document.getElementById('phead');h.textContent=P.head;h.className='head '+(P.tone||'');
       document.getElementById('plist').innerHTML=P.steps.map(x=>`<li class="${x.s}"><span class=dot>${M[x.s]||''}</span><div>${x.name}<div class=sub>${x.sub||''}</div></div></li>`).join('');
       document.getElementById('plast').textContent=P.last||'';}
+    drawAudio(s);
     document.getElementById('log').textContent=s.log.slice().reverse().join('\\n');}catch(e){}
   setTimeout(tick,250);}
+function drawAudio(s){const c=document.getElementById('aud');if(!c)return;const g=c.getContext('2d'),W=c.width,H=c.height;
+  g.clearRect(0,0,W,H);const A=s.audio||[],m=s.mic||{},now=s.now;
+  const y=v=>H-6-(H-12)*Math.min(1,Math.max(0,(Math.log10(Math.max(v,10))-1)/(Math.log10(30000)-1))), x=t=>W*(1-(now-t)/60);
+  const thr=Math.max(m.thr||2500,(m.ratio||6)*(m.bg||35));
+  g.strokeStyle='#a44';g.setLineDash([6,5]);g.beginPath();g.moveTo(0,y(thr));g.lineTo(W,y(thr));g.stroke();g.setLineDash([]);
+  g.fillStyle='#777';A.filter(a=>a.type=='mic').forEach(a=>{const X=x(a.t);g.fillRect(X-4,y(a.max),8,H-6-y(a.max));});
+  g.strokeStyle='#4a8';g.beginPath();A.filter(a=>a.type=='mic').forEach((a,i)=>{const X=x(a.t),Y=y(a.bg);i?g.lineTo(X,Y):g.moveTo(X,Y);});g.stroke();
+  A.filter(a=>a.type=='knock').forEach(a=>{const X=x(a.t);g.fillStyle='#fb3';g.fillRect(X-2,y(a.peak),4,H-6-y(a.peak));});
+  A.filter(a=>a.type=='tap').forEach(a=>{const X=x(a.t);g.fillStyle='#3d6';g.font='bold 22px system-ui';g.fillText('TAP',X-22,22);g.fillRect(X-1,26,2,H-32);});
+  const last=A.filter(a=>a.type=='mic').slice(-1)[0];
+  document.getElementById('amic').textContent=m.on===false?'off':last?`now: loudest ${last.max}, background ${last.bg}, threshold ${Math.round(thr)}`:(m.debug===false?'levels need mic debug on':'waiting for levels…');}
 tick();
 </script>"""
 
@@ -498,7 +510,8 @@ class View:
     def __init__(self, port):
         import http.server
         import threading
-        self.frame, self.state, self.log, self.pipe = b"", "idle", [], None
+        self.frame, self.state, self.log, self.pipe, self.mic = b"", "idle", [], None, None
+        self.audio = collections.deque(maxlen=400)
         view = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -509,7 +522,7 @@ class View:
                 if self.path.startswith("/frame.jpg"):
                     body, ct = view.frame, "image/jpeg"
                 elif self.path.startswith("/state"):
-                    body, ct = json.dumps({"state": view.state, "log": view.log[-60:], "pipe": view.pipe}).encode(), "application/json"
+                    body, ct = json.dumps({"state": view.state, "log": view.log[-60:], "pipe": view.pipe, "now": time.time(), "mic": view.mic, "audio": [a for a in list(view.audio) if a["t"] > time.time() - 60]}).encode(), "application/json"
                 else:
                     body, ct = (VIEW_HTML % json.dumps(STEPS)).encode(), "text/html; charset=utf-8"
                 self.send_response(200)
@@ -640,12 +653,19 @@ def main():
             if use_tap:
                 fgo = fg_over_note(img, bg, ncr.mem)
                 try:
-                    _, tb = http(api + "/api/cam/taps" + ("?since=%f" % tap_since if tap_since is not None else "?since=1e12"), timeout=2)
+                    _, tb = http(api + "/api/cam/taps" + ("?since=%r" % tap_since if tap_since is not None else "?since=1e12"), timeout=2)
                     tj = json.loads(tb)
                     evs = tj.get("events", [])
+                    if view:
+                        view.mic = tj.get("mic") or view.mic
                     tap_since = max([tap_since or tj["now"]] + [e["at"] for e in evs])
                 except (urllib.error.URLError, OSError, ValueError, KeyError):
                     evs = []
+                if view:
+                    for e in evs:
+                        ta = e["at"] + (now - tj["now"])
+                        view.audio.append({"t": ta, "type": e.get("type"), "max": e.get("max"), "bg": e.get("bg"),
+                                           "peak": e.get("peak")})
                 for e in evs:
                     if e.get("type") == "tap":
                         t_tap = e["at"] + (now - tj["now"])        # Pi clock -> this machine's clock
