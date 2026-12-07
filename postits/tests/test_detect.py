@@ -163,36 +163,40 @@ class TapGestureTest(unittest.TestCase):
         for t in (0.0, 0.2, 0.4, 0.6):
             ncr.update(scene, detect.find(scene), t)
         self.assertIsNotNone(ncr.mem)
-        return watch, ncr, scene
-
-    def test_tap_with_finger_over_note_fires_after_hand_leaves(self):
-        watch, ncr, scene = self.setup()
-        tg = watch.TapGesture(settle_s=0.2)
         finger = scene.copy()
         cv2.rectangle(finger, (140, 100), (165, 230), (120, 150, 200), -1)
-        bg = cv2.GaussianBlur(scene, (7, 7), 0)
-        ncr.update(finger, detect.find(finger), 0.8)
-        tg.frame(ncr, watch.fg_over_note(finger, bg, ncr.mem), 0.8)
-        self.assertTrue(tg.tap(ncr, 0.9))
+        return watch, ncr, scene, finger, cv2.GaussianBlur(scene, (7, 7), 0)
+
+    def run_frames(self, watch, ncr, tg, bg, frames):
         out = []
-        for t in (1.0, 1.2, 1.4, 1.6):
-            ncr.update(scene, detect.find(scene), t)
-            out.append(tg.frame(ncr, watch.fg_over_note(scene, bg, ncr.mem), t))
+        for img, t in frames:
+            ncr.update(img, detect.find(img), t)
+            out.append(tg.frame(ncr, watch.fg_over_note(img, bg, ncr.mem), t))
+        return out
+
+    def test_finger_on_note_at_the_knock_fires_after_hand_leaves(self):
+        watch, ncr, scene, finger, bg = self.setup()
+        tg = watch.TapGesture(window_s=0.5, settle_s=0.2)
+        tg.tap(1.0)                                              # knock heard at t=1.0
+        out = self.run_frames(watch, ncr, tg, bg, [(finger, 0.8), (finger, 1.05), (scene, 1.6), (scene, 1.8),
+                                                    (scene, 2.0), (scene, 2.2)])
+        self.assertIn("accepted", out)
         self.assertEqual(out.count("fire"), 1)
 
-    def test_knock_elsewhere_is_ignored(self):
-        watch, ncr, scene = self.setup()
-        tg = watch.TapGesture()
-        bg = cv2.GaussianBlur(scene, (7, 7), 0)
-        for t in (0.8, 1.0, 1.2, 3.5):
-            ncr.update(scene, detect.find(scene), t)
-            tg.frame(ncr, watch.fg_over_note(scene, bg, ncr.mem), t)
-        self.assertFalse(tg.tap(ncr, 3.6))
+    def test_finger_on_note_but_not_at_the_knock_is_ignored(self):
+        watch, ncr, scene, finger, bg = self.setup()
+        tg = watch.TapGesture(window_s=0.5)
+        tg.tap(3.0)                                              # knock long after the finger was there
+        out = self.run_frames(watch, ncr, tg, bg, [(finger, 1.0), (scene, 2.0), (scene, 2.8), (scene, 3.2), (scene, 3.6)])
+        self.assertIn("rejected", out)
+        self.assertNotIn("fire", out)
 
     def test_tap_without_a_note_is_ignored(self):
         import watch
         ncr = watch.NoteCoverReveal()
-        self.assertFalse(watch.TapGesture().tap(ncr, 1.0))
+        tg = watch.TapGesture(window_s=0.5)
+        tg.tap(1.0)
+        self.assertEqual(tg.frame(ncr, 0.0, 1.6), "rejected")
 
 
 class UprightTest(unittest.TestCase):

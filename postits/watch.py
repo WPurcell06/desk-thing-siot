@@ -25,6 +25,7 @@ about 20 s later.
     uv run postits/watch.py --pi pi@deskpi.local --dry-run  # only show detections
 """
 import argparse
+import collections
 import json
 import os
 import subprocess
@@ -210,21 +211,38 @@ class NoteCoverReveal:
 
 
 class TapGesture:
-    """Double tap on the note. The mic hears the knocks (timing); the camera checks where they were: a remembered note
-    must be in view and something must have been over it in the last hand_s seconds. Then waits for the hand to go
-    (the note's colour back, picture still) before the photo, at most wait_s."""
+    """Double tap on the note. It only counts when the mic and the camera agree at the same moment: the mic hears the
+    double knock (time t), and in a preview frame within +-window_s of t a finger is over the remembered note (a share
+    >= over_frac of the note's outline differs from the background). The decision waits until frames up to t+window_s
+    have been seen. Then the photo is taken once the hand has gone (colour back, picture still), at most wait_s later."""
 
-    def __init__(self, hand_s=2.0, settle_s=0.3, wait_s=5.0, over_frac=0.03):
-        self.hand_s, self.settle_s, self.wait_s, self.over_frac = hand_s, settle_s, wait_s, over_frac
-        self.last_over, self.pending, self.still_since, self.msg = 0.0, None, None, ""
+    def __init__(self, window_s=0.6, settle_s=0.3, wait_s=5.0, over_frac=0.03):
+        self.window_s, self.settle_s, self.wait_s, self.over_frac = window_s, settle_s, wait_s, over_frac
+        self.hist = collections.deque(maxlen=40)          # (t, share of the note covered by the finger)
+        self.cand, self.pending, self.still_since, self.msg = None, None, None, ""
 
     def frame(self, ncr, fg_over, now):
-        """Every preview frame: fg_over = share of the remembered note's outline that differs from the background."""
-        cov = ncr.info.get("coverage")
-        if ncr.mem is not None and ((cov is not None and cov < 0.9) or fg_over >= self.over_frac):
-            self.last_over = now
+        """Every preview frame. Returns 'accepted' / 'rejected' (a tap was just decided), 'fire', 'gave_up',
+        'waiting' or None."""
+        if ncr.mem is not None:
+            self.hist.append((now, fg_over))
+        if self.cand is not None and now >= self.cand + self.window_s:
+            t = self.cand
+            near = [f for ts, f in self.hist if abs(ts - t) <= self.window_s]
+            self.cand = None
+            if ncr.mem is None:
+                self.msg = "tap heard, but no note in view: ignored"
+                return "rejected"
+            if not near or max(near) < self.over_frac:
+                self.msg = ("tap heard, but no finger on the note at that moment (max %.0f%% of it covered): ignored"
+                            % (100 * max(near or [0])))
+                return "rejected"
+            self.pending, self.still_since = now, None
+            self.msg = "tap tap with a finger on the note (%.0f%% covered): waiting for your hand to go" % (100 * max(near))
+            return "accepted"
         if self.pending is None:
             return None
+        cov = ncr.info.get("coverage")
         if now - self.pending > self.wait_s:
             self.pending, self.msg = None, "tap: hand never left the note, no photo"
             return "gave_up"
@@ -237,16 +255,9 @@ class TapGesture:
             self.still_since = None
         return "waiting"
 
-    def tap(self, ncr, now):
-        """A double tap was heard. Returns True if it counts (then frame() fires once the hand is gone)."""
-        if ncr.mem is None:
-            self.msg = "tap heard, but no note remembered in view: ignored"
-            return False
-        if now - self.last_over > self.hand_s:
-            self.msg = "tap heard, but nothing was over the note: ignored (a knock elsewhere?)"
-            return False
-        self.pending, self.still_since, self.msg = now, None, "tap tap on the note: waiting for your hand to go"
-        return True
+    def tap(self, t):
+        """The mic heard a double tap at t (this machine's clock). Decided by frame() once t + window_s has passed."""
+        self.cand = t
 
 
 def fg_over_note(img, bg, mem):
@@ -462,15 +473,17 @@ def main():
                     evs = []
                 for e in evs:
                     if e.get("type") == "tap":
-                        ok_tap = tg.tap(ncr, now)
-                        line = "TAP TAP  gap %s ms  peak %s  -> %s" % (e.get("gap_ms"), e.get("peak"), tg.msg)
+                        t_tap = e["at"] + (now - tj["now"])        # Pi clock -> this machine's clock
+                        tg.tap(t_tap)
+                        line = "TAP TAP heard  gap %s ms  peak %s  (%.1f s ago): checking the camera" % (
+                            e.get("gap_ms"), e.get("peak"), now - t_tap)
                         print("  " + line)
                         if view:
                             view.note(line)
                     elif e.get("type") == "knock" and view:
                         view.note("knock  peak %s  background %s" % (e.get("peak"), e.get("bg")))
                 tr = tg.frame(ncr, fgo, now)
-                if tr in ("fire", "gave_up"):
+                if tr in ("fire", "gave_up", "accepted", "rejected"):
                     print("  " + tg.msg)
                     if view:
                         view.note(tg.msg)
