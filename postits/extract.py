@@ -63,6 +63,11 @@ Meaning rules: also say what the note is for and what the desk system should do 
   up to the next heading or divider, take it as their project.
 - Sections: a line drawn across the note (or a long rule after a heading) separates sections. Write it as a line
   `---` in the transcription and as an item of kind divider at that point. Boxes around a group count the same way.
+- Wrapped writing: the writer often runs out of room and carries on underneath, starting under the middle of the line
+  above (under the words after an arrow) with no bullet or arrow of its own, e.g. "SIOT -> Work on" / "product" /
+  "then interesting insight". That is ONE item: join the pieces into one transcription line and one item
+  ("SIOT -> Work on product then interesting insight"). A line that starts with its own arrow, bullet or tick is not
+  a continuation.
 - Sub-items: a line indented under an item, or starting with an arrow (->, ↳, L>), belongs to the item above it. Give it
   level 1 (level 2 if it hangs off a level-1 sub-item), its own kind and action, and drop the arrow from its item text
   (keep the arrow in the transcription). A to-do's sub-items are usually the steps of that to-do.
