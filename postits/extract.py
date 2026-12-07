@@ -57,6 +57,8 @@ dates ("Thu", "tmrw") against the capture date given, but keep the original word
 Meaning rules: also say what the note is for and what the desk system should do with each item.
 - A heading or date at the top that names a day ("Mon", "Tues 15th", "tmrw") applies to every item under it: give those
   items that due_iso (the next such day on or after the capture date) even though the date is not written on their line.
+- A deadline line ("SIOT report due Thu", "hand in Fri") with steps listed under it: the deadline is the parent to-do
+  and the steps are its sub-items (level 1). Every step inherits the deadline's due_iso.
 - action: task for something to do; event for something at a set time or with other people (a meeting, a lecture,
   "3pm call"); info for facts, numbers, ideas; ignore for headings and filler.
 - A line of text with a rule drawn after or under it (e.g. "Software design ____") is a heading: the items below it,
