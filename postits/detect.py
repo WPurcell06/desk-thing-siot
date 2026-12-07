@@ -57,7 +57,15 @@ def _masks(img):
     # a big note can be most of the frame, so it IS the median colour and differs from nothing: also take any strongly
     # coloured, bright region on its own
     vivid = ((s >= 70) & (v >= 140)).astype(np.uint8) * 255
-    return [("colour", colour), ("pale", pale), ("vivid", vivid)]
+    # the note's own hue, at any brightness: a shadow across part of the note (a monitor, a hand) darkens it but keeps
+    # the hue, so this keeps the shaded strip that the brightness tests cut off
+    masks = []
+    if vivid.any():
+        hh = hsv[..., 0].astype(np.int16)
+        note_h = int(np.median(hh[vivid > 0]))
+        dh = np.minimum(np.abs(hh - note_h), 180 - np.abs(hh - note_h))
+        masks.append(("hue", ((dh <= 8) & (s >= 60) & (v >= 60)).astype(np.uint8) * 255))
+    return masks + [("colour", colour), ("pale", pale), ("vivid", vivid)]
 
 
 def find(img):
@@ -147,16 +155,21 @@ def _left_aligned(b):
 
 def upright(img, min_conf=0.08):
     """Turn a straightened note so its writing reads left to right. Returns (image, degrees turned clockwise, info).
-    Lines of writing make the ink band horizontally (picks 0/180 vs 90/270); a steady left margin picks which way up.
-    Leaves the image alone when the cue is weak (few lines, centred text)."""
+    Lines of writing make the ink band horizontally (picks 0/180 vs 90/270). Which way up: a steady left margin, plus
+    writing that starts at the top of the note (blank space at the bottom). Leaves the image alone when the cue is weak."""
     turned = 0
     h_band, v_band = _banding(_ink(img)), _banding(_ink(cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)))
     if v_band > 1.2 * h_band:
         img, turned = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE), 90
-    left = _left_aligned(_ink(img))
-    if left < -min_conf:
+    b = _ink(img)
+    left = _left_aligned(b)
+    ys = np.where(b > 0)[0]
+    top = (0.5 - ys.mean() / b.shape[0]) if len(ys) else 0.0   # notes are written from the top: blank space is at the bottom
+    up = left + 2.5 * top
+    if up < -min_conf:
         img, turned = cv2.rotate(img, cv2.ROTATE_180), (turned + 180) % 360
-    return img, turned, {"banding": round(max(h_band, v_band) / max(1e-6, min(h_band, v_band)), 2), "left": round(left, 2)}
+    return img, turned, {"banding": round(max(h_band, v_band) / max(1e-6, min(h_band, v_band)), 2), "left": round(left, 2),
+                         "top": round(float(top), 2)}
 
 
 def scale_corners(corners, from_wh, to_wh):
