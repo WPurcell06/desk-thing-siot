@@ -17,8 +17,8 @@ enabled = true
 port = "/dev/serial0"
 baud = 1000000          # SC09 default (verify); see DECISIONS.md for UART choice
 id = 1
-min_pos = 200
-max_pos = 800
+min_pos = 30            # wide open for camera calibration (was 200)
+max_pos = 990           # (was 800); 30-990 is the pot's reliable range
 presets = { desk = 300, user = 500, parked = 100 }
 
 [radio]
