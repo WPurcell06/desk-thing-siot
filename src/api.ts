@@ -174,6 +174,11 @@ const mock = {
 
 export const isTauri = "__TAURI_INTERNALS__" in window;
 
+/** The physical dial (rotary encoder on the Pi's GPIO): turn = clicks (+ clockwise), press = the knob pushed. */
+export interface EncoderEv { turn?: number; press?: boolean }
+const encoderCbs = new Set<(e: EncoderEv) => void>();
+export function onEncoder(cb: (e: EncoderEv) => void): () => void { encoderCbs.add(cb); return () => encoderCbs.delete(cb); }
+
 export async function subscribe(cb: Cb): Promise<void> {
   if (isTauri) {
     const { listen } = await import("@tauri-apps/api/event");
@@ -183,6 +188,7 @@ export async function subscribe(cb: Cb): Promise<void> {
       frameCbs.forEach((cb) => cb(f));
     });
     await listen<SnapInfo>("bench://snap", (e) => snapCbs.forEach((cb) => cb(e.payload)));
+    await listen<EncoderEv>("bench://encoder", (e) => encoderCbs.forEach((cb) => cb(e.payload)));
     return;
   }
   document.body.classList.add("dev");

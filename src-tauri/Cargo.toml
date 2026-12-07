@@ -15,6 +15,7 @@ base64 = "0.22"
 libc = "0.2"
 rumqttc = { version = "0.24", default-features = false }
 serialport = { version = "4", default-features = false }
+gpiocdev = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "macros", "process", "sync"] }
 
 [features]

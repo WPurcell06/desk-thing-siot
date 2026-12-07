@@ -5,6 +5,7 @@ mod mqtt;
 mod radio;
 mod servo;
 mod config;
+mod encoder;
 mod system;
 mod xiao;
 
@@ -116,6 +117,8 @@ fn main() {
     let sh = servo::spawn(cfg.servo);
     let rh = radio::spawn(cfg.radio.clone());
     mqtt::spawn(cfg.mqtt.clone(), rh.clone());
+    let (etx, erx) = std::sync::mpsc::channel::<encoder::Ev>();
+    encoder::spawn(cfg.encoder.clone(), etx);
     tauri::Builder::default()
         .manage(xh.clone())
         .manage(sh.clone())
@@ -123,6 +126,16 @@ fn main() {
         .invoke_handler(tauri::generate_handler![xiao_cmd, servo_arm, servo_stop, servo_scan, servo_move, servo_preset, servo_detents, servo_teach, servo_save, servo_goto_detent, radio_arm, radio_send, radio_poll, screen_set])
         .setup(move |app| {
             let handle = app.handle().clone();
+            // encoder clicks and presses go straight to the UI
+            let eh = app.handle().clone();
+            std::thread::spawn(move || {
+                for ev in erx {
+                    let _ = match ev {
+                        encoder::Ev::Turn(n) => eh.emit("bench://encoder", serde_json::json!({ "turn": n })),
+                        encoder::Ev::Press => eh.emit("bench://encoder", serde_json::json!({ "press": true })),
+                    };
+                }
+            });
             // camera frames (<= 15 Hz) and saved snapshots go out on their own events
             let (fh, xf) = (app.handle().clone(), xh.clone());
             tauri::async_runtime::spawn(async move {

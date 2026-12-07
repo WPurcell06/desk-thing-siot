@@ -1,5 +1,5 @@
 import type { Page } from "../main";
-import { Snapshot, Servo, servoCall, isTauri } from "../api";
+import { Snapshot, Servo, servoCall, isTauri, onEncoder } from "../api";
 import { RECORDER_BASE, usingMock } from "../dataapi";
 import { confirmDialog } from "../ui";
 
@@ -112,6 +112,13 @@ export function postitPage(): Page {
     dialRaf = requestAnimationFrame(drawDial);
   };
   let dialRaf = requestAnimationFrame(drawDial);
+
+  // ---- the physical dial: each click jogs 1°, press for fine steps (one servo step, 0.3°) and again for 1°
+  let fine = false;
+  const offEnc = onEncoder((e) => {
+    if (e.press) { fine = !fine; toast(fine ? "Dial: fine steps (0.3°)" : "Dial: 1° steps"); return; }
+    if (e.turn) { setTarget(target + e.turn * (fine ? 1 : STEPS_PER_DEG)); jog(); }
+  });
   el.querySelectorAll<HTMLElement>("[data-d]").forEach((b) => {
     let rep = 0;
     const step = () => { setTarget(target + +b.dataset.d! * STEPS_PER_DEG); jog(); };
@@ -254,7 +261,7 @@ export function postitPage(): Page {
 
   return {
     el,
-    destroy() { cancelAnimationFrame(dialRaf); aiming = false; clearTimeout(aimTimer); clearTimeout(pollT); if (!usingMock) rec("/api/cam/preview?on=0", "POST").catch(() => {}); show(null); },
+    destroy() { offEnc(); cancelAnimationFrame(dialRaf); aiming = false; clearTimeout(aimTimer); clearTimeout(pollT); if (!usingMock) rec("/api/cam/preview?on=0", "POST").catch(() => {}); show(null); },
     update(s: Snapshot) {
       sv = s.servo;
       if (first && sv.present) { first = false; setTarget(sv.pos); }

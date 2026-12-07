@@ -2,7 +2,7 @@
 use serde::Deserialize;
 
 #[derive(Deserialize, Default)]
-pub struct Config { #[serde(default)] pub xiao: XiaoCfg, #[serde(default)] pub colour: ColourCfg, #[serde(default)] pub servo: ServoCfg, #[serde(default)] pub radio: RadioCfg, #[serde(default)] pub mqtt: MqttCfg }
+pub struct Config { #[serde(default)] pub xiao: XiaoCfg, #[serde(default)] pub colour: ColourCfg, #[serde(default)] pub servo: ServoCfg, #[serde(default)] pub radio: RadioCfg, #[serde(default)] pub mqtt: MqttCfg, #[serde(default)] pub encoder: crate::encoder::EncoderCfg }
 
 #[derive(Deserialize)]
 pub struct XiaoCfg { #[serde(default = "port")] pub port: String, #[serde(default = "yes")] pub enabled: bool }
