@@ -489,6 +489,9 @@ def main():
     ap.add_argument("--view", type=int, default=8793, help="port of the live debug page (0: off)")
     ap.add_argument("--dry-run", action="store_true", help="detect only, never take a photo")
     ap.add_argument("--debug-dir", help="save each preview with the detected outline here")
+    ap.add_argument("--collect", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fingers"),
+                    help="save preview frames with MediaPipe's fingertips as labels (training data for an on-device "
+                         "fingertip model); '' to turn off")
     a = ap.parse_args()
 
     tun = None
@@ -519,7 +522,7 @@ def main():
     if view:
         print("live view: http://127.0.0.1:%d" % a.view)
     bg = None
-    last_state, shots = None, 0
+    last_state, shots, last_neg = None, 0, 0.0
     try:
         http(api + "/api/cam/preview?on=1", "POST", 5)
         while True:
@@ -554,6 +557,18 @@ def main():
             if hands is not None:
                 hands.detect(img)
                 finger = hands.finger_on(ncr.mem)
+                if a.collect and (hands.points or now - last_neg > 5.0):     # every hand frame, a negative every 5 s
+                    last_neg = now if not hands.points else last_neg
+                    day = time.strftime("%Y%m%d")
+                    d = os.path.join(a.collect, day)
+                    os.makedirs(d, exist_ok=True)
+                    name = "%d.jpg" % int(now * 1000)
+                    cv2.imwrite(os.path.join(d, name), img)
+                    with open(os.path.join(a.collect, "labels.jsonl"), "a") as fh:
+                        fh.write(json.dumps({"file": day + "/" + name, "w": w, "h": h,
+                                             "tips": [[[round(x, 1), round(y, 1)] for i, (x, y) in enumerate(hd) if i in TIPS]
+                                                      for hd in hands.points],
+                                             "note": ncr.mem, "finger_on": bool(finger), "present": pres.present}) + "\n")
             if use_tap:
                 fgo = fg_over_note(img, bg, ncr.mem)
                 try:
