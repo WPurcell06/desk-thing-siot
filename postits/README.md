@@ -14,6 +14,16 @@ uv run postits/evaluate.py                                     # 4. CER / WER / 
 uv run postits/style_profile.py                                # what has been learned so far (profile.json)
 ```
 
+**Gesture capture:** `uv run postits/watch.py --pi pi@deskpi.local` (Mac or NAS) watches the low-res
+preview through an SSH tunnel, finds the post-it with OpenCV (`detect.py`), and when you hold one up and keep it
+still for ~1.2 s it takes the full-res photo (sidecar `trigger: hold` plus the note's corners). Take the note away
+before the next one. The kiosk page shows each gesture photo as it arrives. `--dry-run` only prints detections;
+`--debug-dir out/` saves every preview with the outline drawn.
+
+**Crop:** before Claude reads a photo, `extract.py` finds the note in the full-res still and straightens it
+(perspective warp, saved in `data/crops/`), falling back to the gesture's corners, then to the whole photo
+(`--no-crop` to always send the whole photo). The result line records which (`crop.source`).
+
 `--snaps <dir>` points at another copy (e.g. the NAS share). Data lives in `postits/data/` (git-ignored):
 `results.jsonl` (model readings, one line per photo and arm), `labels.jsonl` (your corrections), `profile.json`,
 `eval.csv`. All files are append-only; the latest line for a photo wins.
@@ -33,4 +43,4 @@ uv run postits/style_profile.py                                # what has been l
 Labels are also the training set for v2: with ~200 labelled lines, fine-tune a line-level handwriting model
 (e.g. TrOCR) on line crops, and compare it with the two arms using the same `evaluate.py`.
 
-Tests (offline, no API): `cd postits && uv run --with pydantic python -m unittest tests/test_postits.py`
+Tests (offline, no API): `cd postits && uv run --with pydantic --with opencv-python-headless --with numpy python -m unittest discover -s tests`

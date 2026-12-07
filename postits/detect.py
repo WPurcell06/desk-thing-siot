@@ -1,0 +1,130 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["opencv-python-headless>=4.9", "numpy>=1.26"]
+# ///
+"""Find a post-it in a photo with OpenCV, and crop it square-on. Runs off the Pi (Mac / NAS / cloud).
+
+Post-its are flat, saturated colour (yellow, pink, orange, green, blue) on a duller desk, so:
+  1. HSV threshold on saturation and brightness (paper-white notes: a second, edge-based pass),
+  2. close small gaps (handwriting cuts holes in the mask), take the largest blob,
+  3. fit a four-corner outline (approxPolyDP, else the minimum-area rectangle),
+  4. accept it if it is a plausible note: big enough, convex, aspect 0.4-2.5, fills its outline.
+`warp` then maps the four corners to an upright rectangle (perspective transform) for reading.
+
+    uv run postits/detect.py photo.jpg [--out crop.jpg] [--debug overlay.jpg]
+"""
+import argparse
+import json
+import sys
+
+import cv2
+import numpy as np
+
+MIN_AREA = 0.02      # of the frame
+MAX_AREA = 0.95
+
+
+def order(pts):
+    """Corners as top-left, top-right, bottom-right, bottom-left."""
+    pts = np.asarray(pts, dtype=np.float32).reshape(4, 2)
+    s, d = pts.sum(1), np.diff(pts, axis=1).ravel()
+    return np.array([pts[s.argmin()], pts[d.argmin()], pts[s.argmax()], pts[d.argmax()]], dtype=np.float32)
+
+
+def _quad(cnt):
+    peri = cv2.arcLength(cnt, True)
+    for eps in (0.02, 0.03, 0.05, 0.08):
+        ap = cv2.approxPolyDP(cnt, eps * peri, True)
+        if len(ap) == 4 and cv2.isContourConvex(ap):
+            return order(ap)
+    return order(cv2.boxPoints(cv2.minAreaRect(cnt)))
+
+
+def _masks(img):
+    """Candidate masks. The note is a minority of the frame, so the frame's median colour stands for the desk and the
+    note is what differs from it most (in Lab, after a blur so sensor noise and pen strokes do not count)."""
+    blur = cv2.GaussianBlur(img, (0, 0), max(1.0, img.shape[1] / 320.0))
+    hsv = cv2.cvtColor(blur, cv2.COLOR_BGR2HSV)
+    lab = cv2.cvtColor(blur, cv2.COLOR_BGR2LAB).astype(np.float32)
+    med = np.median(lab.reshape(-1, 3), axis=0)
+    dist = np.linalg.norm(lab - med, axis=2)
+    d8 = np.clip(dist * 2, 0, 255).astype(np.uint8)
+    otsu, _ = cv2.threshold(d8, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    far = dist >= max(20.0, otsu / 2.0)
+    s, v = hsv[..., 1], hsv[..., 2]
+    colour = (far & (s >= 60) & (v >= 90)).astype(np.uint8) * 255
+    pale = (far & (s < 50) & (v >= 170)).astype(np.uint8) * 255   # white / pastel notes
+    return [("colour", colour), ("pale", pale)]
+
+
+def find(img):
+    """Best post-it in a BGR image: {"corners": [[x, y] x4], "score": 0-1, "area": fraction, "kind": ...} or None."""
+    h, w = img.shape[:2]
+    k = max(3, int(round(min(h, w) / 40)) | 1)
+    best = None
+    for kind, m in _masks(img):
+        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)), iterations=2)
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)))
+        cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for c in sorted(cnts, key=cv2.contourArea, reverse=True)[:3]:
+            area = cv2.contourArea(c) / float(w * h)
+            if not (MIN_AREA <= area <= MAX_AREA):
+                continue
+            q = _quad(c)
+            qa = cv2.contourArea(q) / float(w * h)
+            if qa <= 0:
+                continue
+            fill = min(1.0, area / qa)                   # how much of the outline the blob fills
+            sides = [np.linalg.norm(q[i] - q[(i + 1) % 4]) for i in range(4)]
+            aspect = (sides[0] + sides[2]) / max(1e-6, sides[1] + sides[3])
+            if fill < 0.75 or not (0.4 <= aspect <= 2.5):
+                continue
+            touches = sum(1 for x, y in q if x < 2 or y < 2 or x > w - 3 or y > h - 3)
+            score = fill * min(1.0, area / 0.08) * (0.6 if touches >= 2 else 1.0) * (0.8 if kind == "pale" else 1.0)
+            if best is None or score > best["score"]:
+                best = {"corners": q.round(1).tolist(), "score": round(float(score), 3), "area": round(area, 4), "kind": kind}
+    return best
+
+
+def warp(img, corners, long_side=1400):
+    """Crop the note square-on. Output keeps the note's own aspect ratio."""
+    q = order(corners)
+    wa = max(np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[3]))
+    ha = max(np.linalg.norm(q[3] - q[0]), np.linalg.norm(q[2] - q[1]))
+    sc = long_side / max(wa, ha, 1)
+    W, H = max(1, int(wa * sc)), max(1, int(ha * sc))
+    M = cv2.getPerspectiveTransform(q, np.array([[0, 0], [W - 1, 0], [W - 1, H - 1], [0, H - 1]], dtype=np.float32))
+    return cv2.warpPerspective(img, M, (W, H), flags=cv2.INTER_CUBIC)
+
+
+def scale_corners(corners, from_wh, to_wh):
+    fx, fy = to_wh[0] / float(from_wh[0]), to_wh[1] / float(from_wh[1])
+    return [[x * fx, y * fy] for x, y in corners]
+
+
+def overlay(img, det):
+    out = img.copy()
+    if det:
+        cv2.polylines(out, [np.int32(det["corners"])], True, (0, 255, 0), max(2, img.shape[1] // 300))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("image")
+    ap.add_argument("--out", help="write the straightened crop here")
+    ap.add_argument("--debug", help="write the photo with the detected outline here")
+    a = ap.parse_args()
+    img = cv2.imread(a.image)
+    if img is None:
+        sys.exit("cannot read %s" % a.image)
+    det = find(img)
+    print(json.dumps(det))
+    if a.debug:
+        cv2.imwrite(a.debug, overlay(img, det))
+    if a.out and det:
+        cv2.imwrite(a.out, warp(img, det["corners"]))
+
+
+if __name__ == "__main__":
+    main()

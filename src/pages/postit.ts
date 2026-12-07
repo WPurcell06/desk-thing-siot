@@ -127,7 +127,7 @@ export function postitPage(): Page {
       if (usingMock) { await new Promise((r) => setTimeout(r, 1200)); toast("Mock snap (no camera in the browser)"); snaps++; render(); return true; }
       const r: SnapResult = await (await rec(`/api/cam/snap?${q}`, "POST")).json();
       if (!r.ok) { note(`Snap failed: ${r.error}`); return false; }
-      snaps++; render();
+      snaps++; ownSnap(); render();
       const jr = await rec(`/api/cam/snaps/${r.file}`);
       if (jr.ok) show(URL.createObjectURL(await jr.blob()));
       toast(`Saved ${r.file} (${r.w}×${r.h}, ${((r.bytes ?? 0) / 1024).toFixed(0)} KB)`);
@@ -162,13 +162,32 @@ export function postitPage(): Page {
       b.classList.toggle("sel", p != null && sv != null && Math.abs(sv.pos - p) <= 6);
     });
   };
+  // Photos taken by someone else (the gesture watcher, postits/watch.py): show them as they arrive
+  let seenSnaps = -1, pollT = 0;
+  const poll = async () => {
+    if (!usingMock && !busy) {
+      try {
+        const st = await (await rec("/api/cam/status")).json() as { snaps: number; last_snap: string | null };
+        if (seenSnaps >= 0 && st.snaps > seenSnaps && st.last_snap) {
+          const jr = await rec(`/api/cam/snaps/${st.last_snap}`);
+          if (jr.ok && !aiming) show(URL.createObjectURL(await jr.blob()));
+          snaps += st.snaps - seenSnaps; render();
+          toast(`Captured by gesture: ${st.last_snap}`);
+        }
+        seenSnaps = st.snaps;
+      } catch { /* recorder not reachable; the buttons report it */ }
+    }
+    pollT = window.setTimeout(poll, 2000);
+  };
+  poll();
+  const ownSnap = () => { seenSnaps += 1; };
   let first = true;
   render();
   if (!isTauri) note("Browser mock: servo simulated, camera calls skipped.");
 
   return {
     el,
-    destroy() { aiming = false; clearTimeout(aimTimer); if (!usingMock) rec("/api/cam/preview?on=0", "POST").catch(() => {}); show(null); },
+    destroy() { aiming = false; clearTimeout(aimTimer); clearTimeout(pollT); if (!usingMock) rec("/api/cam/preview?on=0", "POST").catch(() => {}); show(null); },
     update(s: Snapshot) {
       sv = s.servo;
       if (first && sv.present) { first = false; setTarget(sv.pos); }

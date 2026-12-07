@@ -1,0 +1,90 @@
+"""Post-it detector on synthetic desk photos (no camera needed)."""
+import os
+import sys
+import unittest
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import detect  # noqa: E402
+
+RNG = np.random.default_rng(1)
+
+
+def desk(w=640, h=480, colour=(60, 90, 120)):
+    img = np.zeros((h, w, 3), np.uint8) + np.array(colour, np.uint8)
+    img = cv2.add(img, RNG.integers(0, 25, (h, w, 3), dtype=np.uint8))
+    cv2.rectangle(img, (20, 380), (200, 470), (40, 40, 40), -1)            # a dark object (keyboard corner)
+    return img
+
+
+def note(img, quad, bgr=(80, 230, 250)):
+    cv2.fillConvexPoly(img, np.int32(quad), bgr)
+    c = np.mean(quad, axis=0)
+    for i in range(4):                                                        # handwriting strokes
+        y = int(c[1] - 40 + i * 25)
+        cv2.line(img, (int(c[0] - 60), y), (int(c[0] + 50), y + 4), (30, 30, 30), 3)
+    return img
+
+
+def err(det, quad):
+    return float(np.max(np.linalg.norm(np.array(det["corners"]) - detect.order(quad), axis=1)))
+
+
+class T(unittest.TestCase):
+    def test_yellow_note_rotated(self):
+        quad = [(250, 120), (420, 150), (395, 320), (225, 290)]
+        d = detect.find(note(desk(), quad))
+        self.assertIsNotNone(d)
+        self.assertLess(err(d, quad), 12)
+
+    def test_pink_note_in_perspective_and_warp_is_upright(self):
+        quad = [(300, 100), (520, 120), (560, 330), (260, 300)]
+        img = note(desk(), quad, bgr=(180, 120, 250))
+        d = detect.find(img)
+        self.assertIsNotNone(d)
+        self.assertLess(err(d, quad), 15)
+        crop = detect.warp(img, d["corners"], long_side=400)
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        self.assertGreater(float(np.mean(hsv[..., 1] > 70)), 0.75)          # the crop is mostly note
+
+    def test_empty_desk_finds_nothing(self):
+        self.assertIsNone(detect.find(desk()))
+
+    def test_scale_corners(self):
+        self.assertEqual(detect.scale_corners([[160, 120]], (320, 240), (2048, 1536)), [[1024.0, 768.0]])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class SteadyTest(unittest.TestCase):
+    def test_hold_fires_once_then_needs_the_note_to_leave(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        import watch
+        st = watch.Steady(hold_s=1.0, move_tol=0.03, min_area=0.04, gone_s=0.5)
+        det = {"corners": [[100, 100], [200, 100], [200, 200], [100, 200]], "area": 0.13}
+        moving = {"corners": [[130, 100], [230, 100], [230, 200], [130, 200]], "area": 0.13}
+        wh = (320, 240)
+        states = [st.update(det, wh, t / 10) for t in range(0, 13)]
+        self.assertEqual(states.count("fire"), 1)
+        self.assertEqual(states[-1], "wait")                     # still held after firing: no second photo
+        self.assertEqual(st.update(moving, wh, 1.4), "wait")
+        self.assertEqual(st.update(None, wh, 1.5), "none")
+        st.update(None, wh, 2.1)                                  # gone long enough: re-armed
+        self.assertEqual(st.update(det, wh, 2.2), "seen")
+        self.assertEqual(st.update(det, wh, 2.3), "holding")
+
+    def test_small_or_moving_notes_never_fire(self):
+        import watch
+        st = watch.Steady(hold_s=0.5)
+        tiny = {"corners": [[0, 0], [5, 0], [5, 5], [0, 5]], "area": 0.001}
+        self.assertNotIn("fire", [st.update(tiny, (320, 240), t / 10) for t in range(20)])
+        st2 = watch.Steady(hold_s=0.5)
+        out = []
+        for t in range(20):
+            x = 100 + 20 * (t % 2)
+            out.append(st2.update({"corners": [[x, 100], [x + 100, 100], [x + 100, 200], [x, 200]], "area": 0.13}, (320, 240), t / 10))
+        self.assertNotIn("fire", out)

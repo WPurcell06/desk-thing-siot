@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["anthropic>=2.18", "pydantic>=2"]
+# dependencies = ["anthropic>=2.18", "pydantic>=2", "opencv-python-headless>=4.9", "numpy>=1.26"]
 # ///
 """Read post-it photos with Claude (vision) and turn them into transcriptions and to-do items.
 
@@ -21,16 +21,19 @@ Env: POSTITS_MODEL (default claude-opus-5-5), POSTITS_NO_FALLBACK=1 to drop the 
 """
 import argparse
 import base64
+import json
 import os
 import sys
 import time
 from datetime import datetime, timezone
 
 import anthropic
+import cv2
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import style_profile as style  # noqa: E402
-from common import (DEFAULT_SNAPS, LABELS, PROMPT_VERSION, RESULTS, PostIt, append_jsonl, find_snaps,  # noqa: E402
+import detect  # noqa: E402
+from common import (DATA, DEFAULT_SNAPS, LABELS, PROMPT_VERSION, RESULTS, PostIt, append_jsonl, find_snaps,  # noqa: E402
                     latest_by, read_jsonl)
 
 MODEL = os.environ.get("POSTITS_MODEL", "claude-opus-5-5")
@@ -54,9 +57,41 @@ def b64(path):
         return base64.standard_b64encode(fh.read()).decode()
 
 
-def read_one(client, path, side, profile_text, effort):
+def crop_note(path, side):
+    """Straightened crop of the post-it, saved under data/crops/. Returns (crop path or None, info).
+    OpenCV finds the note in the full-res photo; if it cannot, the corners the gesture watcher saw in the preview are
+    used. With neither, the whole photo is sent."""
+    img = cv2.imread(path)
+    if img is None:
+        return None, {"source": None}
+    h, w = img.shape[:2]
+    det = detect.find(img)
+    corners, info = None, {"source": None}
+    if det and det["score"] >= 0.3:
+        corners, info = det["corners"], {"source": "detect", "score": det["score"], "area": det["area"]}
+    else:
+        hint = (side.get("meta") or {}).get("corners")
+        try:
+            pts = json.loads(hint) if isinstance(hint, str) else None
+        except ValueError:
+            pts = None
+        if pts and len(pts) == 4:
+            corners, info = [[x * w, y * h] for x, y in pts], {"source": "hint"}
+    if corners is None:
+        return None, info
+    out = os.path.join(DATA, "crops", os.path.basename(path))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    cv2.imwrite(out, detect.warp(img, corners, long_side=1568), [cv2.IMWRITE_JPEG_QUALITY, 92])
+    return out, info
+
+
+def read_one(client, path, side, profile_text, effort, crop=True):
     when = side.get("iso") or datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).isoformat()
     text = "Photo taken %s (capture date, for resolving relative dates). Transcribe the post-it." % when
+    cropped, crop_info = crop_note(path, side) if crop else (None, {"source": None})
+    if cropped:
+        text = text.replace("Photo taken", "Photo (cropped and straightened to the note) taken")
+        path = cropped
     if profile_text:
         text = profile_text + "\n\n" + text
     t0 = time.time()
@@ -76,7 +111,7 @@ def read_one(client, path, side, profile_text, effort):
             {"type": "text", "text": text},
         ]}],
     )
-    out = {"model": resp.model, "stop_reason": resp.stop_reason, "seconds": round(time.time() - t0, 1),
+    out = {"crop": crop_info, "model": resp.model, "stop_reason": resp.stop_reason, "seconds": round(time.time() - t0, 1),
            "usage": {"in": resp.usage.input_tokens, "out": resp.usage.output_tokens}}
     if resp.stop_reason == "refusal" or resp.parsed_output is None:
         out.update(ok=False, error="model returned %s" % resp.stop_reason)
@@ -94,6 +129,7 @@ def main():
     ap.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--redo", action="store_true", help="process photos that already have a result for this arm")
     ap.add_argument("--labelled-only", action="store_true", help="only photos that have a label (for evaluation)")
+    ap.add_argument("--no-crop", action="store_true", help="send the whole photo instead of the detected note")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--print", action="store_true", help="print each transcription")
     a = ap.parse_args()
@@ -123,7 +159,7 @@ def main():
         if a.arm == "personal":
             prof = style.as_prompt(style.build(labels, results, exclude=name))   # held out: never its own label
         try:
-            r = read_one(client, path, side, prof, a.effort)
+            r = read_one(client, path, side, prof, a.effort, crop=not a.no_crop)
         except anthropic.RateLimitError as e:
             print("rate limited, stopping: %s" % e)
             break

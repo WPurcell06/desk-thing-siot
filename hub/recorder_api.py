@@ -10,6 +10,7 @@ recorder owns the XIAO. Nothing here can write to the sensors or the files.
 Camera (the one exception to read-only: it asks the recorder, which owns the XIAO, to use the camera). The camera is
 off unless one of these needs it, and switches itself off afterwards.
     POST /api/cam/snap?tag=postit&servo=512   full-res still; waits for it (~3-6 s) and returns its sidecar JSON
+                                              (servo, position, note, trigger, corners are stored in its meta)
     POST /api/cam/preview?on=1|0              live QVGA preview for aiming; stops itself 20 s after the last frame fetch
     GET  /api/cam/frame.jpg                   latest live frame (keeps the preview alive)
     GET  /api/cam/status                      state, counters, last error
@@ -266,9 +267,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(503, {"error": "no camera in this recorder"})
             if u.path == "/api/cam/snap":
                 meta = {}
-                for k in ("servo", "position", "note"):
+                for k in ("servo", "position", "note", "trigger", "corners"):
                     if k in q:
-                        v = q[k][0][:80]
+                        v = q[k][0][:160]
                         meta[k] = int(v) if v.lstrip("-").isdigit() else v
                 r = cam.request_snap(q.get("tag", ["snap"])[0], meta)
                 return self._send(200 if r.get("ok") else 502, r)
