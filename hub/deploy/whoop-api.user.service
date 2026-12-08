@@ -1,0 +1,10 @@
+# Nightly WHOOP API pull (recovery/HRV, sleep, cycles, workouts, body) on the Pi, as a user service + timer.
+# Needs ~/.config/whoop-api.json from `python whoop_api.py auth ...` (run once on the Mac, then copy it over).
+[Unit]
+Description=WHOOP API pull to ~/bench-data/<run>/whoop_api/
+
+[Service]
+Type=oneshot
+Environment=PYTHONUNBUFFERED=1
+Environment=RUN_ID=week1
+ExecStart=/usr/bin/python3 %h/whoop-hr/whoop_api.py pull --run-id ${RUN_ID} --days 3
