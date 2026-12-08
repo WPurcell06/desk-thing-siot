@@ -35,6 +35,8 @@ API = "https://api.prod.whoop.com/developer"
 SCOPES = "offline read:recovery read:sleep read:cycles read:workout read:body_measurement read:profile"
 REDIRECT = "http://localhost:8787/callback"
 TOKEN_FILE = os.path.expanduser("~/.config/whoop-api.json")
+# WHOOP's edge rejects urllib's default "Python-urllib/x.y" agent with 403, so name the client.
+UA = "desk-hub-whoop/0.1 (+personal data logger)"
 KINDS = {"recovery": "/v2/recovery", "sleep": "/v2/activity/sleep", "cycle": "/v2/cycle",
          "workout": "/v2/activity/workout"}
 
@@ -55,9 +57,14 @@ def save_tokens(tok):
 
 def token_request(fields):
     data = urllib.parse.urlencode(fields).encode()
-    req = urllib.request.Request(TOKEN_URL, data=data, headers={"Content-Type": "application/x-www-form-urlencoded"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
+    req = urllib.request.Request(TOKEN_URL, data=data, headers={
+        "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json", "User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        body = e.read()[:500].decode("utf-8", "replace")
+        sys.exit("token request failed: HTTP %d %s" % (e.code, body))
 
 
 def store(tok, got):
@@ -116,7 +123,8 @@ def cmd_auth(a):
 def get(path, params=None):
     url = API + path + ("?" + urllib.parse.urlencode(params) if params else "")
     for attempt in range(5):
-        req = urllib.request.Request(url, headers={"Authorization": "Bearer " + access_token()})
+        req = urllib.request.Request(url, headers={"Authorization": "Bearer " + access_token(), "User-Agent": UA,
+                                                  "Accept": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 return json.load(r)
