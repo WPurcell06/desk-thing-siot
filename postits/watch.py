@@ -684,12 +684,12 @@ tick();
 
 # ---------------------------------------------------------------- tap labelling (spectrogram + "I tapped" marks)
 AUDIO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fingers", "audio")
-LABEL_KINDS = {"taps": "Double tap ON the note, press SPACE as you tap (one press per double tap)",
-               "single": "Single taps on the note, SPACE on each",
-               "desk": "Knock on the desk away from the note (no SPACE)",
-               "typing": "Type on the keyboard (no SPACE)",
-               "talk": "Talk, move things around, put a mug down (no SPACE)",
-               "quiet": "Just sit there (no SPACE)"}
+LABEL_KINDS = {"taps": "Double tap ON the note, mark as you tap (one mark per double tap)",
+               "single": "Single taps on the note, mark each one",
+               "desk": "Knock on the desk away from the note (no marks)",
+               "typing": "Type on the keyboard (no marks)",
+               "talk": "Talk, move things around, put a mug down (no marks)",
+               "quiet": "Just sit there (no marks)"}
 
 
 class Labeller:
@@ -795,8 +795,9 @@ button.rec{background:#4da3ff;color:#001;font-weight:600}button.stop{background:
 <h2>Tap labelling <span class=m id=st></span></h2>
 <div>Record a session: <span id=kinds></span><button class=stop id=stop>Stop recording</button></div>
 <div id=big>Not recording. Pick a session above. <span id=flash></span></div>
-<div class=m>SPACE = "I just tapped" (only in tap sessions). Top: loudness (log) with the device's knocks (orange) and taps (green) and your SPACE marks (white).
+<div class=m>Mark = "I just tapped" (only in tap sessions): a trackpad tap on the grey pad (silent) or SPACE. Top: loudness (log) with the device's knocks (orange) and taps (green) and your SPACE marks (white).
 Bottom: 8 bands, low at the bottom, 250 Hz to 8 kHz. Last 10 s. Nothing is recorded unless a session is running; raw audio never leaves the device.</div>
+<div id=pad style="height:140px;background:#222;border-radius:12px;margin:8px 0;display:flex;align-items:center;justify-content:center;font-size:20px;color:#aaa;user-select:none;cursor:pointer">Silent mark: tap the trackpad (tap-to-click, no press) with the pointer here as you tap the note</div>
 <canvas id=env width=1600 height=200></canvas><canvas id=spec width=1600 height=240 style="margin-top:6px"></canvas>
 <div class=m id=sess style="margin-top:8px"></div>
 <script>
@@ -804,7 +805,9 @@ const $=q=>document.querySelector(q);const K=%s;
 $('#kinds').innerHTML=Object.keys(K).map(k=>`<button class=rec data-k=${k}>${k}</button>`).join('');
 document.querySelectorAll('button[data-k]').forEach(b=>b.onclick=()=>fetch('/label/rec?kind='+b.dataset.k));
 $('#stop').onclick=()=>fetch('/label/stop');
-document.onkeydown=e=>{if(e.code=='Space'){e.preventDefault();fetch('/label/mark');$('#flash').style.background='#fff';setTimeout(()=>$('#flash').style.background='#333',150)}};
+function mark(){fetch('/label/mark');$('#pad').style.background='#2a5';$('#flash').style.background='#fff';setTimeout(()=>{$('#flash').style.background='#333';$('#pad').style.background='#222'},150)}
+document.onkeydown=e=>{if(e.code=='Space'){e.preventDefault();mark()}};
+$('#pad').onpointerdown=e=>{e.preventDefault();mark()};
 let F=[],since=0,D={marks:[],events:[]};
 function col(v){const x=Math.max(0,Math.min(1,(v-40)/160));const l=Math.round(10+85*x);return `hsl(212,80%%,${l}%%)`}
 function draw(now){const e=$('#env'),g=e.getContext('2d'),W=e.width,H=e.height;g.clearRect(0,0,W,H);
