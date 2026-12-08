@@ -570,6 +570,10 @@ class Trial:
         self.run_id = time.strftime("%Y%m%d-%H%M%S")
 
     def start(self):
+        """Start the next trial, or, while one is open, close it now (space again cuts it short)."""
+        if self.cur is not None:
+            self.tick(time.time(), force=True)
+            return
         with self.lock:
             if self.cur is None and len(self.results) < len(self.plan):
                 self.cur = {"i": len(self.results), "kind": self.plan[len(self.results)], "start": time.time(), "events": []}
@@ -579,15 +583,15 @@ class Trial:
             if self.cur is not None:
                 self.cur["events"].append({"t": round(time.time() - self.cur["start"], 2), "kind": kind, "detail": detail})
 
-    def tick(self, now):
-        """Close the open trial when it has an answer or the window ran out."""
+    def tick(self, now, force=False):
+        """Close the open trial when it has an answer, the window ran out, or force (cut short by the user)."""
         with self.lock:
             c = self.cur
             if c is None:
                 return
             kinds = [e["kind"] for e in c["events"]]
             done = "fire_tap" in kinds or "rejected" in kinds or "gave_up" in kinds or "blocked" in kinds
-            if not done and now - c["start"] < TRIAL_WINDOW_S:
+            if not done and not force and now - c["start"] < TRIAL_WINDOW_S:
                 return
             expect = dict((k, e) for k, e, _ in TRIAL_KINDS)[c["kind"]]
             fired = "fire_tap" in kinds
@@ -641,7 +645,7 @@ button.sec{background:#333;color:#ddd}table{border-collapse:collapse;width:100%%
 <div class=wrap><div>
 <div class=box><div class=m>Next</div><div class=big id=next>…</div>
 <button id=go>Start (space)</button><button class=sec id=undo>Undo last</button><button class=sec id=new>New run</button>
-<div id=cur class=big style="color:#fb3"></div><div class=m>Press Start, then do it within %d s. No photos are taken during the trial.
+<div id=cur class=big style="color:#fb3"></div><div class=m>Press Start, then do it within %d s (space again ends it early). No photos are taken during the trial.
 Make sure the note shows READY and you are PRESENT before each one.</div></div>
 <div class=box id=summ></div>
 <div class=box><table><thead><tr><th>#</th><th>action</th><th>should fire</th><th>mic heard</th><th>camera</th><th>fired</th><th></th></tr></thead><tbody id=rows></tbody></table></div>
@@ -657,7 +661,7 @@ async function tick(once){
   try{const s=await (await fetch('/trial/state')).json();const S=s.summary;
     $('#run').textContent='run '+s.run+' · '+S.done+'/'+S.total;
     $('#next').textContent=s.next?s.next_text:'All done. Results are saved.';
-    $('#go').disabled=!s.next||!!s.cur;
+    $('#go').disabled=!s.next&&!s.cur;$('#go').textContent=s.cur?'Stop now (space)':'Start (space)';
     $('#cur').textContent=s.cur?('Now: '+s.cur.text+'  ('+Math.max(0,s.cur.left)+' s)'):'';
     $('#summ').innerHTML=`<span class=stat><b>${S.hits}/${S.positives}</b>real taps fired (${pct(S.hits,S.positives)})</span>
       <span class=stat><b>${S.false_fires}/${S.negatives}</b>false fires (${pct(S.false_fires,S.negatives)})</span>
