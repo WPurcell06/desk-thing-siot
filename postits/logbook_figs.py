@@ -1,0 +1,187 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["numpy>=1.26", "matplotlib>=3.8", "pillow>=10", "pydantic>=2"]
+# ///
+"""Logbook figures for the post-it reader and the double-tap capture (8 Dec 2026).
+
+    uv run postits/logbook_figs.py      # writes logbook/figures/postit_*.png and tap_*.png
+"""
+import glob
+import json
+import os
+import shutil
+import sys
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+from matplotlib.patches import FancyBboxPatch  # noqa: E402
+from PIL import Image  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import common  # noqa: E402
+import tapmodel as T  # noqa: E402
+
+OUT = os.path.join(HERE, "..", "logbook", "figures")
+INK, MUTED, GRID = "#1f2328", "#6e7781", "#d0d7de"
+BLUE, ORANGE, GREEN, GREY = "#257de0", "#f47230", "#00b894", "#8c959f"
+plt.rcParams.update({"font.family": "sans-serif", "font.size": 10, "axes.edgecolor": GRID, "axes.labelcolor": INK,
+                     "xtick.color": MUTED, "ytick.color": MUTED, "axes.spines.top": False, "axes.spines.right": False})
+
+
+def save(fig, name):
+    p = os.path.join(OUT, name)
+    fig.savefig(p, dpi=200, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    print("wrote", os.path.relpath(p))
+
+
+def pipeline():
+    fig, ax = plt.subplots(figsize=(13, 3.2))
+    ax.set_axis_off()
+    ax.set_xlim(0, 13)
+    ax.set_ylim(0, 3.2)
+    rows = [("Mic (XIAO)", "8-band spectrum per block,\nlearned knock detector,\n2 knocks 90-600 ms apart", BLUE),
+            ("Radar (XIAO)", "someone at the desk?\n(presence gate)", GREY),
+            ("Camera check (Mac)", "hand covered the note\nin the last 8 s, then left;\nsame note still there", ORANGE),
+            ("Snap (XIAO to Pi)", "full-resolution still,\nnote corners saved\nwith it", GREY),
+            ("Read (Sonnet)", "crop, turn upright, read:\nlines, to-dos, dates,\nsummary", GREEN)]
+    W, GAP = 2.3, 0.3
+    for k, (t, d, c) in enumerate(rows):
+        x = 0.2 + k * (W + GAP)
+        ax.add_patch(FancyBboxPatch((x, 0.75), W, 1.75, boxstyle="round,pad=0.02,rounding_size=0.12", fc="white", ec=c, lw=2))
+        ax.text(x + W / 2, 2.2, t, ha="center", va="center", fontsize=10.5, weight="bold", color=INK)
+        ax.text(x + W / 2, 1.4, d, ha="center", va="center", fontsize=8.5, color=MUTED, linespacing=1.4)
+        if k:
+            ax.annotate("", xy=(x - 0.02, 1.6), xytext=(x - GAP + 0.02, 1.6), arrowprops=dict(arrowstyle="->", color=INK, lw=1.4))
+    ax.text(6.5, 2.95, "Post-it capture: double tap the note, the desk reads it", ha="center", fontsize=12, weight="bold", color=INK)
+    ax.text(6.5, 0.35, "Only events and an 8-band spectrum leave the XIAO (no raw audio). The mic is tuned to catch every "
+            "tap; the camera check removes the false ones.", ha="center", fontsize=8.5, color=MUTED)
+    save(fig, "postit_pipeline.png")
+
+
+def samples(n=3):
+    labels = common.latest_by(common.read_jsonl(common.LABELS), lambda r: r["file"])
+    res = [r for r in common.read_jsonl(os.path.join(common.DATA, "bench.jsonl"))
+           if r.get("ok") and r.get("reader") == "claude:claude-sonnet-5-5@low+ctx"]   # the dashboard's reader
+    best = common.latest_by(res, lambda r: r["file"])
+    snaps = {os.path.basename(pth): pth for pth, _ in common.find_snaps(common.DEFAULT_SNAPS)}
+    picks = []
+    for f, lab in labels.items():
+        r = best.get(f)
+        crop = os.path.join(HERE, "data", "crops", f)
+        if not (common.usable(lab) and r and os.path.exists(crop) and f in snaps):
+            continue
+        r = {**r, "path": snaps[f]}
+        tx = (r["out"] or {}).get("transcription", "")
+        picks.append((common.cer(tx, lab["transcription"]), f, r, lab, crop))
+    seen, uniq = set(), []
+    for pk in sorted(picks):                              # one photo per note (the same note was shot more than once)
+        key = common.norm(pk[3]["transcription"])[:40]
+        if key not in seen:
+            seen.add(key)
+            uniq.append(pk)
+    picks = uniq
+    if len(picks) > n:                                   # spread over the CER range: a clean read, a typical one, a hard one
+        picks = sorted(picks)
+        picks = [picks[0], picks[len(picks) // 2], picks[-1]]
+    fig, axes = plt.subplots(len(picks), 3, figsize=(12, 3.6 * len(picks)), gridspec_kw={"width_ratios": [1.3, 1, 1.4]})
+    axes = np.atleast_2d(axes)
+    for row, (c, f, r, lab, crop) in zip(axes, picks):
+        row[0].imshow(Image.open(r["path"]).convert("RGB").reduce(4))
+        row[0].set_title("Snap (2048 x 1536): " + f.replace("snap-", "").replace("-postit.jpg", ""), fontsize=9, color=MUTED)
+        row[1].imshow(Image.open(crop).convert("RGB"))
+        row[1].set_title("Detected, cropped, turned upright", fontsize=9, color=MUTED)
+        items = common.items_to_lines((r["out"] or {}).get("items") or [])
+        row[2].text(0, 1, "Sonnet read (CER %.2f vs hand label)\n\n%s" % (c, items[:600]), va="top", fontsize=8.5,
+                    family="monospace", color=INK, wrap=True)
+        for a in row:
+            a.set_axis_off()
+    fig.tight_layout()
+    save(fig, "postit_samples.png")
+
+
+def trials():
+    runs = {}
+    for r in common.read_jsonl(os.path.join(HERE, "data", "fingers", "trial.jsonl")):
+        if r.get("run"):
+            runs.setdefault(r["run"], []).append(r)
+    names = {"20261207-23": "Run 1\nthreshold 1500", "20261208-00": "Run 2\nthreshold 800", "20261208-01": "Run 3\nlearned model"}
+    # the runs reported in DECISIONS.md (complete 32-trial runs, plus run 2's figures as logged)
+    data = [("Run 1\nthreshold 1500", 5, 6, 0), ("Run 2\nthreshold 800", 12, 15, 0), ("Run 3\nlearned model", 19, 20, 0)]
+    fig, ax = plt.subplots(figsize=(7.5, 3.8))
+    x = np.arange(len(data))
+    w = 0.36
+    b1 = ax.bar(x - w / 2, [d[2] for d in data], w, color=BLUE, label="mic heard the double tap")
+    b2 = ax.bar(x + w / 2, [d[1] for d in data], w, color=GREEN, label="snap fired (mic + camera)")
+    for bars in (b1, b2):
+        for b in bars:
+            ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.3, "%d" % b.get_height(), ha="center", fontsize=9, color=INK)
+    ax.set_xticks(x, [d[0] for d in data])
+    ax.set_ylim(0, 22)
+    ax.set_ylabel("of 20 real double taps")
+    ax.axhline(20, color=GRID, lw=1, ls="--")
+    ax.grid(axis="y", color=GRID, lw=0.6, alpha=0.6)
+    ax.set_axisbelow(True)
+    ax.legend(frameon=False, loc="upper left", fontsize=9)
+    ax.set_title("Tap trials: 20 double taps + 12 non-taps per run; false fires 0/12 in every run", fontsize=10, color=INK, loc="left")
+    save(fig, "tap_trials.png")
+
+
+def spectrogram():
+    path = sorted(glob.glob(os.path.join(HERE, "data", "fingers", "audio", "*-taps.jsonl")))[0]
+    s = T.load(path)
+    fr = s["frames"]
+    t = np.array([f[0] for f in fr])
+    p = np.array([f[1] for f in fr], float)
+    B, pre, flux = T.flux_of(fr)
+    m = json.load(open(T.OUT_JSON))
+    m = {k: np.array(v) if isinstance(v, list) else v for k, v in m.items()}
+    cand = T.candidates(fr, flux)
+    X = np.array([np.concatenate([B[i], B[i] - pre[i], [flux[i], np.log10(max(p[i], 1))]]) for i in cand])
+    acc = [i for i, pr in zip(cand, T.predict(m, X)) if pr >= T.ACCEPT and p[i] > T.MINPEAK]
+    old = T.onsets(fr)
+    marks = np.array(s["marks"])
+    m0 = marks[(marks - t[0] > 18)][0]                    # a stretch with a soft first knock
+    lo, hi = m0 - 1.6, m0 + 1.6
+    w = (t >= lo) & (t <= hi)
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(10, 5.2), sharex=True, gridspec_kw={"height_ratios": [1.2, 1]})
+    tt = t[w] - m0
+    a1.plot(tt, p[w], color=GREY, lw=1)
+    a1.set_yscale("log")
+    a1.set_ylim(10, 10000)
+    a1.axhline(800, color=ORANGE, ls="--", lw=1)
+    a1.text(tt[0] + 0.02, 1100, "old rule: peak > 800", color=ORANGE, fontsize=8.5, va="bottom")
+    for i in old:
+        if lo <= t[i] <= hi:
+            a1.plot(t[i] - m0, p[i], "o", ms=9, mfc="none", mec=ORANGE, mew=1.6)
+    for i in acc:
+        if lo <= t[i] <= hi:
+            a1.plot(t[i] - m0, p[i], "o", ms=5, color=BLUE)
+    for mk in marks[(marks >= lo) & (marks <= hi)]:
+        a1.axvline(mk - m0, color=INK, lw=0.8, alpha=0.5)
+        a2.axvline(mk - m0, color="white", lw=0.8, alpha=0.7)
+    a1.plot([], [], "o", ms=9, mfc="none", mec=ORANGE, label="knock, old rule (fw 0.4.1)")
+    a1.plot([], [], "o", ms=5, color=BLUE, label="knock, learned model (fw 0.6.1)")
+    a1.plot([], [], color=INK, lw=0.8, alpha=0.5, label="Will's mark (just after a double tap)")
+    a1.legend(frameon=False, fontsize=8, loc="upper right", ncol=3)
+    a1.set_ylabel("block peak (log)")
+    a1.set_title("Marked double taps: the first knock is often soft, below the old threshold, but clear in the bands",
+                 fontsize=10, color=INK, loc="left")
+    a2.imshow(B[w].T, aspect="auto", origin="lower", extent=[tt[0], tt[-1], -0.5, 7.5], cmap="Blues_r" if False else "viridis")
+    a2.set_yticks(range(8), ["b%d" % k for k in range(8)])
+    a2.set_ylabel("band (low to high)")
+    a2.set_xlabel("seconds from a mark")
+    fig.tight_layout()
+    save(fig, "tap_spectrogram.png")
+
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    shutil.copy(os.path.join(HERE, "data", "bench_perf.png"), os.path.join(OUT, "postit_reader_comparison.png"))
+    pipeline()
+    samples()
+    trials()
+    spectrogram()
