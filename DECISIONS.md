@@ -88,3 +88,5 @@
   more taps needed for a proper distribution. Result files are copied from git-ignored postits/data/ into tracked
   postits/results/ by postits/export_results.py (no photos, no raw audio). Reads currently stop at the Mac dashboard:
   nothing sends them to the kiosk or a phone yet.
+- 2026-12-08 TODO (user, after the ML and heavy work): show the latest post-it read on the kiosk's Post-it page
+  (dashboard sends the read to the Pi recorder, the kiosk page shows it; needs a kiosk deploy and restart). No iOS app yet.
