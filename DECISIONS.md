@@ -68,11 +68,14 @@
   (silent trackpad tap; the space bar was audible to the mic, so the first two sessions were set aside in audio-space/).
 - Finding: with fw 0.4.1's onset rule (peak > 800) both knocks were heard on only 21 of 52 marked double taps. The first
   knock is usually soft (peak ~300) but clear in the low bands. A filter behind that rule could only remove knocks.
-- fw 0.5.1 counts blocks: the PDM mic delivers a steady ~103 blocks/s (effective ~8 kHz), no audio dropped. Bigger I2S
-  DMA buffer kept anyway. The band edges are therefore ~half the nominal frequencies.
+- fw 0.5.1 counts blocks: the PDM mic delivers a steady ~103 blocks/s (effective ~8 kHz), no audio dropped. Its bigger
+  I2S DMA buffer (setBufferSize 1024) made the mic read silence, unnoticed until trial 3 heard nothing; removed in 0.6.1. The band edges are therefore ~half the nominal frequencies.
 - v2 model (postits/tapmodel.py): candidates are local maxima of spectral flux (band rises over blocks i-6..i-3, floor
   80, 60 ms apart), logistic regression on 18 features (bands, bands minus pre-mean, flux, log peak), accept p >= 0.5
   and peak > 150. Held-out (taps session split by time): both knocks heard on 40 of 52 (vs 21); false double taps in
   75 s of desk/typing/talk/quiet 19 (vs 5). Chosen: the mic aims for recall, the camera check gives precision (0 false
   fires in trials). The peak gate was added after the first flash took silence (peak ~25) as knocks.
 - `mic model off` returns to the onset rule; `mic accept`, `mic floor F [minpeak]` tune it live.
+- fw 0.6.1 live check (01:10): 11 of ~13 double taps detected, soft first knocks (peak 280-540) accepted, no false knocks
+  between taps. Final model trained on single-tap marks (one per knock) plus double taps; on doubles a model trained
+  without them heard both knocks on 36 of 52 (old rule 21).
