@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["numpy>=1.26", "matplotlib>=3.8", "pillow>=10", "pydantic>=2"]
+# dependencies = ["numpy>=1.26", "matplotlib>=3.8", "pillow>=10", "pydantic>=2", "opencv-python-headless>=4.9", "mediapipe>=0.10"]
 # ///
 """Logbook figures for the post-it reader and the double-tap capture (8 Dec 2026).
 
@@ -178,10 +178,62 @@ def spectrogram():
     save(fig, "tap_spectrogram.png")
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and len(sys.argv) == 1:
     os.makedirs(OUT, exist_ok=True)
     shutil.copy(os.path.join(HERE, "data", "bench_perf.png"), os.path.join(OUT, "postit_reader_comparison.png"))
     pipeline()
     samples()
     trials()
     spectrogram()
+
+
+def hand_frames(clip=None):
+    """The camera check on a real tap clip: what the watcher sees before, during and after the tap."""
+    import types
+    import cv2
+    import detect
+    import watch
+    clips = sorted(glob.glob(os.path.join(HERE, "data", "fingers", "taps", "*-accepted")))
+    clip = clip or clips[-1]
+    files = sorted(glob.glob(os.path.join(clip, "*.jpg")))
+    imgs = [cv2.imread(f) for f in files]
+    ts = np.array([int(os.path.basename(f)[:-4]) / 1000 for f in files])
+    det = detect.find(imgs[0])
+    if not det:
+        return None
+    bg = cv2.GaussianBlur(imgs[0], (7, 7), 0)
+    mem = det["corners"]
+    over = np.array([watch.fg_over_note(im, bg, mem) for im in imgs])
+    k_cov = int(np.argmax(over))
+    k_after = len(imgs) - 1
+    picks = [(0, "ready", "1. Note found and remembered"), (k_cov, "covering", "2. Hand over the note (tap tap)"),
+             (k_after, "revealed", "3. Hand gone, same note: snap")]
+    fig = plt.figure(figsize=(13, 5.6))
+    gs = fig.add_gridspec(2, 3, height_ratios=[3, 1.1], hspace=0.12, wspace=0.04)
+    for col, (k, state, title) in enumerate(picks):
+        ncr = types.SimpleNamespace(mem=mem, info={"coverage": None, "same": 1.0, "moved": 0, "for": ts[k] - ts[0]})
+        out = watch.annotate(imgs[k], det if k == 0 else None, ncr, state, bg)
+        ax = fig.add_subplot(gs[0, col])
+        ax.imshow(cv2.cvtColor(out, cv2.COLOR_BGR2RGB))
+        ax.set_title("%s\nhand over the note: %.0f%%" % (title, 100 * over[k]), fontsize=9.5, color=INK)
+        ax.set_axis_off()
+    ax = fig.add_subplot(gs[1, :])
+    ax.plot(ts - ts[0], 100 * over, color=ORANGE, lw=1.8, marker="o", ms=3)
+    ax.axhline(100 * 0.10, color=MUTED, ls="--", lw=1)
+    ax.text(0.05, 11, "hand-shape evidence needs 10%", fontsize=8, color=MUTED, va="bottom")
+    for k, _, _ in picks:
+        ax.axvline(ts[k] - ts[0], color=GRID, lw=1)
+    ax.set_ylabel("% of note\ncovered", fontsize=9)
+    ax.set_xlabel("seconds into the saved clip (" + os.path.basename(clip) + ")", fontsize=9)
+    ax.grid(axis="y", color=GRID, lw=0.6, alpha=0.6)
+    fig.suptitle("Camera check on a real double tap: red = differs from the empty desk (hand), yellow dashed = remembered note",
+                 fontsize=10.5, color=INK, x=0.5, y=0.97)
+    save(fig, "tap_hand_view.png")
+    return clip
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "hand":
+        hand_frames(sys.argv[2] if len(sys.argv) > 2 else None)
+    elif len(sys.argv) == 1:
+        hand_frames()
