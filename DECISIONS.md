@@ -79,3 +79,7 @@
 - fw 0.6.1 live check (01:10): 11 of ~13 double taps detected, soft first knocks (peak 280-540) accepted, no false knocks
   between taps. Final model trained on single-tap marks (one per knock) plus double taps; on doubles a model trained
   without them heard both knocks on 36 of 52 (old rule 21).
+- Trial 3 (run 20261208-010954, fw 0.6.1 learned detector, 32 trials): double taps fired 19/20 (run 1: 5/20, run 2:
+  12/20), mic heard 20/20, camera confirmed 20/20 of those, false fires 0/12. The mic heard a "double tap" on 7 of the
+  12 non-tap trials (desk knocks, typing) and the camera rejected every one: the split of jobs (mic for recall, camera
+  for precision) works as intended.
