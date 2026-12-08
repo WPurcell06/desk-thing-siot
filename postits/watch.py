@@ -367,7 +367,7 @@ class Presence:
 
 def fg_over_note(img, bg, mem):
     """Share of the remembered note's outline where the picture differs from the background (a finger, a hand)."""
-    if bg is None or mem is None:
+    if bg is None or mem is None or bg.shape != img.shape:      # a frame of another size (e.g. right after a snap)
         return 0.0
     d = cv2.absdiff(cv2.GaussianBlur(img, (7, 7), 0), bg).max(axis=2) > 40
     m = NoteCoverReveal._poly_mask(img.shape, mem) > 0
