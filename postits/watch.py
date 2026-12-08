@@ -572,7 +572,8 @@ class Trial:
     def start(self):
         """Start the next trial, or, while one is open, close it now (space again cuts it short)."""
         if self.cur is not None:
-            self.tick(time.time(), force=True)
+            with self.lock:                                 # don't cut a decision off: close once the tap check settles
+                self.cur.setdefault("stop_at", time.time())
             return
         with self.lock:
             if self.cur is None and len(self.results) < len(self.plan):
@@ -583,15 +584,17 @@ class Trial:
             if self.cur is not None:
                 self.cur["events"].append({"t": round(time.time() - self.cur["start"], 2), "kind": kind, "detail": detail})
 
-    def tick(self, now, force=False):
-        """Close the open trial when it has an answer, the window ran out, or force (cut short by the user)."""
+    def tick(self, now, busy=False):
+        """Close the open trial when it has an answer, the window ran out, or the user pressed Stop and the tap check has
+        settled (1.5 s for a late tap event to arrive, and no tap still being checked or waiting for the hand to go)."""
         with self.lock:
             c = self.cur
             if c is None:
                 return
             kinds = [e["kind"] for e in c["events"]]
             done = "fire_tap" in kinds or "rejected" in kinds or "gave_up" in kinds or "blocked" in kinds
-            if not done and not force and now - c["start"] < TRIAL_WINDOW_S:
+            stopped = c.get("stop_at") is not None and now - c["stop_at"] >= 1.5 and not busy
+            if not done and not stopped and now - c["start"] < TRIAL_WINDOW_S + (6 if busy else 0):
                 return
             expect = dict((k, e) for k, e, _ in TRIAL_KINDS)[c["kind"]]
             fired = "fire_tap" in kinds
@@ -661,7 +664,7 @@ async function tick(once){
   try{const s=await (await fetch('/trial/state')).json();const S=s.summary;
     $('#run').textContent='run '+s.run+' · '+S.done+'/'+S.total;
     $('#next').textContent=s.next?s.next_text:'All done. Results are saved.';
-    $('#go').disabled=!s.next&&!s.cur;$('#go').textContent=s.cur?'Stop now (space)':'Start (space)';
+    $('#go').disabled=!s.next&&!s.cur;$('#go').textContent=s.cur?(s.cur.stop_at?'Finishing…':'Done, stop (space)'):'Start (space)';
     $('#cur').textContent=s.cur?('Now: '+s.cur.text+'  ('+Math.max(0,s.cur.left)+' s)'):'';
     $('#summ').innerHTML=`<span class=stat><b>${S.hits}/${S.positives}</b>real taps fired (${pct(S.hits,S.positives)})</span>
       <span class=stat><b>${S.false_fires}/${S.negatives}</b>false fires (${pct(S.false_fires,S.negatives)})</span>
@@ -962,7 +965,7 @@ def main():
             if trigger and view:
                 view.trial.event("fire_" + trigger)
             if view:
-                view.trial.tick(now)
+                view.trial.tick(now, busy=tg.cand is not None or tg.pending is not None)
             if trigger and in_trial:
                 print("  (tap trial running: no photo)")
             if trigger and not a.dry_run and not in_trial:
