@@ -103,6 +103,13 @@ def samples(n=3):
     save(fig, "postit_samples.png")
 
 
+def wilson(k, n, z=1.96):
+    """95% Wilson score interval for k successes out of n, as fractions."""
+    p, d = k / n, 1 + z * z / n
+    c, h = (p + z * z / (2 * n)) / d, z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return max(0.0, c - h), min(1.0, c + h)
+
+
 def trials():
     runs = {}
     for r in common.read_jsonl(os.path.join(HERE, "data", "fingers", "trial.jsonl")):
@@ -114,11 +121,15 @@ def trials():
     fig, ax = plt.subplots(figsize=(7.5, 3.8))
     x = np.arange(len(data))
     w = 0.36
-    b1 = ax.bar(x - w / 2, [d[2] for d in data], w, color=BLUE, label="mic heard the double tap")
-    b2 = ax.bar(x + w / 2, [d[1] for d in data], w, color=GREEN, label="snap fired (mic + camera)")
-    for bars in (b1, b2):
-        for b in bars:
-            ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.3, "%d" % b.get_height(), ha="center", fontsize=9, color=INK)
+    for off, col, colr, lab in ((-w / 2, 2, BLUE, "mic heard the double tap"), (w / 2, 1, GREEN, "snap fired (mic + camera)")):
+        ks = [d[col] for d in data]
+        ci = [wilson(k, 20) for k in ks]
+        bars = ax.bar(x + off, ks, w * 0.94, color=colr, label=lab)
+        ax.errorbar(x + off, ks, yerr=[[k - 20 * lo for k, (lo, hi) in zip(ks, ci)], [20 * hi - k for k, (lo, hi) in zip(ks, ci)]],
+                    fmt="none", ecolor=INK, elinewidth=1, capsize=3)
+        for b, k, (lo, hi) in zip(bars, ks, ci):
+            ax.text(b.get_x() + b.get_width() / 2, 0.6, "%d\n%.0f-%.0f%%" % (k, 100 * lo, 100 * hi), ha="center",
+                    fontsize=7.5, color="white", weight="bold")
     ax.set_xticks(x, [d[0] for d in data])
     ax.set_ylim(0, 22)
     ax.set_ylabel("of 20 real double taps")
@@ -126,7 +137,7 @@ def trials():
     ax.grid(axis="y", color=GRID, lw=0.6, alpha=0.6)
     ax.set_axisbelow(True)
     ax.legend(frameon=False, loc="upper left", fontsize=9)
-    ax.set_title("Tap trials: 20 double taps + 12 non-taps per run; false fires 0/12 in every run", fontsize=10, color=INK, loc="left")
+    ax.set_title("Tap trials: 20 double taps + 12 non-taps per run (bars: 95% Wilson interval).\nFalse fires 0/12 in every run (95% CI 0-24% each; 0/36 pooled, 0-10%)", fontsize=10, color=INK, loc="left")
     save(fig, "tap_trials.png")
 
 

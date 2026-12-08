@@ -83,3 +83,8 @@
   12/20), mic heard 20/20, camera confirmed 20/20 of those, false fires 0/12. The mic heard a "double tap" on 7 of the
   12 non-tap trials (desk knocks, typing) and the camera rejected every one: the split of jobs (mic for recall, camera
   for precision) works as intended.
+- 8 Dec 01:35: review gaps. Trial numbers now carry 95% Wilson intervals (run 3: fired 19/20, 76-99%; false 0/12, 0-24%;
+  0/36 pooled, 0-10%). End-to-end timing from the 4 tap-triggered Sonnet reads so far: tap to read 7.3-10.5 s (median 8.1);
+  more taps needed for a proper distribution. Result files are copied from git-ignored postits/data/ into tracked
+  postits/results/ by postits/export_results.py (no photos, no raw audio). Reads currently stop at the Mac dashboard:
+  nothing sends them to the kiosk or a phone yet.

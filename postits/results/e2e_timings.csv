@@ -1,0 +1,9 @@
+snap,reader,tap_to_snap_s,snap_to_read_logged_s,read_call_s,tap_to_read_s
+snap-20261207-230123-postit.jpg,ollama:qwen2.5vl:7b,,21.86,19.0,
+snap-20261207-230646-postit.jpg,ollama:qwen2.5vl:7b,,25.86,20.8,
+snap-20261207-231556-postit.jpg,ollama:qwen2.5vl:7b,,20.89,18.4,
+snap-20261207-231641-postit.jpg,ollama:qwen2.5vl:7b,,22.17,19.3,
+snap-20261208-001635-postit.jpg,claude-sonnet-5-5,3.93,6.57,2.5,10.5
+snap-20261208-001647-postit.jpg,claude-sonnet-5-5,4.03,3.25,2.0,7.28
+snap-20261208-005132-postit.jpg,claude-sonnet-5-5,5.84,2.88,3.5,8.71
+snap-20261208-011602-postit.jpg,claude-sonnet-5-5,3.84,3.66,2.5,7.5
