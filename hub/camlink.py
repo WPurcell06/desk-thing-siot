@@ -212,7 +212,7 @@ class Camera:
             with self.lock:
                 self.micstream.append({"t": m.get("t"), "p": m.get("p"), "b": m.get("b"), "at": now})
             return True
-        if isinstance(m, dict) and m.get("type") in ("tap", "knock", "mic"):
+        if isinstance(m, dict) and m.get("type") in ("tap", "knock", "mic", "cand"):   # cand: fw 0.6.0 debug, every model candidate
             with self.lock:
                 self.taps.append({**m, "at": now})
             if m.get("type") == "tap" and self.emit:

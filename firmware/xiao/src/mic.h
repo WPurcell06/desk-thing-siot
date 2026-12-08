@@ -150,8 +150,7 @@ static bool micSet(bool on) {
   if (on == micOn) return true;
   if (on) {
     I2S.setAllPins(-1, 42, 41, -1, -1);
-    I2S.setBufferSize(1024);   // fw 0.5.1: 1024-frame DMA buffers -> 8 KB ring (256 ms). The default 128 (32 ms) overflowed
-                               // whenever loop() was busy sending a camera frame, and about half the audio was lost.
+    // (fw 0.6.1) no setBufferSize(1024): with it the mic read only silence (8 Dec); the default buffer loses nothing
     if (!I2S.begin(PDM_MONO_MODE, 16000, 16)) {
       Serial.println("{\"type\":\"ack\",\"cmd\":\"mic\",\"ok\":false,\"msg\":\"I2S PDM start failed\"}");
       return false;
