@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["anthropic>=2.18", "pydantic>=2", "opencv-python-headless>=4.9", "numpy>=1.26"]
+# dependencies = ["anthropic>=2.18", "pydantic>=2", "opencv-python-headless>=4.9", "numpy>=1.26", "matplotlib>=3.8"]
 # ///
 """Benchmark several readers on the labelled post-its (experiment E7: which model reads and understands them best,
 and how fast). Every reader sees the same straightened crop, the same prompt and the same capture time; baseline arm
@@ -116,6 +116,15 @@ def table():
         row["out_tokens"] = round(statistics.mean(toks)) if toks else ""
         costs = [cost_usd(r.get("model") or reader, r.get("usage")) for r in ok]
         row["usd_per_note"] = round(statistics.mean(costs), 4) if costs else ""
+        # one quality number (0-1, higher better): reading (1 - CER), structure (item kinds), meaning (plan F1)
+        if row["cer"] != "" and row["kind_acc"] != "" and row["plan_f1"] != "":
+            row["quality"] = round((max(0.0, 1 - row["cer"]) + row["kind_acc"] + row["plan_f1"]) / 3, 3)
+        else:
+            row["quality"] = ""
+        row["usd_per_100"] = round(100 * row["usd_per_note"], 2) if row["usd_per_note"] != "" else ""
+        row["notes_per_min"] = round(60 / row["median_s"], 1) if row["median_s"] else ""
+        row["quality_per_usd100"] = (round(row["quality"] / row["usd_per_100"], 1) if row["quality"] != "" and row["usd_per_100"]
+                                     else ("free" if row["usd_per_100"] == 0 else ""))
         e = empty.get(reader, [])
         row["blank_ok"] = "%d/%d" % (sum(e), len(e)) if e else ""
         rows.append(row)
@@ -127,13 +136,63 @@ def table():
         w = csv.DictWriter(fh, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
-    cols = ["notes", "failed"] + KEYS + ["median_s", "out_tokens", "usd_per_note", "blank_ok"]
+    cols = ["notes", "failed"] + KEYS + ["median_s", "out_tokens", "usd_per_note", "blank_ok", "quality", "usd_per_100",
+                                         "notes_per_min", "quality_per_usd100"]
     print("%-38s" % "reader" + "".join("%11s" % c[:10] for c in cols))
     for r in rows:
         print("%-38s" % r["reader"][:38] + "".join("%11s" % r[c] for c in cols))
     print("lower is better for cer/wer/median_s; higher for the rest.  table:", out)
+    chart(rows)
     s = spend()
     print("Claude API spend logged on this machine: $%.2f total, $%.2f today, %d calls" % (s["total"], s["today"], s["calls"]))
+
+
+FAMILY = (("sonnet", "Sonnet", "#257de0"), ("haiku", "Haiku", "#f47230"), ("qwen", "Qwen 7B (local)", "#00b894"))
+
+
+def chart(rows):
+    """Quality against cost and against time per note: postits/data/bench_perf.png (for the report)."""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return
+    pts = []
+    for r in rows:
+        if r["quality"] == "" or not r["median_s"]:
+            continue
+        fam = next(((n, c) for k, n, c in FAMILY if k in r["reader"]), (r["reader"], "#666666"))
+        pts.append((fam[0], fam[1], r["reader"].endswith("+ctx"), r["quality"], r["usd_per_100"], r["median_s"]))
+    if not pts:
+        return
+    plt.rcParams.update({"font.family": "sans-serif", "font.size": 10, "axes.edgecolor": "#bbbbbb",
+                         "axes.labelcolor": "#333333", "xtick.color": "#555555", "ytick.color": "#555555"})
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
+    for ax, xi, xlabel in ((axes[0], 4, "Cost per 100 notes (USD)"), (axes[1], 5, "Median seconds per note")):
+        for name, col, ctx, q, usd, sec in pts:
+            x = (usd, sec)[xi - 4]
+            ax.scatter([x], [q], s=70, facecolor=col if ctx else "white", edgecolor=col, linewidth=2, zorder=3)
+            ax.annotate(name + (" + ctx" if ctx else ""), (x, q), xytext=(7, 4), textcoords="offset points",
+                        fontsize=9, color="#333333")
+        ax.set_xlabel(xlabel)
+        ax.grid(True, color="#eeeeee", linewidth=0.8)
+        ax.set_axisbelow(True)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+    axes[0].set_ylabel("Quality (0-1): mean of 1-CER, item kinds, plan F1")
+    axes[0].set_title("Quality vs cost", loc="left", fontsize=11)
+    axes[1].set_title("Quality vs speed (left is faster)", loc="left", fontsize=11)
+    from matplotlib.lines import Line2D
+    handles = [Line2D([], [], marker="o", linestyle="", markerfacecolor=c, markeredgecolor=c, markersize=8, label=n)
+               for _, n, c in FAMILY]
+    handles.append(Line2D([], [], marker="o", linestyle="", markerfacecolor="white", markeredgecolor="#666666",
+                          markersize=8, markeredgewidth=2, label="without context (filled = with)"))
+    fig.legend(handles=handles, loc="lower center", ncol=4, frameon=False, fontsize=9)
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
+    out = os.path.join(DATA, "bench_perf.png")
+    fig.savefig(out, dpi=200)
+    print("chart:", out)
 
 
 def main():
