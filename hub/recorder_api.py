@@ -14,6 +14,7 @@ off unless one of these needs it, and switches itself off afterwards.
     POST /api/cam/preview?on=1|0              live QVGA preview for aiming; stops itself 20 s after the last frame fetch
     GET  /api/cam/frame.jpg                   latest live frame (keeps the preview alive)
     GET  /api/cam/taps?since=T                mic events after T: {"type":"tap","n":2,...} double taps (fw 0.4.0)
+    GET  /api/cam/micstream?since=T           spectrogram lines after T (fw 0.5.0 `mic stream on`, for labelling)
     POST /api/cam/mic?cmd=debug%20on          send a `mic ...` command (debug on|off, thr P R, gap MIN MAX, ?)
     GET  /api/cam/status                      state, counters, last error
     GET  /api/cam/snaps?limit=50              newest saved stills (sidecars)
@@ -246,6 +247,9 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/cam/taps":
                 return self._send(200, {"now": time.time(), "mic": cam.mic,
                                         "events": cam.taps_since(float(q.get("since", ["0"])[0]))})
+            if u.path == "/api/cam/micstream":
+                return self._send(200, {"now": time.time(),
+                                        "lines": cam.micstream_since(float(q.get("since", ["0"])[0]))})
             if u.path == "/api/cam/snaps":
                 return self._send(200, {"snaps": cam.list_snaps(int(q.get("limit", ["50"])[0]))})
             if u.path.startswith("/api/cam/snaps/"):

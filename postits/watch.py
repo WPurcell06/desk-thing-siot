@@ -682,6 +682,149 @@ tick();
 </script>""" % TRIAL_WINDOW_S
 
 
+# ---------------------------------------------------------------- tap labelling (spectrogram + "I tapped" marks)
+AUDIO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fingers", "audio")
+LABEL_KINDS = {"taps": "Double tap ON the note, press SPACE as you tap (one press per double tap)",
+               "single": "Single taps on the note, SPACE on each",
+               "desk": "Knock on the desk away from the note (no SPACE)",
+               "typing": "Type on the keyboard (no SPACE)",
+               "talk": "Talk, move things around, put a mug down (no SPACE)",
+               "quiet": "Just sit there (no SPACE)"}
+
+
+class Labeller:
+    """Pulls the device's spectrogram stream while /label is open, keeps the last ~30 s for the page, and records
+    sessions (frames + your space presses + the device's own knock/tap events) to data/fingers/audio/."""
+
+    def __init__(self):
+        import threading
+        self.lock = threading.Lock()
+        self.frames = collections.deque(maxlen=6000)      # (t_local, peak, [8 bands])
+        self.marks = collections.deque(maxlen=200)
+        self.events = collections.deque(maxlen=200)       # device knock / tap
+        self.seen, self.since, self.renewed, self.on = 0.0, None, 0.0, False
+        self.rec = None                                    # {"kind", "start", "path", "fh", "n_marks", "n_frames"}
+
+    def wanted(self, now):
+        return now - self.seen < 5
+
+    def _write(self, obj):
+        if self.rec:
+            self.rec["fh"].write(json.dumps(obj) + "\n")
+
+    def add_lines(self, lines, offset):
+        with self.lock:
+            for ln in lines:
+                la = ln["at"] + offset
+                p, b = ln.get("p") or [], ln.get("b") or ""
+                for i in range(len(p)):
+                    t = la - (len(p) - 1 - i) * 0.005
+                    bands = [int(b[(i * 8 + k) * 2:(i * 8 + k) * 2 + 2], 16) for k in range(8)] if len(b) >= (i + 1) * 16 else []
+                    self.frames.append((round(t, 4), p[i], bands))
+                    if self.rec:
+                        self._write({"f": [round(t, 4), p[i], bands]})
+                        self.rec["n_frames"] += 1
+
+    def add_event(self, e, t):
+        with self.lock:
+            ev = {"t": round(t, 3), "type": e.get("type"), "peak": e.get("peak"), "gap_ms": e.get("gap_ms")}
+            self.events.append(ev)
+            if self.rec:
+                self._write({"ev": ev})
+
+    def mark(self):
+        t = time.time()
+        with self.lock:
+            self.marks.append(round(t, 3))
+            if self.rec:
+                self._write({"mark": round(t, 3)})
+                self.rec["n_marks"] += 1
+
+    def start(self, kind):
+        self.stop()
+        os.makedirs(AUDIO_DIR, exist_ok=True)
+        path = os.path.join(AUDIO_DIR, "%s-%s.jsonl" % (time.strftime("%Y%m%d-%H%M%S"), kind))
+        with self.lock:
+            self.rec = {"kind": kind, "start": time.time(), "path": path, "fh": open(path, "a"), "n_marks": 0, "n_frames": 0}
+            self._write({"session": kind, "start": self.rec["start"]})
+
+    def stop(self):
+        with self.lock:
+            if self.rec:
+                self._write({"end": time.time()})
+                self.rec["fh"].close()
+                self.rec = None
+
+    def data(self, since):
+        with self.lock:
+            fr = [f for f in self.frames if f[0] > since]
+            return {"now": time.time(), "frames": fr[-3000:], "marks": [m for m in self.marks if m > time.time() - 15],
+                    "events": [e for e in self.events if e["t"] > time.time() - 15], "on": self.on,
+                    "rec": {k: v for k, v in self.rec.items() if k != "fh"} if self.rec else None,
+                    "sessions": sorted(os.listdir(AUDIO_DIR))[-12:] if os.path.isdir(AUDIO_DIR) else []}
+
+    def poll(self, api, now):
+        """From the main loop: keep the stream on while the page is open, and pull new lines."""
+        want = self.wanted(now)
+        try:
+            if want and (not self.on or now - self.renewed > 20):
+                http(api + "/api/cam/mic?" + urllib.parse.urlencode({"cmd": "stream on"}), "POST", 3)
+                self.on, self.renewed = True, now
+            elif not want and self.on:
+                http(api + "/api/cam/mic?" + urllib.parse.urlencode({"cmd": "stream off"}), "POST", 3)
+                self.on = False
+                self.stop()
+            if self.on:
+                _, b = http(api + "/api/cam/micstream?since=%r" % (self.since if self.since is not None else 1e12), timeout=3)
+                j = json.loads(b)
+                lines = j.get("lines", [])
+                if self.since is None or not lines:
+                    self.since = max([self.since or j["now"]] + [ln["at"] for ln in lines])
+                else:
+                    self.since = max(ln["at"] for ln in lines)
+                self.add_lines(lines, now - j["now"])
+        except (urllib.error.URLError, OSError, ValueError, KeyError):
+            pass
+
+
+LABEL_HTML = """<!doctype html><meta charset=utf-8><title>Tap labelling</title>
+<style>body{font:14px system-ui;background:#111;color:#ddd;margin:16px}canvas{width:100%%;background:#000;border-radius:8px;display:block}
+button{font:14px system-ui;padding:8px 14px;border-radius:8px;border:0;background:#333;color:#ddd;cursor:pointer;margin:0 6px 6px 0}
+button.rec{background:#4da3ff;color:#001;font-weight:600}button.stop{background:#e44;color:#fff}.m{color:#888}
+#big{font-size:22px;font-weight:600;margin:8px 0}#flash{display:inline-block;width:18px;height:18px;border-radius:50%%;background:#333;vertical-align:middle;margin-left:8px}</style>
+<h2>Tap labelling <span class=m id=st></span></h2>
+<div>Record a session: <span id=kinds></span><button class=stop id=stop>Stop recording</button></div>
+<div id=big>Not recording. Pick a session above. <span id=flash></span></div>
+<div class=m>SPACE = "I just tapped" (only in tap sessions). Top: loudness (log) with the device's knocks (orange) and taps (green) and your SPACE marks (white).
+Bottom: 8 bands, low at the bottom, 250 Hz to 8 kHz. Last 10 s. Nothing is recorded unless a session is running; raw audio never leaves the device.</div>
+<canvas id=env width=1600 height=200></canvas><canvas id=spec width=1600 height=240 style="margin-top:6px"></canvas>
+<div class=m id=sess style="margin-top:8px"></div>
+<script>
+const $=q=>document.querySelector(q);const K=%s;
+$('#kinds').innerHTML=Object.keys(K).map(k=>`<button class=rec data-k=${k}>${k}</button>`).join('');
+document.querySelectorAll('button[data-k]').forEach(b=>b.onclick=()=>fetch('/label/rec?kind='+b.dataset.k));
+$('#stop').onclick=()=>fetch('/label/stop');
+document.onkeydown=e=>{if(e.code=='Space'){e.preventDefault();fetch('/label/mark');$('#flash').style.background='#fff';setTimeout(()=>$('#flash').style.background='#333',150)}};
+let F=[],since=0,D={marks:[],events:[]};
+function col(v){const x=Math.max(0,Math.min(1,(v-40)/160));const l=Math.round(10+85*x);return `hsl(212,80%%,${l}%%)`}
+function draw(now){const e=$('#env'),g=e.getContext('2d'),W=e.width,H=e.height;g.clearRect(0,0,W,H);
+  const x=t=>W*(1-(now-t)/10), y=p=>H-4-(H-8)*Math.min(1,Math.max(0,(Math.log10(Math.max(p,10))-1)/3.5));
+  g.strokeStyle='#4a8';g.lineWidth=2;g.beginPath();let first=true;for(const f of F){if(f[0]<now-10)continue;const X=x(f[0]),Y=y(f[1]);first?g.moveTo(X,Y):g.lineTo(X,Y);first=false}g.stroke();
+  for(const ev of D.events){g.fillStyle=ev.type=='tap'?'#3d6':'#fb3';g.fillRect(x(ev.t)-2,0,4,ev.type=='tap'?H:H/2)}
+  g.fillStyle='#fff';for(const m of D.marks){g.fillRect(x(m)-1,0,3,H)}
+  const s=$('#spec'),h=s.getContext('2d'),SW=s.width,SH=s.height;h.fillStyle='#000';h.fillRect(0,0,SW,SH);
+  const bw=Math.max(1,SW/2000+1);for(const f of F){if(f[0]<now-10||!f[2].length)continue;const X=x(f[0]);for(let b=0;b<8;b++){h.fillStyle=col(f[2][b]);h.fillRect(X,SH-(b+1)*SH/8,bw,SH/8)}}
+  h.fillStyle='#fff';for(const m of D.marks){h.fillRect(x(m)-1,0,2,SH)}}
+async function tick(){try{const d=await (await fetch('/label/data?since='+since)).json();D=d;
+  for(const f of d.frames)F.push(f);if(d.frames.length)since=d.frames[d.frames.length-1][0];F=F.filter(f=>f[0]>d.now-11);
+  $('#st').textContent=d.on?'· stream on':'· starting stream…';
+  $('#big').innerHTML=d.rec?`RECORDING <b>${d.rec.kind}</b>: ${K[d.rec.kind]} · ${Math.round(d.now-d.rec.start)} s · ${d.rec.n_marks} marks <span id=flash></span>`:'Not recording. Pick a session above. <span id=flash></span>';
+  $('#sess').textContent='saved sessions: '+d.sessions.join(', ');draw(d.now);}catch(e){}
+  setTimeout(tick,200)}
+tick();
+</script>"""
+
+
 class View:
     """A tiny local web page (default http://127.0.0.1:8793) with the annotated preview, the steps and a state log."""
 
@@ -691,6 +834,7 @@ class View:
         self.frame, self.state, self.log, self.pipe, self.mic = b"", "idle", [], None, None
         self.audio = collections.deque(maxlen=400)
         self.trial = Trial(TRIAL_LOG)
+        self.labeller = Labeller()
         view = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -700,6 +844,25 @@ class View:
             def do_GET(self):
                 if self.path.startswith("/frame.jpg"):
                     body, ct = view.frame, "image/jpeg"
+                elif self.path.startswith("/label/data"):
+                    view.labeller.seen = time.time()
+                    q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    body, ct = json.dumps(view.labeller.data(float(q.get("since", ["0"])[0]))).encode(), "application/json"
+                elif self.path.startswith("/label/mark"):
+                    view.labeller.mark()
+                    body, ct = b"{}", "application/json"
+                elif self.path.startswith("/label/rec"):
+                    q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    k = q.get("kind", [""])[0]
+                    if k in LABEL_KINDS:
+                        view.labeller.start(k)
+                    body, ct = b"{}", "application/json"
+                elif self.path.startswith("/label/stop"):
+                    view.labeller.stop()
+                    body, ct = b"{}", "application/json"
+                elif self.path.startswith("/label"):
+                    view.labeller.seen = time.time()
+                    body, ct = (LABEL_HTML % json.dumps(LABEL_KINDS)).encode(), "text/html; charset=utf-8"
                 elif self.path.startswith("/trial/state"):
                     body, ct = json.dumps(view.trial.state()).encode(), "application/json"
                 elif self.path.startswith("/trial/start"):
@@ -885,6 +1048,9 @@ def main():
                             for e in evs:
                                 fh.write(json.dumps(dict(e, local_t=round(e["at"] + (now - tj["now"]), 3))) + "\n")
                     for e in evs:
+                        if e.get("type") in ("knock", "tap"):
+                            view.labeller.add_event(e, e["at"] + (now - tj["now"]))
+                    for e in evs:
                         ta = e["at"] + (now - tj["now"])
                         view.audio.append({"t": ta, "type": e.get("type"), "max": e.get("max"), "bg": e.get("bg"),
                                            "peak": e.get("peak")})
@@ -930,6 +1096,8 @@ def main():
                 trigger = None                              # a tap is under way: let the tap decide (one photo, one cause)
                 if view:
                     view.note("cover/reveal held back: a tap is being checked")
+            if view:
+                view.labeller.poll(api, now)
             if view and use_tap:
                 view.pipe = tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now, hand_on)
             if trigger and not pres.present:                # someone must be at the desk for any photo

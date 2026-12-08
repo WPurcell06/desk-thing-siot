@@ -158,3 +158,10 @@ class TapTest(unittest.TestCase):
             cam.mic_command("snap")
         cam.tick(102.0)
         self.assertEqual(sent, ["mic debug on"])
+
+    def test_spectrogram_stream_is_buffered_apart_from_taps(self):
+        cam = camlink.Camera(tempfile.mkdtemp(), lambda *a: None, lambda *a, **k: None, lambda *a: None)
+        self.assertTrue(cam.on_message({"type": "ms", "t": 20, "p": [1, 2, 3, 4], "b": "00" * 32}, 10.0))
+        self.assertTrue(cam.on_message({"type": "ack", "cmd": "mic stream", "on": True}, 10.1))
+        self.assertEqual(len(cam.micstream_since(9.0)), 1)
+        self.assertEqual(cam.taps_since(0), [])

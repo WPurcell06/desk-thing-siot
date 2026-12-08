@@ -123,6 +123,7 @@ class Camera:
         self.stats = {"snaps": 0, "snap_fail": 0, "live_frames": 0, "last_snap": None, "last_error": None}
         self.taps = collections.deque(maxlen=200)   # mic events from fw 0.4.0: tap (double knock), knock/mic (debug)
         self.mic = None                             # last mic status line
+        self.micstream = collections.deque(maxlen=3000)   # fw 0.5.0 `mic stream`: 4 spectrogram frames per line, ~60 s
         self.cmds = queue.Queue()                   # device commands from API threads, sent by the loop
 
     # ---- API side (any thread)
@@ -142,6 +143,11 @@ class Camera:
         """Mic events received after `since` (recorder clock, seconds)."""
         with self.lock:
             return [e for e in self.taps if e["at"] > since]
+
+    def micstream_since(self, since):
+        """Spectrogram lines received after `since` (recorder clock)."""
+        with self.lock:
+            return [e for e in self.micstream if e["at"] > since]
 
     def mic_command(self, cmd):
         """Queue a `mic ...` command for the device (the loop sends it)."""
@@ -202,11 +208,17 @@ class Camera:
             elif kind == "snap_end" and self.parts and m[1] == self.parts[0]:
                 self._finish_snap(now, m[2], m[3])
             return True
+        if isinstance(m, dict) and m.get("type") == "ms":
+            with self.lock:
+                self.micstream.append({"t": m.get("t"), "p": m.get("p"), "b": m.get("b"), "at": now})
+            return True
         if isinstance(m, dict) and m.get("type") in ("tap", "knock", "mic"):
             with self.lock:
                 self.taps.append({**m, "at": now})
             if m.get("type") == "tap" and self.emit:
                 self.emit("camera", "tap", now, {k: v for k, v in m.items() if k != "type"})
+            return True
+        if isinstance(m, dict) and m.get("type") == "ack" and m.get("cmd") == "mic stream":
             return True
         if isinstance(m, dict) and m.get("type") == "mic_cfg" or (isinstance(m, dict) and m.get("type") == "ack" and "thr" in m):
             self.mic = m

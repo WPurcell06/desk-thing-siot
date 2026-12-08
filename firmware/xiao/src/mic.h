@@ -1,4 +1,4 @@
-// Knock detector on the XIAO ESP32S3 Sense's PDM microphone (fw 0.4.1): a double tap on a post-it on the desk.
+// Knock detector on the XIAO ESP32S3 Sense's PDM microphone (fw 0.5.0): a double tap on a post-it on the desk.
 //
 // The mic (on the camera board: CLK GPIO42, DATA GPIO41) is read at 16 kHz in 5 ms blocks. Per block: remove DC,
 // take the peak |sample|. A knock is the ONSET of a loud block: its peak is above an absolute floor (`thr`) and
@@ -9,7 +9,11 @@
 //   {"t":..,"type":"tap","n":2,"gap_ms":..,"peak":..,"bg":..}
 // Only the event leaves the device: no audio is stored or sent. With `mic debug on` every single knock is also
 // emitted ({"type":"knock",...}) and once a second {"type":"mic","bg":..,"max":..} so thresholds can be tuned.
-// Commands: mic on|off | mic? | mic debug on|off | mic thr <peak 100-30000> <ratio x10 15-200> | mic gap <min> <max>
+// Stream mode (fw 0.5.0, for labelling and training a tap model): `mic stream on` sends, for 60 s per command, a coarse
+// spectrogram: per 5 ms block the peak and 8 log-spaced band levels (64-point FFT, Hann, 250 Hz .. 8 kHz) as one byte
+// each, 4 blocks per line: {"type":"ms","t":<ms of the last block>,"p":[4 peaks],"b":"<64 hex chars>"}.
+// 8 bands at 200 Hz show knocks clearly but carry no intelligible speech; raw audio still never leaves the device.
+// Commands: mic on|off | mic? | mic debug on|off | mic stream on|off | mic thr <peak 100-30000> <ratio x10 15-200> | mic gap <min> <max>
 //           | mic rise <x10 12-100> <sep ms 20-300>
 #pragma once
 #include <I2S.h>
@@ -26,6 +30,59 @@ static uint16_t micFirstPeak = 0, micMaxSec = 0;
 static const int MIC_BLOCK = 80;        // 5 ms at 16 kHz
 static int16_t micBuf[MIC_BLOCK];
 static int micFill = 0;
+
+static uint32_t micStreamUntil = 0;
+static uint8_t micStreamBands[4][8];
+static uint16_t micStreamPeaks[4];
+static int micStreamN = 0;
+// 8 bands as FFT bin ranges [lo, hi) of a 64-point FFT at 16 kHz (250 Hz per bin)
+static const uint8_t MIC_BAND_LO[8] = {1, 2, 3, 5, 7, 10, 14, 20};
+static const uint8_t MIC_BAND_HI[8] = {2, 3, 5, 7, 10, 14, 20, 32};
+
+static void micFft64(float* re, float* im) {
+  for (int i = 1, j = 0; i < 64; i++) {                       // bit reversal
+    int bit = 32;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { float t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (int len = 2; len <= 64; len <<= 1) {
+    float a = -2.0f * PI / len, wr = cosf(a), wi = sinf(a);
+    for (int i = 0; i < 64; i += len) {
+      float cr = 1, ci = 0;
+      for (int k = 0; k < len / 2; k++) {
+        int u = i + k, v = i + k + len / 2;
+        float xr = re[v] * cr - im[v] * ci, xi = re[v] * ci + im[v] * cr;
+        re[v] = re[u] - xr; im[v] = im[u] - xi; re[u] += xr; im[u] += xi;
+        float nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+  }
+}
+
+static void micStreamBlock(uint32_t now, int32_t peak) {
+  static float re[64], im[64], hann[64];
+  static bool init = false;
+  if (!init) { for (int i = 0; i < 64; i++) hann[i] = 0.5f - 0.5f * cosf(2 * PI * i / 63); init = true; }
+  for (int i = 0; i < 64; i++) { re[i] = (micBuf[MIC_BLOCK - 64 + i] - micDc) * hann[i]; im[i] = 0; }
+  micFft64(re, im);
+  for (int b = 0; b < 8; b++) {
+    float e = 0;
+    for (int k = MIC_BAND_LO[b]; k < MIC_BAND_HI[b]; k++) e += re[k] * re[k] + im[k] * im[k];
+    e /= (MIC_BAND_HI[b] - MIC_BAND_LO[b]);
+    float db = 10.0f * log10f(e + 1.0f);                       // 0 .. ~170 dB-ish
+    micStreamBands[micStreamN][b] = (uint8_t)constrain((int)(db * 1.5f), 0, 255);
+  }
+  micStreamPeaks[micStreamN] = (uint16_t)min<int32_t>(peak, 65535);
+  if (++micStreamN == 4) {
+    char hex[65];
+    for (int f = 0; f < 4; f++) for (int b = 0; b < 8; b++) sprintf(hex + (f * 8 + b) * 2, "%02x", micStreamBands[f][b]);
+    hex[64] = 0;
+    Serial.printf("{\"type\":\"ms\",\"t\":%lu,\"p\":[%u,%u,%u,%u],\"b\":\"%s\"}\n", (unsigned long)now,
+                  micStreamPeaks[0], micStreamPeaks[1], micStreamPeaks[2], micStreamPeaks[3], hex);
+    micStreamN = 0;
+  }
+}
 
 static void micStatus(const char* type) {
   Serial.printf("{\"type\":\"%s\",\"on\":%s,\"debug\":%s,\"thr\":%u,\"ratio\":%.1f,\"gap_min\":%u,\"gap_max\":%u,"
@@ -72,6 +129,8 @@ static void micBlock(uint32_t now) {
     if (v > peak) peak = v;
   }
   if (peak > micMaxSec) micMaxSec = peak;
+  if (micStreamUntil && (int32_t)(micStreamUntil - now) > 0) micStreamBlock(now, peak);
+  else if (micStreamUntil) { micStreamUntil = 0; micStreamN = 0; }
   bool loud = peak > micThr && peak * 10 > micRatio10 * micBg;
   bool onset = loud && peak * 10 > (int32_t)micRise10 * micPrevPeak;   // a sudden jump, not the ringing after it
   if (onset && now - micLastKnock >= micSepMs) {
@@ -129,6 +188,10 @@ static bool micCommand(const String& lc) {
       micGapMax = b;
       micStatus("ack");
     } else Serial.println("{\"type\":\"error\",\"msg\":\"usage: mic gap <min ms> <max ms>\"}");
+  } else if (lc == "mic stream on" || lc == "mic stream off") {
+    micStreamUntil = lc == "mic stream on" ? millis() + 60000 : 0;   // renew within 60 s to keep it going
+    micStreamN = 0;
+    Serial.printf("{\"type\":\"ack\",\"cmd\":\"mic stream\",\"on\":%s}\n", micStreamUntil ? "true" : "false");
   } else if (lc.startsWith("mic rise ")) {
     int r = 0, d = 0;
     if (sscanf(lc.c_str() + 9, "%d %d", &r, &d) == 2 && r >= 12 && r <= 100 && d >= 20 && d <= 300) {
