@@ -64,7 +64,7 @@
 - 2026-12-08: Tap trial (postits/watch.py /trial, 20 real double taps + 12 non-taps: desk knocks, typing, single taps, hand rests; data/fingers/trial.jsonl). Run 1 (knock floor 1500): 5/20 taps fired, mic heard 6/20, camera confirmed 6/6, 0/12 false fires. Run 2 (floor 800): 12/20 fired, heard 15/20, camera 13/15, 0/12 false fires (4 non-taps heard as taps, all blocked by the camera). Misses: the second knock of a pair lost in the first one's ringing (0.4.0 re-armed only after 70 ms of quiet), the hand already over the note before the tap, and cover/reveal firing first. Fixes for run 3: fw 0.4.1 detects a knock by its onset (peak > 2x the previous 5 ms block, >= 60 ms after the last knock; `mic rise R10 SEP`); the camera's 'note clear before' look-back is 8 s instead of 4; cover/reveal is held back while a tap is heard or being checked. The tap's camera check uses the share of the note covered (MediaPipe found a hand in ~1 of 16 frames of this view).
 
 ## 8 Dec 2026, ~01:15: learned knock detector on the XIAO (fw 0.6.0, experiment E11)
-- Labelled audio: the /label page records the device's 8-band spectrogram (fw 0.5.0 `mic stream`) with Will's marks
+- Labelled audio: the /label page records the device's 8-band spectrogram (fw 0.5.0 `mic stream`) with the user's calibration marks
   (silent trackpad tap; the space bar was audible to the mic, so the first two sessions were set aside in audio-space/).
 - Finding: with fw 0.4.1's onset rule (peak > 800) both knocks were heard on only 21 of 52 marked double taps. The first
   knock is usually soft (peak ~300) but clear in the low bands. A filter behind that rule could only remove knocks.

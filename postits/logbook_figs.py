@@ -165,7 +165,7 @@ def spectrogram():
         a2.axvline(mk - m0, color="white", lw=0.8, alpha=0.7)
     a1.plot([], [], "o", ms=9, mfc="none", mec=ORANGE, label="knock, old rule (fw 0.4.1)")
     a1.plot([], [], "o", ms=5, color=BLUE, label="knock, learned model (fw 0.6.1)")
-    a1.plot([], [], color=INK, lw=0.8, alpha=0.5, label="Will's mark (just after a double tap)")
+    a1.plot([], [], color=INK, lw=0.8, alpha=0.5, label="user calibration mark (just after a double tap)")
     a1.legend(frameon=False, fontsize=8, loc="upper right", ncol=3)
     a1.set_ylabel("block peak (log)")
     a1.set_title("Marked double taps: the first knock is often soft, below the old threshold, but clear in the bands",

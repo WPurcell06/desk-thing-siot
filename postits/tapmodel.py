@@ -7,7 +7,7 @@
     uv run postits/tapmodel.py            # train, evaluate (leave one session out), write the firmware header
 
 Data: data/fingers/audio/<time>-<kind>.jsonl from the /label page of watch.py: the device's 8-band spectrogram every
-5 ms (fw 0.5.0 `mic stream`), the device's own knock/tap events, and Will's SPACE presses ("I just tapped").
+5 ms (fw 0.5.0 `mic stream`), the device's own knock/tap events, and the user's calibration marks ("I just tapped").
 Kinds: taps / single (positives near a SPACE press), desk / typing / talk / quiet (all negatives).
 
 1. Candidates (v2, fw 0.6.0): spectral flux = sum over the 8 bands of the rise above the mean of blocks i-6..i-3; a
