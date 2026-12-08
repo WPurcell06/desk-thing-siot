@@ -14,8 +14,10 @@ Kinds: taps / single (positives near a SPACE press), desk / typing / talk / quie
    candidate is a local maximum of flux at or above FLOOR, at least 60 ms after the previous candidate. v1 took the
    fw 0.4.1 onset rule's knocks, but that rule (absolute peak > 800) never saw the soft first knock of most double taps
    (8 Dec: both knocks heard on 21 of 52 marked double taps), so a model behind it could only remove, never add.
-2. Label: in a tap session a candidate from 0.75 s before to 0.15 s after a mark (the mark comes just after the second
-   knock) is a tap knock; one more than 1 s from every mark is not; the rest are left out. Other sessions: not.
+2. Label: single-tap sessions (one mark per knock, ~60 ms after it): a candidate 150 ms before to 20 ms after a mark
+   is a tap, one more than 200 ms from every mark is not. Double-tap sessions (one mark just after the second knock):
+   600 ms before to 50 ms after a mark is a tap, more than 1 s away is not. Others in between are left out. Other
+   sessions: not. The double-tap sessions are scored by a model trained without them.
 3. Features (all from the 8 band bytes and the block peak, so the device can compute them): the bands, the bands minus
    the pre-mean, the flux and log10(peak).
 4. Model: logistic regression (numpy, standardised features, L2), small enough to put in the firmware as a dot product.
@@ -101,8 +103,10 @@ def dataset(sessions):
         B, pre, flux = flux_of(fr)
         for i in candidates(fr, flux):
             t = fr[i][0]
-            if s["kind"] in POS_KINDS:
-                lab = 1 if any(-0.75 <= t - m <= 0.15 for m in s["marks"]) else 0 if all(abs(t - m) > 1 for m in s["marks"]) else None
+            if s["kind"] == "single":                       # one mark per knock, ~60 ms after it (8 Dec: 90% within 120 ms)
+                lab = 1 if any(-0.15 <= t - m <= 0.02 for m in s["marks"]) else 0 if all(abs(t - m) > 0.2 for m in s["marks"]) else None
+            elif s["kind"] in POS_KINDS:                     # double taps: one mark just after the second knock
+                lab = 1 if any(-0.6 <= t - m <= 0.05 for m in s["marks"]) else 0 if all(abs(t - m) > 1 for m in s["marks"]) else None
             else:
                 lab = 0
             if lab is None:
@@ -183,6 +187,10 @@ def main():
             prob[~tr] = 0.5
             continue
         prob[~tr] = predict(fit(X[tr], y[tr]), X[~tr])
+    tapsess = np.array([sessions[m[0]]["kind"] == "taps" for m in meta])
+    if tapsess.any() and (~tapsess).any():                   # the honest test: learn from single taps, test on double taps
+        prob[tapsess] = predict(fit(X[~tapsess], y[~tapsess]), X[tapsess])
+        print("double-tap sessions scored by a model trained only on the other sessions (single taps + negatives)")
     acc = (prob >= ACCEPT) & (10 ** X[:, -1] > MINPEAK)
     tp, fp, fn = int((acc & (y == 1)).sum()), int((acc & (y == 0)).sum()), int((~acc & (y == 1)).sum())
     print("per knock (held-out sessions): precision %.2f  recall %.2f  (tp %d, fp %d, fn %d)" % (
