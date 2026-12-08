@@ -9,7 +9,7 @@ The strap's Bluetooth broadcast carries heart rate only, so the overnight physio
 Records are written verbatim, one per line, to <data-dir>/<run_id>/whoop_api/<kind>.jsonl, de-duplicated by id
 (a re-scored record replaces the old line), so the nightly rsync to the Mac picks them up.
 
-  python whoop_api.py auth --client-id ... --client-secret ...   # once, on a machine with a browser
+  python whoop_api.py auth --client-id ...      # once (prompts for the secret), on a machine with a browser
   python whoop_api.py pull --days 3                               # nightly (systemd timer on the Pi)
   python whoop_api.py pull --since 2026-11-15                     # backfill
 
@@ -78,6 +78,9 @@ def access_token():
 
 
 def cmd_auth(a):
+    if not a.client_secret:
+        import getpass
+        a.client_secret = getpass.getpass("WHOOP client secret (paste, hidden): ").strip()
     state = secrets.token_urlsafe(12)
     url = AUTH_URL + "?" + urllib.parse.urlencode({"response_type": "code", "client_id": a.client_id,
                                                    "redirect_uri": REDIRECT, "scope": SCOPES, "state": state})
@@ -187,7 +190,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     au = sub.add_parser("auth")
     au.add_argument("--client-id", required=True)
-    au.add_argument("--client-secret", required=True)
+    au.add_argument("--client-secret", help="omit to be prompted (keeps it out of shell history)")
     au.add_argument("--no-browser", action="store_true")
     pu = sub.add_parser("pull")
     pu.add_argument("--run-id", default=os.environ.get("RUN_ID", "week1"))
