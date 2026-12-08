@@ -798,6 +798,7 @@ def main():
         if use_tap and a.mic_thr:
             try:                                            # the knock threshold lives on the device; set ours each start
                 http(api + "/api/cam/mic?" + urllib.parse.urlencode({"cmd": "thr %d %d" % (a.mic_thr, a.mic_ratio)}), "POST", 5)
+                http(api + "/api/cam/mic?" + urllib.parse.urlencode({"cmd": "debug on"}), "POST", 5)   # knock + level lines
                 print("mic knock threshold %d, %.1fx background" % (a.mic_thr, a.mic_ratio / 10))
             except (urllib.error.URLError, OSError) as e:
                 print("could not set the mic threshold: %s" % e)
