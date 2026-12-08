@@ -1,4 +1,4 @@
-// Knock detector on the XIAO ESP32S3 Sense's PDM microphone (fw 0.5.0): a double tap on a post-it on the desk.
+// Knock detector on the XIAO ESP32S3 Sense's PDM microphone (fw 0.5.1): a double tap on a post-it on the desk.
 //
 // The mic (on the camera board: CLK GPIO42, DATA GPIO41) is read at 16 kHz in 5 ms blocks. Per block: remove DC,
 // take the peak |sample|. A knock is the ONSET of a loud block: its peak is above an absolute floor (`thr`) and
@@ -26,7 +26,7 @@ static uint16_t micRise10 = 20, micSepMs = 60;  // onset: peak > rise/10 x previ
 static int32_t micPrevPeak = 0;
 static float micBg = 300.0f, micDc = 0.0f;
 static uint32_t micLastKnock = 0, micFirstKnock = 0, micLastReport = 0, micKnocks = 0, micTaps = 0;
-static uint16_t micFirstPeak = 0, micMaxSec = 0;
+static uint16_t micFirstPeak = 0, micMaxSec = 0, micBlocksSec = 0;
 static const int MIC_BLOCK = 80;        // 5 ms at 16 kHz
 static int16_t micBuf[MIC_BLOCK];
 static int micFill = 0;
@@ -94,6 +94,8 @@ static bool micSet(bool on) {
   if (on == micOn) return true;
   if (on) {
     I2S.setAllPins(-1, 42, 41, -1, -1);
+    I2S.setBufferSize(1024);   // fw 0.5.1: 1024-frame DMA buffers -> 8 KB ring (256 ms). The default 128 (32 ms) overflowed
+                               // whenever loop() was busy sending a camera frame, and about half the audio was lost.
     if (!I2S.begin(PDM_MONO_MODE, 16000, 16)) {
       Serial.println("{\"type\":\"ack\",\"cmd\":\"mic\",\"ok\":false,\"msg\":\"I2S PDM start failed\"}");
       return false;
@@ -129,6 +131,7 @@ static void micBlock(uint32_t now) {
     if (v > peak) peak = v;
   }
   if (peak > micMaxSec) micMaxSec = peak;
+  micBlocksSec++;
   if (micStreamUntil && (int32_t)(micStreamUntil - now) > 0) micStreamBlock(now, peak);
   else if (micStreamUntil) { micStreamUntil = 0; micStreamN = 0; }
   bool loud = peak > micThr && peak * 10 > micRatio10 * micBg;
@@ -142,9 +145,10 @@ static void micBlock(uint32_t now) {
   if (micBg < 30) micBg = 30;
   if (micFirstKnock && now - micFirstKnock > micGapMax) micFirstKnock = 0;
   if (micDebug && now - micLastReport >= 1000) {
-    Serial.printf("{\"t\":%lu,\"type\":\"mic\",\"bg\":%.0f,\"max\":%u}\n", (unsigned long)now, micBg, micMaxSec);
+    Serial.printf("{\"t\":%lu,\"type\":\"mic\",\"bg\":%.0f,\"max\":%u,\"blocks\":%u}\n", (unsigned long)now, micBg, micMaxSec, micBlocksSec);
     micLastReport = now;
     micMaxSec = 0;
+    micBlocksSec = 0;                     // 200 a second when no audio is lost
   }
 }
 

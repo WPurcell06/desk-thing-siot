@@ -17,7 +17,7 @@
 #endif
 
 #define FW_NAME "xiao-bench"
-#define FW_VERSION "0.5.0"
+#define FW_VERSION "0.5.1"
 
 static const uint32_t RADAR_BAUD = 256000;
 static const uint32_t EMIT_MIN_MS = 100;  // cap JSON output at 10 Hz
