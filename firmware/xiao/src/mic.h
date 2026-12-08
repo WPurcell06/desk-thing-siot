@@ -1,20 +1,25 @@
-// Knock detector on the XIAO ESP32S3 Sense's PDM microphone (fw 0.4.0): a double tap on a post-it on the desk.
+// Knock detector on the XIAO ESP32S3 Sense's PDM microphone (fw 0.4.1): a double tap on a post-it on the desk.
 //
 // The mic (on the camera board: CLK GPIO42, DATA GPIO41) is read at 16 kHz in 5 ms blocks. Per block: remove DC,
-// take the peak |sample|. A knock is a block whose peak is above both an absolute floor (`thr`) and `ratio` x the
-// running background (median-ish level of recent quiet blocks), after at least `quiet_ms` of no knock. Two knocks
+// take the peak |sample|. A knock is the ONSET of a loud block: its peak is above an absolute floor (`thr`) and
+// `ratio` x the running background (median-ish level of recent quiet blocks), AND `rise` x the previous block's peak
+// (a sudden jump), at least `sep` ms after the last knock. 0.4.0 waited for `quiet_ms` of quiet instead, so the
+// first knock's ringing swallowed the second one of a quick double tap (tap trial, 7 Dec: 5 of 20 taps lost). Two knocks
 // `gap_min`..`gap_max` ms apart are a double tap:
 //   {"t":..,"type":"tap","n":2,"gap_ms":..,"peak":..,"bg":..}
 // Only the event leaves the device: no audio is stored or sent. With `mic debug on` every single knock is also
 // emitted ({"type":"knock",...}) and once a second {"type":"mic","bg":..,"max":..} so thresholds can be tuned.
 // Commands: mic on|off | mic? | mic debug on|off | mic thr <peak 100-30000> <ratio x10 15-200> | mic gap <min> <max>
+//           | mic rise <x10 12-100> <sep ms 20-300>
 #pragma once
 #include <I2S.h>
 
 static bool micOn = false, micDebug = false;
 static uint16_t micThr = 2500;          // absolute peak floor (16-bit samples)
 static uint16_t micRatio10 = 60;        // peak must be > ratio/10 x background
-static uint16_t micGapMin = 90, micGapMax = 600, micQuietMs = 70;
+static uint16_t micGapMin = 90, micGapMax = 600;
+static uint16_t micRise10 = 20, micSepMs = 60;  // onset: peak > rise/10 x previous block; knocks at least sep ms apart
+static int32_t micPrevPeak = 0;
 static float micBg = 300.0f, micDc = 0.0f;
 static uint32_t micLastKnock = 0, micFirstKnock = 0, micLastReport = 0, micKnocks = 0, micTaps = 0;
 static uint16_t micFirstPeak = 0, micMaxSec = 0;
@@ -24,8 +29,8 @@ static int micFill = 0;
 
 static void micStatus(const char* type) {
   Serial.printf("{\"type\":\"%s\",\"on\":%s,\"debug\":%s,\"thr\":%u,\"ratio\":%.1f,\"gap_min\":%u,\"gap_max\":%u,"
-                "\"bg\":%.0f,\"knocks\":%lu,\"taps\":%lu}\n", type, micOn ? "true" : "false", micDebug ? "true" : "false",
-                micThr, micRatio10 / 10.0f, micGapMin, micGapMax, micBg, (unsigned long)micKnocks, (unsigned long)micTaps);
+                "\"rise\":%.1f,\"sep\":%u,\"bg\":%.0f,\"knocks\":%lu,\"taps\":%lu}\n", type, micOn ? "true" : "false", micDebug ? "true" : "false",
+                micThr, micRatio10 / 10.0f, micGapMin, micGapMax, micRise10 / 10.0f, micSepMs, micBg, (unsigned long)micKnocks, (unsigned long)micTaps);
 }
 
 static bool micSet(bool on) {
@@ -68,9 +73,13 @@ static void micBlock(uint32_t now) {
   }
   if (peak > micMaxSec) micMaxSec = peak;
   bool loud = peak > micThr && peak * 10 > micRatio10 * micBg;
-  if (loud && now - micLastKnock >= micQuietMs) micKnock(now, (uint16_t)min<int32_t>(peak, 65535));
-  if (loud) micLastKnock = now;          // a knock rings for a few blocks: they count as one
-  else micBg += (peak > micBg ? 0.002f : 0.02f) * (peak - micBg);   // follows quiet levels, slow to rise
+  bool onset = loud && peak * 10 > (int32_t)micRise10 * micPrevPeak;   // a sudden jump, not the ringing after it
+  if (onset && now - micLastKnock >= micSepMs) {
+    micKnock(now, (uint16_t)min<int32_t>(peak, 65535));
+    micLastKnock = now;
+  }
+  if (!loud) micBg += (peak > micBg ? 0.002f : 0.02f) * (peak - micBg);   // follows quiet levels, slow to rise
+  micPrevPeak = peak;
   if (micBg < 30) micBg = 30;
   if (micFirstKnock && now - micFirstKnock > micGapMax) micFirstKnock = 0;
   if (micDebug && now - micLastReport >= 1000) {
@@ -120,6 +129,13 @@ static bool micCommand(const String& lc) {
       micGapMax = b;
       micStatus("ack");
     } else Serial.println("{\"type\":\"error\",\"msg\":\"usage: mic gap <min ms> <max ms>\"}");
+  } else if (lc.startsWith("mic rise ")) {
+    int r = 0, d = 0;
+    if (sscanf(lc.c_str() + 9, "%d %d", &r, &d) == 2 && r >= 12 && r <= 100 && d >= 20 && d <= 300) {
+      micRise10 = r;
+      micSepMs = d;
+      micStatus("ack");
+    } else Serial.println("{\"type\":\"error\",\"msg\":\"usage: mic rise <x10 12-100> <sep ms 20-300>\"}");
   } else {
     return false;
   }

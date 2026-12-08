@@ -220,7 +220,7 @@ class TapGesture:
       hand    any MediaPipe hand point inside the note
       shape   something new over the note (fg_over >= over_frac) that was NOT there just before (pre-tap frames): a
               finger the hand model missed, but not a mug that sits on the note: the note must have been clear at some
-              point in the 4 s before the tap. In practice this is the one that works: MediaPipe finds a hand in about
+              point in the 8 s before the tap. In practice this is the one that works: MediaPipe finds a hand in about
               1 of 16 frames of this close, top-down, blurred view, while the share of the note covered goes
               0 -> 0.6 -> 0 cleanly across a tap.
     Then the photo is taken once the hand has gone (colour back, picture still), at most wait_s later."""
@@ -231,7 +231,7 @@ class TapGesture:
         self.pre_s, self.post_s, self.settle_s, self.wait_s, self.over_frac = pre_s, post_s, settle_s, wait_s, over_frac
         self.shape_frac = shape_frac
         self.window_s = post_s
-        self.hist = collections.deque(maxlen=80)          # (t, finger, hand, fg_over)
+        self.hist = collections.deque(maxlen=160)         # (t, finger, hand, fg_over): ~25 s at ~6 frames/s
         self.cand, self.pending, self.still_since, self.msg, self.evidence = None, None, None, "", None
 
     def frame(self, ncr, fg_over, now, finger=None, hand=None):
@@ -246,14 +246,14 @@ class TapGesture:
                 self.msg = "tap heard, but no note in view: ignored"
                 return "rejected"
             near = [h for h in self.hist if t - self.pre_s <= h[0] <= t + self.post_s]
-            before = [h for h in self.hist if t - 4.0 <= h[0] < t - 0.2]     # the hand usually arrives ~1-2 s early
+            before = [h for h in self.hist if t - 8.0 <= h[0] < t - 0.2]     # the hand often hovers a few s first
             ev = None
             if any(h[1] for h in near):
                 ev = "fingertip"
             elif any(h[2] for h in near):
                 ev = "hand"
             elif before and max(h[3] for h in near or [(0, 0, 0, 0)]) >= self.shape_frac and \
-                    min(h[3] for h in before) < self.over_frac / 2:     # clear at some point in the last 4 s
+                    min(h[3] for h in before) < self.over_frac:         # clear at some point in the last 8 s
                 ev = "hand shape"
             elif finger is None and hand is None and any(h[3] >= self.over_frac for h in near) and not before:
                 ev = "hand shape"                  # no hand model and no history: plain foreground test
@@ -778,7 +778,7 @@ def main():
     cr = CoverReveal()
     ncr = NoteCoverReveal(min_area=a.min_area)
     tg = TapGesture()
-    tapclips = collections.deque(maxlen=40)                  # (t, jpg) of the last few seconds, saved per tap decision
+    tapclips = collections.deque(maxlen=70)                  # (t, jpg) of the last few seconds, saved per tap decision
     pres = Presence()
     try:
         hands = Hands()
@@ -799,6 +799,7 @@ def main():
     bg = None
     last_state, shots, last_neg = None, 0, 0.0
     last_tap, last_res = None, None
+    last_knock = 0.0
     stale_since = None
     try:
         http(api + "/api/cam/preview?on=1", "POST", 5)
@@ -899,6 +900,8 @@ def main():
                         print("  " + line)
                         if view:
                             view.note(line)
+                    if e.get("type") in ("knock", "tap"):
+                        last_knock = e["at"] + (now - tj["now"])
                     elif e.get("type") == "knock" and view:
                         view.note("knock  peak %s  background %s" % (e.get("peak"), e.get("bg")))
                 tapclips.append((now, body))
@@ -907,7 +910,7 @@ def main():
                     d = os.path.join(a.collect, "taps", time.strftime("%Y%m%d-%H%M%S") + "-" + tr)
                     os.makedirs(d, exist_ok=True)
                     for ts, jb in tapclips:
-                        if now - ts <= 3.5:
+                        if now - ts <= 9.0:
                             with open(os.path.join(d, "%d.jpg" % int(ts * 1000)), "wb") as fh:
                                 fh.write(jb)
                     with open(os.path.join(d, "decision.json"), "w") as fh:
@@ -923,6 +926,10 @@ def main():
                     trigger = "tap"
                 if tg.pending is not None:
                     state = "tapped"
+            if trigger == "reveal" and use_tap and (tg.cand is not None or tg.pending is not None or now - last_knock < 1.5):
+                trigger = None                              # a tap is under way: let the tap decide (one photo, one cause)
+                if view:
+                    view.note("cover/reveal held back: a tap is being checked")
             if view and use_tap:
                 view.pipe = tap_pipe(ncr, det, pres, finger, tg, last_tap, last_res, now, hand_on)
             if trigger and not pres.present:                # someone must be at the desk for any photo
