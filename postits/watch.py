@@ -718,7 +718,7 @@ class Labeller:
                 la = ln["at"] + offset
                 p, b = ln.get("p") or [], ln.get("b") or ""
                 for i in range(len(p)):
-                    t = la - (len(p) - 1 - i) * 0.005
+                    t = la - (len(p) - 1 - i) * 0.010   # the PDM mic delivers ~100 blocks a second (fw 0.5.1 count)
                     bands = [int(b[(i * 8 + k) * 2:(i * 8 + k) * 2 + 2], 16) for k in range(8)] if len(b) >= (i + 1) * 16 else []
                     self.frames.append((round(t, 4), p[i], bands))
                     if self.rec:

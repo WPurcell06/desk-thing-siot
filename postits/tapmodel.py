@@ -10,14 +10,16 @@ Data: data/fingers/audio/<time>-<kind>.jsonl from the /label page of watch.py: t
 5 ms (fw 0.5.0 `mic stream`), the device's own knock/tap events, and Will's SPACE presses ("I just tapped").
 Kinds: taps / single (positives near a SPACE press), desk / typing / talk / quiet (all negatives).
 
-1. Knock candidates are found exactly as the firmware does (fw 0.4.1 onset rule: peak over the floor and ratio x the
-   background, a jump of rise x the previous block, at least sep ms after the last one), so the model sees what the
-   device would see.
-2. Label: in a tap session a candidate within -0.4..+0.6 s of a SPACE press is a tap; every other candidate is not.
-3. Features (all from the 8 band bytes, so the device can compute them): the bands at the onset block and the two after
-   it, the onset bands minus their mean (spectral shape), the decay of each band over 10 ms, and log peak.
+1. Candidates (v2, fw 0.6.0): spectral flux = sum over the 8 bands of the rise above the mean of blocks i-6..i-3; a
+   candidate is a local maximum of flux at or above FLOOR, at least 60 ms after the previous candidate. v1 took the
+   fw 0.4.1 onset rule's knocks, but that rule (absolute peak > 800) never saw the soft first knock of most double taps
+   (8 Dec: both knocks heard on 21 of 52 marked double taps), so a model behind it could only remove, never add.
+2. Label: in a tap session a candidate from 0.75 s before to 0.15 s after a mark (the mark comes just after the second
+   knock) is a tap knock; one more than 1 s from every mark is not; the rest are left out. Other sessions: not.
+3. Features (all from the 8 band bytes and the block peak, so the device can compute them): the bands, the bands minus
+   the pre-mean, the flux and log10(peak).
 4. Model: logistic regression (numpy, standardised features, L2), small enough to put in the firmware as a dot product.
-5. Evaluation: leave one session out. Reported per knock (precision, recall) and per double tap: a double tap is two
+5. Evaluation: leave one session out (the taps session split into halves by time). Reported per knock (precision, recall) and per double tap: a double tap is two
    accepted knocks 90-600 ms apart; it is a hit if a SPACE press is within 1 s, else a false tap. Baseline: the same
    counting with every candidate accepted (what fw 0.4.1 does).
 Writes data/fingers/tapmodel.json and firmware/xiao/src/tapmodel.h.
@@ -35,7 +37,10 @@ AUDIO = os.path.join(HERE, "data", "fingers", "audio")
 OUT_JSON = os.path.join(HERE, "data", "fingers", "tapmodel.json")
 OUT_H = os.path.join(HERE, "..", "firmware", "xiao", "src", "tapmodel.h")
 POS_KINDS = {"taps", "single"}
-THR, RATIO, RISE, SEP = 800, 5.0, 2.0, 0.060
+THR, RATIO, RISE, SEP = 800, 5.0, 2.0, 0.060   # fw 0.4.1 onset rule (the baseline)
+FLOOR = 80.0                                   # flux floor for a candidate (v2)
+ACCEPT = 0.5                                   # model probability for a knock
+MINPEAK = 150                                  # and a block peak above this (fw 0.6.0 on a quiet desk took noise at peak ~25 as knocks)
 GAP_MIN, GAP_MAX = 0.090, 0.600
 
 
@@ -73,22 +78,37 @@ def onsets(frames):
     return out
 
 
-def features(frames, i):
-    b = [np.array(frames[min(i + k, len(frames) - 1)][2], float) for k in range(3)]
-    shape = b[0] - b[0].mean()
-    decay = b[2] - b[0]
-    return np.concatenate([b[0], b[1], b[2], shape, decay, [math.log10(max(frames[i][1], 1))]])
+def flux_of(frames):
+    """(bands, pre-mean, flux) per block, as the firmware computes them."""
+    B = np.array([f[2] for f in frames], float)
+    pre = np.array([B[max(0, i - 6):max(1, i - 2)].mean(0) for i in range(len(B))])
+    return B, pre, np.clip(B - pre, 0, None).sum(1)
+
+
+def candidates(frames, flux):
+    out, last = [], -1e9
+    for i in range(1, len(flux) - 1):
+        if flux[i] >= FLOOR and flux[i] >= flux[i - 1] and flux[i] >= flux[i + 1] and frames[i][0] - last >= SEP:
+            out.append(i)
+            last = frames[i][0]
+    return out
 
 
 def dataset(sessions):
     X, y, meta = [], [], []
     for si, s in enumerate(sessions):
         fr = s["frames"]
-        for i in onsets(fr):
+        B, pre, flux = flux_of(fr)
+        for i in candidates(fr, flux):
             t = fr[i][0]
-            pos = s["kind"] in POS_KINDS and any(-0.4 <= m - t <= 0.6 for m in s["marks"])
-            X.append(features(fr, i))
-            y.append(1 if pos else 0)
+            if s["kind"] in POS_KINDS:
+                lab = 1 if any(-0.75 <= t - m <= 0.15 for m in s["marks"]) else 0 if all(abs(t - m) > 1 for m in s["marks"]) else None
+            else:
+                lab = 0
+            if lab is None:
+                continue
+            X.append(np.concatenate([B[i], B[i] - pre[i], [flux[i], math.log10(max(fr[i][1], 1))]]))
+            y.append(lab)
             meta.append((si, t))
     return np.array(X), np.array(y), meta
 
@@ -130,7 +150,7 @@ def tap_score(sessions, accepted):
         taps = double_taps(accepted.get(si, []))
         used = set()
         for t in taps:
-            m = next((k for k, mt in enumerate(s["marks"]) if k not in used and abs(mt - t) <= 1.0), None)
+            m = next((k for k, mt in enumerate(s["marks"]) if k not in used and -0.3 <= mt - t <= 1.0), None)
             if m is None or s["kind"] not in POS_KINDS:
                 false += 1
             else:
@@ -152,6 +172,10 @@ def main():
     if y.sum() < 4 or (len(y) - y.sum()) < 4:
         sys.exit("need at least a few taps and a few non-taps")
     groups = np.array([m[0] for m in meta])
+    times = np.array([m[1] for m in meta])
+    for si, s in enumerate(sessions):                        # split each tap session into halves by time
+        if s["kind"] == "taps" and (groups == si).sum():
+            groups = np.where((groups == si) & (times > np.median(times[groups == si])), 1000 + si, groups)
     prob = np.zeros(len(y))
     for g in sorted(set(groups)):                            # leave one session out
         tr = groups != g
@@ -159,16 +183,20 @@ def main():
             prob[~tr] = 0.5
             continue
         prob[~tr] = predict(fit(X[tr], y[tr]), X[~tr])
-    acc = prob >= 0.5
+    acc = (prob >= ACCEPT) & (10 ** X[:, -1] > MINPEAK)
     tp, fp, fn = int((acc & (y == 1)).sum()), int((acc & (y == 0)).sum()), int((~acc & (y == 1)).sum())
     print("per knock (held-out sessions): precision %.2f  recall %.2f  (tp %d, fp %d, fn %d)" % (
         tp / max(1, tp + fp), tp / max(1, tp + fn), tp, fp, fn))
-    base = {}
+    base = {si: [s["frames"][i][0] for i in onsets(s["frames"])] for si, s in enumerate(sessions)}
     model = {}
     for (si, t), a in zip(meta, acc):
-        base.setdefault(si, []).append(t)
         if a:
             model.setdefault(si, []).append(t)
+    for si, s in enumerate(sessions):                       # both knocks of a marked double tap heard?
+        if s["kind"] == "taps":
+            for name, accd in (("every knock (fw 0.4.1)", base), ("model", model)):
+                both = sum(1 for m in s["marks"] if sum(1 for t in accd.get(si, []) if -0.75 <= t - m <= 0.15) >= 2)
+                print("%s: both knocks heard on %d of %d marked double taps (%s)" % (s["name"], both, len(s["marks"]), name))
     for name, accd in (("every knock (fw 0.4.1)", base), ("model", model)):
         h, m, f = tap_score(sessions, accd)
         print("double taps, %-22s hits %d  missed %d  false %d" % (name, h, m, f))
@@ -179,11 +207,12 @@ def main():
     arr = lambda a: ", ".join("%.6ff" % v for v in a)      # noqa: E731
     with open(OUT_H, "w") as fh:
         fh.write("// Generated by postits/tapmodel.py: logistic regression, is this knock a finger tap on the note.\n"
-                 "// Features (%d): bands at the onset block and the next two, onset bands minus their mean, band\n"
-                 "// decay over 10 ms, log10(peak). score = sum(w * (x - mu) / sd) + b; tap if score > 0.\n#pragma once\n"
+                 "// Candidates: local max of flux (sum of band rises over the mean of blocks i-6..i-3) >= TAP_FLOOR, 60 ms apart.\n"
+                 "// Features (%d): 8 bands, 8 bands minus pre-mean, flux, log10(peak). p = sigmoid(sum(w * (x - mu) / sd) + b);\n"
+                 "// a knock if p >= TAP_ACCEPT and peak > TAP_MINPEAK.\n#pragma once\nstatic const float TAP_FLOOR = %.1ff;\nstatic const float TAP_ACCEPT = %.2ff;\nstatic const int TAP_MINPEAK = %d;\n"
                  "static const int TAP_NF = %d;\nstatic const float TAP_MU[%d] = {%s};\nstatic const float TAP_SD[%d] = {%s};\n"
                  "static const float TAP_W[%d] = {%s};\nstatic const float TAP_B = %.6ff;\n" % (
-                     len(m["w"]), len(m["w"]), len(m["w"]), arr(m["mu"]), len(m["w"]), arr(m["sd"]),
+                     len(m["w"]), FLOOR, ACCEPT, MINPEAK, len(m["w"]), len(m["w"]), arr(m["mu"]), len(m["w"]), arr(m["sd"]),
                      len(m["w"]), arr(m["w"]), m["b"]))
     print("wrote", OUT_JSON, "and", os.path.relpath(OUT_H))
 

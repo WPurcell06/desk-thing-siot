@@ -1,4 +1,4 @@
-// Knock detector on the XIAO ESP32S3 Sense's PDM microphone (fw 0.5.1): a double tap on a post-it on the desk.
+// Knock detector on the XIAO ESP32S3 Sense's PDM microphone (fw 0.6.0): a double tap on a post-it on the desk.
 //
 // The mic (on the camera board: CLK GPIO42, DATA GPIO41) is read at 16 kHz in 5 ms blocks. Per block: remove DC,
 // take the peak |sample|. A knock is the ONSET of a loud block: its peak is above an absolute floor (`thr`) and
@@ -13,10 +13,13 @@
 // spectrogram: per 5 ms block the peak and 8 log-spaced band levels (64-point FFT, Hann, 250 Hz .. 8 kHz) as one byte
 // each, 4 blocks per line: {"type":"ms","t":<ms of the last block>,"p":[4 peaks],"b":"<64 hex chars>"}.
 // 8 bands at 200 Hz show knocks clearly but carry no intelligible speech; raw audio still never leaves the device.
-// Commands: mic on|off | mic? | mic debug on|off | mic stream on|off | mic thr <peak 100-30000> <ratio x10 15-200> | mic gap <min> <max>
+// Learned detector (fw 0.6.0, default on): knock candidates are local maxima of spectral flux, kept if the model in
+// tapmodel.h (trained on marked taps by postits/tapmodel.py) says tap; `mic model off` goes back to the onset rule.
+// Commands: mic model on|off | mic accept <p x100> | mic floor <flux> | mic on|off | mic? | mic debug on|off | mic stream on|off | mic thr <peak 100-30000> <ratio x10 15-200> | mic gap <min> <max>
 //           | mic rise <x10 12-100> <sep ms 20-300>
 #pragma once
 #include <I2S.h>
+#include "tapmodel.h"
 
 static bool micOn = false, micDebug = false;
 static uint16_t micThr = 2500;          // absolute peak floor (16-bit samples)
@@ -60,7 +63,7 @@ static void micFft64(float* re, float* im) {
   }
 }
 
-static void micStreamBlock(uint32_t now, int32_t peak) {
+static void micBands(uint8_t* out) {                         // 8 log band levels of the newest 64 samples
   static float re[64], im[64], hann[64];
   static bool init = false;
   if (!init) { for (int i = 0; i < 64; i++) hann[i] = 0.5f - 0.5f * cosf(2 * PI * i / 63); init = true; }
@@ -71,8 +74,12 @@ static void micStreamBlock(uint32_t now, int32_t peak) {
     for (int k = MIC_BAND_LO[b]; k < MIC_BAND_HI[b]; k++) e += re[k] * re[k] + im[k] * im[k];
     e /= (MIC_BAND_HI[b] - MIC_BAND_LO[b]);
     float db = 10.0f * log10f(e + 1.0f);                       // 0 .. ~170 dB-ish
-    micStreamBands[micStreamN][b] = (uint8_t)constrain((int)(db * 1.5f), 0, 255);
+    out[b] = (uint8_t)constrain((int)(db * 1.5f), 0, 255);
   }
+}
+
+static void micStreamBlock(uint32_t now, int32_t peak, const uint8_t* bands) {
+  memcpy(micStreamBands[micStreamN], bands, 8);
   micStreamPeaks[micStreamN] = (uint16_t)min<int32_t>(peak, 65535);
   if (++micStreamN == 4) {
     char hex[65];
@@ -84,10 +91,59 @@ static void micStreamBlock(uint32_t now, int32_t peak) {
   }
 }
 
+// ---- learned knock detector (fw 0.6.0, postits/tapmodel.py): spectral flux candidates + logistic regression
+static bool micModel = true;
+static float micAccept = TAP_ACCEPT, micFloor = TAP_FLOOR;
+static int micMinPeak = TAP_MINPEAK;
+static const int MH = 8;                                      // history ring: the newest block and 7 before it
+static uint8_t micHB[MH][8];
+static uint16_t micHP[MH];
+static float micHF[MH];
+static uint32_t micHT[MH];
+static uint32_t micHN = 0, micLastCand = 0;
+
+static void micPre(uint32_t i, float* pre) {                  // mean bands of blocks i-6..i-3
+  for (int b = 0; b < 8; b++) pre[b] = 0;
+  for (uint32_t k = i - 6; k <= i - 3; k++) for (int b = 0; b < 8; b++) pre[b] += micHB[k % MH][b];
+  for (int b = 0; b < 8; b++) pre[b] /= 4;
+}
+
+static void micKnock(uint32_t now, uint16_t peak);
+
+static void micModelBlock(uint32_t now, int32_t peak, const uint8_t* bands) {
+  uint32_t i = micHN++;
+  memcpy(micHB[i % MH], bands, 8);
+  micHP[i % MH] = (uint16_t)min<int32_t>(peak, 65535);
+  micHT[i % MH] = now;
+  if (i < 8) { micHF[i % MH] = 0; return; }
+  float pre[8], f = 0;
+  micPre(i, pre);
+  for (int b = 0; b < 8; b++) f += max(0.0f, bands[b] - pre[b]);
+  micHF[i % MH] = f;
+  uint32_t j = i - 1;                                          // block j is a local max once block i is known
+  float fj = micHF[j % MH];
+  if (fj < micFloor || fj < micHF[(j - 1) % MH] || fj < f || micHT[j % MH] - micLastCand < micSepMs) return;
+  micLastCand = micHT[j % MH];
+  float x[TAP_NF], pj[8];
+  micPre(j, pj);
+  for (int b = 0; b < 8; b++) { x[b] = micHB[j % MH][b]; x[8 + b] = micHB[j % MH][b] - pj[b]; }
+  x[16] = fj;
+  x[17] = log10f(max(1.0f, (float)micHP[j % MH]));
+  float z = TAP_B;
+  for (int k = 0; k < TAP_NF; k++) z += TAP_W[k] * (x[k] - TAP_MU[k]) / TAP_SD[k];
+  float p = 1.0f / (1.0f + expf(-z));
+  if (micDebug) Serial.printf("{\"t\":%lu,\"type\":\"cand\",\"flux\":%.0f,\"p\":%.2f,\"peak\":%u}\n", (unsigned long)micHT[j % MH], fj, p, micHP[j % MH]);
+  if (p >= micAccept && micHP[j % MH] > micMinPeak) {
+    micKnock(micHT[j % MH], micHP[j % MH]);
+    micLastKnock = micHT[j % MH];
+  }
+}
+
 static void micStatus(const char* type) {
   Serial.printf("{\"type\":\"%s\",\"on\":%s,\"debug\":%s,\"thr\":%u,\"ratio\":%.1f,\"gap_min\":%u,\"gap_max\":%u,"
-                "\"rise\":%.1f,\"sep\":%u,\"bg\":%.0f,\"knocks\":%lu,\"taps\":%lu}\n", type, micOn ? "true" : "false", micDebug ? "true" : "false",
-                micThr, micRatio10 / 10.0f, micGapMin, micGapMax, micRise10 / 10.0f, micSepMs, micBg, (unsigned long)micKnocks, (unsigned long)micTaps);
+                "\"rise\":%.1f,\"sep\":%u,\"bg\":%.0f,\"knocks\":%lu,\"taps\":%lu,\"model\":%s,\"accept\":%.2f,\"floor\":%.0f}\n", type, micOn ? "true" : "false", micDebug ? "true" : "false",
+                micThr, micRatio10 / 10.0f, micGapMin, micGapMax, micRise10 / 10.0f, micSepMs, micBg, (unsigned long)micKnocks, (unsigned long)micTaps,
+                micModel ? "true" : "false", micAccept, micFloor, micMinPeak);
 }
 
 static bool micSet(bool on) {
@@ -132,11 +188,17 @@ static void micBlock(uint32_t now) {
   }
   if (peak > micMaxSec) micMaxSec = peak;
   micBlocksSec++;
-  if (micStreamUntil && (int32_t)(micStreamUntil - now) > 0) micStreamBlock(now, peak);
-  else if (micStreamUntil) { micStreamUntil = 0; micStreamN = 0; }
+  bool streaming = micStreamUntil && (int32_t)(micStreamUntil - now) > 0;
+  if (!streaming && micStreamUntil) { micStreamUntil = 0; micStreamN = 0; }
+  if (micModel || streaming) {
+    uint8_t bands[8];
+    micBands(bands);
+    if (streaming) micStreamBlock(now, peak, bands);
+    if (micModel) micModelBlock(now, peak, bands);
+  }
   bool loud = peak > micThr && peak * 10 > micRatio10 * micBg;
   bool onset = loud && peak * 10 > (int32_t)micRise10 * micPrevPeak;   // a sudden jump, not the ringing after it
-  if (onset && now - micLastKnock >= micSepMs) {
+  if (!micModel && onset && now - micLastKnock >= micSepMs) {
     micKnock(now, (uint16_t)min<int32_t>(peak, 65535));
     micLastKnock = now;
   }
@@ -196,6 +258,19 @@ static bool micCommand(const String& lc) {
     micStreamUntil = lc == "mic stream on" ? millis() + 60000 : 0;   // renew within 60 s to keep it going
     micStreamN = 0;
     Serial.printf("{\"type\":\"ack\",\"cmd\":\"mic stream\",\"on\":%s}\n", micStreamUntil ? "true" : "false");
+  } else if (lc == "mic model on" || lc == "mic model off") {
+    micModel = lc == "mic model on";
+    micStatus("ack");
+  } else if (lc.startsWith("mic accept ")) {                  // x100, 5-99
+    int a = atoi(lc.c_str() + 11);
+    if (a >= 5 && a <= 99) { micAccept = a / 100.0f; micStatus("ack"); }
+    else Serial.println("{\"type\":\"error\",\"msg\":\"usage: mic accept <prob x100 5-99>\"}");
+  } else if (lc.startsWith("mic floor ")) {
+    int a = atoi(lc.c_str() + 10);
+    int mp = -1;
+    sscanf(lc.c_str() + 10, "%d %d", &a, &mp);
+    if (a >= 20 && a <= 600) { micFloor = a; if (mp >= 0 && mp <= 5000) micMinPeak = mp; micStatus("ack"); }
+    else Serial.println("{\"type\":\"error\",\"msg\":\"usage: mic floor <flux 20-600> [min peak 0-5000]\"}");
   } else if (lc.startsWith("mic rise ")) {
     int r = 0, d = 0;
     if (sscanf(lc.c_str() + 9, "%d %d", &r, &d) == 2 && r >= 12 && r <= 100 && d >= 20 && d <= 300) {
