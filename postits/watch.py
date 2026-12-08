@@ -640,7 +640,7 @@ button.sec{background:#333;color:#ddd}table{border-collapse:collapse;width:100%%
 <h2>Tap trial <span class=m id=run></span></h2>
 <div class=wrap><div>
 <div class=box><div class=m>Next</div><div class=big id=next>…</div>
-<button id=go>Start (space)</button><button class=sec id=undo>Undo last</button>
+<button id=go>Start (space)</button><button class=sec id=undo>Undo last</button><button class=sec id=new>New run</button>
 <div id=cur class=big style="color:#fb3"></div><div class=m>Press Start, then do it within %d s. No photos are taken during the trial.
 Make sure the note shows READY and you are PRESENT before each one.</div></div>
 <div class=box id=summ></div>
@@ -649,7 +649,7 @@ Make sure the note shows READY and you are PRESENT before each one.</div></div>
 <script>
 const $=q=>document.querySelector(q);
 async function act(p){await fetch(p);tick(true)}
-$('#go').onclick=()=>act('/trial/start');$('#undo').onclick=()=>act('/trial/undo');
+$('#go').onclick=()=>act('/trial/start');$('#undo').onclick=()=>act('/trial/undo');$('#new').onclick=()=>{if(confirm('Start a new run? This one stays saved.'))act('/trial/new')};
 document.onkeydown=e=>{if(e.code=='Space'){e.preventDefault();act('/trial/start')}};
 const pct=(a,b)=>b?Math.round(100*a/b)+'%%':'–';
 async function tick(once){
@@ -697,6 +697,9 @@ class View:
                     body, ct = json.dumps(view.trial.state()).encode(), "application/json"
                 elif self.path.startswith("/trial/start"):
                     view.trial.start()
+                    body, ct = b"{}", "application/json"
+                elif self.path.startswith("/trial/new"):
+                    view.trial = Trial(TRIAL_LOG)
                     body, ct = b"{}", "application/json"
                 elif self.path.startswith("/trial/undo"):
                     view.trial.undo()
@@ -749,7 +752,7 @@ def main():
     ap.add_argument("--gesture", choices=["both", "hold", "reveal", "tap", "reveal+tap", "lens"], default="reveal+tap",
                     help="both = hold + reveal")
     ap.add_argument("--view", type=int, default=8793, help="port of the live debug page (0: off)")
-    ap.add_argument("--mic-thr", type=int, default=1500, help="knock peak floor sent to the device at start (0: leave it)")
+    ap.add_argument("--mic-thr", type=int, default=800, help="knock peak floor sent to the device at start (0: leave it)")
     ap.add_argument("--mic-ratio", type=int, default=50, help="knock must be ratio/10 x the background")
     ap.add_argument("--dry-run", action="store_true", help="detect only, never take a photo")
     ap.add_argument("--debug-dir", help="save each preview with the detected outline here")
@@ -868,6 +871,10 @@ def main():
                 except (urllib.error.URLError, OSError, ValueError, KeyError):
                     evs = []
                 if view:
+                    if evs and a.collect:                    # every mic event, for tuning the knock detector later
+                        with open(os.path.join(a.collect, "mic.jsonl"), "a") as fh:
+                            for e in evs:
+                                fh.write(json.dumps(dict(e, local_t=round(e["at"] + (now - tj["now"]), 3))) + "\n")
                     for e in evs:
                         ta = e["at"] + (now - tj["now"])
                         view.audio.append({"t": ta, "type": e.get("type"), "max": e.get("max"), "bg": e.get("bg"),
