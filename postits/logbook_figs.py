@@ -232,8 +232,62 @@ def hand_frames(clip=None):
     return clip
 
 
+
+def hand_gallery(n_each=3):
+    """What the system saw and decided on real taps from trial 3 (run 20261208-010954): the frame at the tap (1.2 s
+    before the decision), with the MediaPipe hand skeleton, the hand mask, the remembered note and the decision.
+    Only clips whose first frame shows the note clear are used, so the empty-desk background is right."""
+    import types
+    import cv2
+    import detect
+    import watch
+    hands = watch.Hands()
+    root = os.path.join(HERE, "data", "fingers", "taps")
+    picked = {"accepted": [], "rejected": []}
+    for d in sorted(glob.glob(os.path.join(root, "20261208-01[01]*"))):
+        dec = json.load(open(os.path.join(d, "decision.json")))
+        if dec["result"] not in picked or len(picked[dec["result"]]) >= n_each or "no note" in dec["msg"]:
+            continue
+        files = sorted(glob.glob(os.path.join(d, "*.jpg")))
+        imgs = [cv2.imread(f) for f in files]
+        det = detect.find(imgs[0])
+        if not det or hands.detect(imgs[0]):
+            continue
+        ts = np.array([int(os.path.basename(f)[:-4]) / 1000 for f in files])
+        k = int(np.argmin(np.abs(ts - (dec["at"] - 1.2))))
+        bg = cv2.GaussianBlur(imgs[0], (7, 7), 0)
+        win = [i for i in range(len(imgs)) if -0.5 <= ts[i] - (dec["at"] - 1.2) <= 1.2] or [k]
+        overs = {i: watch.fg_over_note(imgs[i], bg, det["corners"]) for i in win}
+        k = max(win, key=lambda i: overs[i]) if dec["result"] == "accepted" else k
+        picked[dec["result"]].append((d, dec, imgs[k], bg, det, overs.get(k, 0)))
+    fig, axes = plt.subplots(2, n_each, figsize=(13, 7.4))
+    for row, res in zip(axes, ("accepted", "rejected")):
+        for ax, (d, dec, img, bg, det, over) in zip(row, picked[res]):
+            pts = hands.detect(img)
+            mem = det["corners"]
+            finger = hands.finger_on(mem)
+            ncr = types.SimpleNamespace(mem=mem, info={})
+            out = watch.annotate(img, None, ncr, "covering" if res == "accepted" else "seen", bg, hands=pts, finger=finger)[30:]
+            ax.imshow(cv2.cvtColor(out, cv2.COLOR_BGR2RGB))
+            ok = res == "accepted"
+            ev = {"fingertip": "fingertip on the note", "hand shape": "hand shape over the note",
+                  "hand": "hand on the note"}.get(dec.get("evidence"), "")
+            why = ev if ok else "nothing on the note around the tap"
+            ax.set_title(("SNAP: " if ok else "IGNORED: ") + why + "\nnote covered %.0f%% at the tap%s" % (
+                100 * over, ", fingertip found" if finger else ""), fontsize=9, color=GREEN if ok else ORANGE)
+        for ax in row:
+            ax.set_axis_off()
+    fig.suptitle("Trial 3: the camera's verdict on double taps the mic heard. Top: real taps on the note. "
+                 "Bottom: desk knocks and typing.\nred = differs from the empty desk (hand), yellow dashed = remembered note. "
+                 "MediaPipe found no hand skeleton in these top-down frames, hence the coverage check", fontsize=10.5, color=INK)
+    fig.tight_layout()
+    save(fig, "tap_hand_gallery.png")
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "hand":
         hand_frames(sys.argv[2] if len(sys.argv) > 2 else None)
+    elif len(sys.argv) > 1 and sys.argv[1] == "gallery":
+        hand_gallery()
     elif len(sys.argv) == 1:
         hand_frames()
+        hand_gallery()
