@@ -56,6 +56,7 @@ class Endpoint(unittest.TestCase):
         self.assertTrue(latest["breath"]["accepted"])
         self.assertLess(abs(latest["breath"]["rate_bpm"] - 15), 1.0)
         self.assertEqual(latest["hr"]["bpm"], 64)
+        self.assertEqual(latest["dist"]["dist_cm_corrected"], derived.correct_dist(latest["dist"]["dist_cm"]))
         s = json.load(urllib.request.urlopen(base + "/api/derived/series?vars=breath_rate_bpm,breath_accepted,hr_bpm&seconds=300"))
         self.assertEqual(len(s["series"]["breath_rate_bpm"]), 1)
         self.assertEqual(s["series"]["breath_accepted"][0][1], 1)
@@ -64,6 +65,12 @@ class Endpoint(unittest.TestCase):
         self.assertIn("breath_rate_bpm", [x["name"] for x in v["variables"]])
         self.assertTrue(any(f.startswith("derived-") for f in os.listdir(run)))
         srv.shutdown()
+
+
+class TestDistance(unittest.TestCase):
+    def test_corrected_distance_keeps_raw(self):
+        self.assertEqual(derived.correct_dist(100), round(100 + derived.DIST_OFFSET_CM, 1))
+        self.assertIsNone(derived.correct_dist(0)); self.assertIsNone(derived.correct_dist(None))
 
 
 if __name__ == "__main__":

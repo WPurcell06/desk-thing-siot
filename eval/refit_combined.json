@@ -1,0 +1,123 @@
+{
+ "steps": [
+  {
+   "step": "031241_80",
+   "truth": 80,
+   "n": 428,
+   "raw_mean": 97.6,
+   "raw_sd": 4.2,
+   "resid_mean": 10.5
+  },
+  {
+   "step": "031241_120",
+   "truth": 120,
+   "n": 437,
+   "raw_mean": 130.7,
+   "raw_sd": 4.0,
+   "resid_mean": -4.3
+  },
+  {
+   "step": "231618_70",
+   "truth": 70,
+   "n": 311,
+   "raw_mean": 78.0,
+   "raw_sd": 0.0,
+   "resid_mean": 5.6
+  },
+  {
+   "step": "231618_95",
+   "truth": 95,
+   "n": 312,
+   "raw_mean": 96.6,
+   "raw_sd": 26.1,
+   "resid_mean": -5.2
+  },
+  {
+   "step": "231618_120",
+   "truth": 120,
+   "n": 355,
+   "raw_mean": 126.0,
+   "raw_sd": 0.0,
+   "resid_mean": -7.8
+  }
+ ],
+ "a": 16.26,
+ "b": 0.7612,
+ "a_ci95": [
+  -41.8,
+  80.5
+ ],
+ "b_ci95": [
+  0.063,
+  1.256
+ ],
+ "loso_cv": [
+  {
+   "step": "031241_80",
+   "n": 428,
+   "bias": 14.5,
+   "mae": 14.5
+  },
+  {
+   "step": "031241_120",
+   "n": 437,
+   "bias": -8.1,
+   "mae": 8.1
+  },
+  {
+   "step": "231618_70",
+   "n": 311,
+   "bias": 10.4,
+   "mae": 10.4
+  },
+  {
+   "step": "231618_95",
+   "n": 312,
+   "bias": -9.9,
+   "mae": 16.6
+  },
+  {
+   "step": "231618_120",
+   "n": 355,
+   "bias": -11.6,
+   "mae": 11.6
+  }
+ ],
+ "loso_cv_mae_frames": 12.1,
+ "loso_cv_mae_steps": 12.2,
+ "raw_mae_same_steps": 12.3,
+ "quad_coef": [
+  0.01392,
+  -1.9749,
+  142.46682
+ ],
+ "offset_only": -8.8,
+ "leave_one_run_out": {
+  "fit_morning_test_tonight": {
+   "n_test": 978,
+   "raw_mae": 10.8,
+   "linear": {
+    "a": -30.0,
+    "b": 1.1387,
+    "mae": 11.9
+   },
+   "offset": {
+    "c": -14.1,
+    "mae": 10.2
+   }
+  },
+  "fit_tonight_test_morning": {
+   "n_test": 865,
+   "raw_mae": 14.1,
+   "linear": {
+    "a": 29.07,
+    "b": 0.6616,
+    "mae": 9.0
+   },
+   "offset": {
+    "c": -5.2,
+    "mae": 8.9
+   }
+  }
+ }
+}

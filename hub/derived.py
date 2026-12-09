@@ -35,7 +35,11 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
+# Distance correction (9 Dec): constant offset = mean(truth - per-step MEDIAN raw dist_cm) over the 5 usable seated
+# steps of the two calibration runs (70-120 cm; the 50 cm step read a stuck 77 cm and is excluded). With step medians
+# the offset beat raw in both leave-one-run-out directions (MAE 3.3 vs 7.7 and 4.0 vs 11.0 cm; eval/refit_stat.py).
+DIST_OFFSET_CM = -9.0
 WINDOW_S = 60.0
 HOP_S = 10.0
 KEEP_S = 86400.0
@@ -44,7 +48,13 @@ CATALOGUE = {
     "breath_quality": {"label": "Breathing peak / band mean", "unit": "x"},
     "breath_accepted": {"label": "Breathing window accepted", "unit": "0/1"},
     "hr_bpm": {"label": "Heart rate (Whoop broadcast)", "unit": "bpm"},
+    "dist_cm": {"label": "Radar target distance, raw (1 s)", "unit": "cm"},
+    "dist_cm_corrected": {"label": "Radar target distance, offset-corrected (1 s)", "unit": "cm"},
 }
+
+
+def correct_dist(d):
+    return round(d + DIST_OFFSET_CM, 1) if d and d > 0 else None
 
 
 # ------------------------------------------------------------------ estimator
@@ -161,7 +171,7 @@ class Derived:
         self.seq = 0
         self.fh = None; self.fh_name = None
         self.mqtt = None
-        self.next_est = 0.0
+        self.next_est = 0.0; self.next_dist = 0.0
 
     def write(self, sig, t, value):
         self.seq += 1
@@ -185,6 +195,13 @@ class Derived:
             try:
                 d = json.loads(l); v = d["value"]
                 self.frames.append((d["ts_sensor"], v["gate_m"], bool(v["presence"]), v.get("dist_cm") or 0, v["gate_move"]))
+                t, dc = d["ts_sensor"], v.get("dist_cm") or 0
+                if t >= self.next_dist:   # 1 s series: raw dist_cm untouched, corrected beside it
+                    self.next_dist = t + 1.0
+                    self.store.add("dist_cm", t, dc)
+                    self.store.add("dist_cm_corrected", t, correct_dist(dc))
+                    self.store.latest["dist"] = {"t": t, "dist_cm": dc, "dist_cm_corrected": correct_dist(dc),
+                                                 "presence": bool(v["presence"]), "offset_cm": DIST_OFFSET_CM}
             except (ValueError, KeyError, TypeError):
                 continue
         for l in self.whoop.lines():

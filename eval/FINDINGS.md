@@ -179,6 +179,19 @@ Run-2 cross-checks (MAE, cm): in-sample 1.3 / 5.8 / 5.1 at 50 / 80 / 120. Leave-
 - **The run-2 correction does not carry over to tonight.** The raw bias tonight (+8 at 70, +6 at 120) is much smaller than this morning's (+27 at 50 reading 77, +11 at 120). Applying the morning fit therefore over-corrects, and corrected MAE (10.2) is worse than raw (8.5).
 - The error is dominated by between-session offset, plus the radar's tendency to hold one value, not by a stable linear scale error. A fixed per-device correction is not supported by these data. Report the raw error with session-to-session spread instead, and keep the hub's ≤ 150–180 cm presence threshold, which tolerates errors of this size.
 
+**Refit on both runs, by step statistic** (`eval/refit_combined.py`, `eval/refit_stat.py`). Usable steps: morning 80 and 120 cm; tonight 70, 95 and 120 cm (the morning 50 cm step is excluded: stuck at 77). Each step's reading is its mean, median or mode of raw dist_cm after the 5 s settle, so n = one value per step (2–3 per run). The verdict uses leave-one-run-out MAE in cm (raw → linear | offset):
+
+| statistic | morning fit → tonight | tonight fit → morning | combined fit |
+|---|---|---|---|
+| mean (frames) | 8.2 → 16.8 \| 13.1 | 14.2 → 10.9 \| 13.1 | offset −6.3 |
+| **median** | **7.7 → 5.4 \| 3.3** | **11.0 → 3.7 \| 4.0** | **offset −9.0**; linear slope ≈ 1.1 |
+| mode | 24.7 → 32.4 \| 25.8 | 10.5 → 15.2 \| 25.8 | (95 cm mode = 35 cm lock) |
+
+- With the 95 cm step taken from 15 s on, the median gives the same verdict (3.0 and 4.0 vs 8.0 and 11.0), and so does the mode (5.2 and 3.5 vs 11.0 and 10.5). The step mean then fails in one direction (9.0 vs 5.2).
+- Frame-level fits (all frames, 95 cm after 15 s): linear a = 16.3 [−41.8, 80.5], b = 0.76 [0.06, 1.26]. The CI spans b = 1, and leave-one-step-out CV MAE is 12.1 against raw 12.3. **A linear (scale) term is not supported.** The residual is a session offset plus outliers, not a scale error.
+- **Shipped:** constant offset −9.0 cm on step medians. It is the only form that beats raw in both directions under a robust statistic. It goes on the Pi as an additive `dist_cm_corrected` in desk-derived v0.2.0: `/api/derived/latest` → `dist`, and the 1 s series `dist_cm` and `dist_cm_corrected`. Raw `dist_cm` is unchanged everywhere. Only desk-derived was restarted. Backup: `~/derived/derived.py.bak-20261209` on the Pi.
+- Limitation: with 5 steps from 2 sessions, the between-session drift (raw bias +6 to +27 cm) is as large as the correction. A per-session check is still advisable.
+
 ## 6. Breathing rate as a live series (`hub/derived.py`, Pi user service `desk-derived`)
 
 Placement: the Pi (the brief allowed this as a fallback). The NAS has no SSH, so a NAS service would need a Dockge deploy. It runs beside the recorder without touching it: it tails the recorder's raw hourly files, so there was no recorder restart and the XIAO was not reopened.
