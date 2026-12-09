@@ -113,7 +113,20 @@ New tonight: the HR is a live **series** through the derived service (`hr_bpm`, 
 
 - `tools/radar_cal.py` (page at http://127.0.0.1:8797, SSH tunnel to the recorder, spoken prompts plus beeps, **Sound** toggle or `?mute`). Steps: empty 60 s; seated 50, 80 and 120 cm, 60 s each; standing 60 s; each with a 10 s get-ready; then leave/return ×3 at 20 s each. Logs Mac time and Pi time (offset from the min-RTT of 5 `/api/status` calls, refreshed every 30 s) to `data/raw/radar_cal/radar-cal-*.jsonl`. `--fake` tested (11/11 steps logged), `--fast N` for tests.
 - `eval/radar_cal_analyse.py`: per hold step (first 5 s dropped), dist_cm mean, SD, bias and MAE against the tape truth (95 % CI by 5-s block bootstrap). Presence rate under the chip flag and under flag & 0 < dist ≤ 150 cm. Leave/return latency = prompt → first moment the state changes and holds 3 s (includes walking time, so it is an upper bound). `--selftest` passes (recovers a +7 cm bias and a 4.0 s latency on synthetic data). It scores the last completed run in a log.
-- Real session: started 03:12 for Will. Run 1 was aborted at 03:15:37 during the first get-ready (no steps). Results are added below when a run completes.
+- Real session (user calibration, run 2, 03:17:03–03:27:00 UTC; run 1 aborted at 03:15:37 before any step). **11/11 steps completed.** Pauses happened during get-ready countdowns (4) and once in leave_1 (7 s, so leave_1 lasted 27 s). Pi clock offset 3–35 ms. Frames from MongoDB: 8.3 Hz; 2 gaps over 1 s (3.4 s in the empty step, 2.7 s in the 50 cm get-ready). Results: `radar_cal_results.json`, `fig_radar_cal.png`.
+
+| Step | truth | frames | dist_cm mean ± SD (median) | bias | MAE [95 % CI] | presence (chip) | presence (chip & ≤150 cm) |
+|---|---|---|---|---|---|---|---|
+| empty | nobody | 412 | (36 on 4.9 % of frames) | | | 7.5 % [0, 18] **false** | 4.9 % [0, 15] false |
+| seated 50 cm | 50 | 431 | 77.0 ± 0.0 (77) | +27.0 | 27.0 [27.0, 27.0] | 100 % | 100 % |
+| seated 80 cm | 80 | 428 | 97.6 ± 4.2 (95) | +17.6 | 17.6 [15.3, 20.6] | 100 % | 100 % |
+| seated 120 cm | 120 | 437 | 130.7 ± 4.0 (127) | +10.7 | 10.7 [8.2, 14.0] | 100 % | 100 % |
+| standing | — | 540 | 85.0 ± 0.0 (85) | | | 100 % | 100 % |
+
+(First 5 s of each step dropped as settling. CIs: 5-s block bootstrap, so a constant reading gives a zero-width CI.)
+- Distance reads long, by an amount that shrinks with range (+27, +18, +11 cm). At 50 cm the reported distance is frozen at 77 cm (SD 0), which fits the firmware's deadband/median output filter holding a value, or the nearest resolvable still target sitting behind the chest. The 0.2 m gate mode starts at about 0.4 m. The standing reading was also constant (85 cm).
+- Empty desk: the chip flag was set for 7.5 % of frames. The first absent frame came 7.8 s into the step, i.e. about 18 s after the "leave the room" prompt at the start of the 10 s get-ready. That is the time to walk out plus the firmware/chip absence hold.
+- Leave/return ×3: **no absence was detected in any 20 s leave window** (presence 100 % of frames in all three; median distance 85, 34 and 97 cm), so return latency can't be measured either (the flag never dropped). The analyser's "return detected after 0.1 s" only means presence was already set. With the dist ≤ 150 cm rule, one leave was detected, at 16.7 s. Combined with the empty step (absence about 18 s after the prompt), the leave windows were shorter than the absence hold. For a leave/return latency measurement, leave windows need to be ≥ 45 s. The tool's step durations are in `STEPS` in tools/radar_cal.py.
 
 ## 6. Breathing rate as a live series (`hub/derived.py`, Pi user service `desk-derived`)
 
@@ -157,4 +170,4 @@ Where they disagree:
 
 - Overnight load logger (Mac, 60 s, until 09:00 London) → `eval/load_overnight.csv`. Then re-run `eval/load_summary.py eval/load_30min.csv eval/load_overnight.csv`.
 - Live prediction agent until end of 10 Dec.
-- Radar calibration: waiting for a completed run.
+- Radar calibration: optional re-run with ≥ 45 s leave windows to measure leave/return latency.
