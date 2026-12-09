@@ -54,8 +54,15 @@ enum Keychain {
     /// Debug builds for the phone carry hub-seed.plist, made at build time from ~/.config/gsd on the Mac
     /// (the "Seed Hub credentials" script in project.yml). It fills an empty Keychain once.
     private static func seedFromBundleIfEmpty() {
+        #if targetEnvironment(simulator)
+        // Simulator screenshots: a seed placed in the app's Documents folder from the Mac (never in the bundle)
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("hub-seed.plist")
+        let seedURL = docs.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        #else
+        let seedURL = Bundle.main.url(forResource: "hub-seed", withExtension: "plist")
+        #endif
         guard read(.baseURL).isEmpty,
-              let url = Bundle.main.url(forResource: "hub-seed", withExtension: "plist"),
+              let url = seedURL,
               let seed = NSDictionary(contentsOf: url) as? [String: String] else { return }
         let keys: [(String, Key)] = [("baseURL", .baseURL), ("token", .token),
                                      ("accessClientId", .accessClientId), ("accessClientSecret", .accessClientSecret)]

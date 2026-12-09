@@ -142,7 +142,8 @@ final class AppModel {
     }
 
     func pushCalendar() async {
-        if demoMode || config == nil { return }
+        // `-noCalendarPush YES`: simulator screenshots against the real Hub must not replace its calendar with the sim's empty one
+        if demoMode || config == nil || UserDefaults.standard.bool(forKey: "noCalendarPush") { return }
         calendarStatus = await CalendarService.shared.push(client)
     }
 
