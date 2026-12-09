@@ -141,3 +141,5 @@ body.dev,body.dev *{cursor:default}
 /* bench (old pages) close button */
 #bench-wrap{position:fixed;inset:0;z-index:100;background:#0b0d12}
 #bench-close{position:fixed;right:150px;top:8px;z-index:101;min-height:48px;padding:0 20px;border-radius:14px;background:#4da3ff;color:#04101f;font:700 18px system-ui;border:0}
+.k-alts{display:flex;gap:10px;align-items:center;margin-top:16px;font:500 15px "Inter",sans-serif;color:var(--k-dim);min-width:0}
+.k-alt{padding:9px 16px;border-radius:20px;background:var(--k-card2);color:#fff;font:500 15px "Inter",sans-serif;max-width:330px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:box-shadow .2s}

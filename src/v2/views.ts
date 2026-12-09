@@ -28,13 +28,18 @@ export function todayTodos(): Todo[] {
   const seen = new Set<string>();
   return g.flatMap((x) => x.items).filter((t) => t.status === "open" && !seen.has(t.id) && seen.add(t.id));
 }
-const nowTodo = (): Todo | null => gsd.today?.groups.find((g) => g.key === "now")?.items[0] ?? todayTodos()[0] ?? null;
+// The Now task: the one you picked on the kiosk (kept until it is done), else GSD's first "now" item, else the first of today.
+let pinned = localStorage.getItem("dt.now") ?? "";
+const nowTodo = (): Todo | null => todayTodos().find((t) => t.id === pinned) ?? gsd.today?.groups.find((g) => g.key === "now")?.items[0] ?? todayTodos()[0] ?? null;
+/** Up to two other tasks you could switch to from the Now card. */
+const alternatives = (cur: Todo | null): Todo[] => todayTodos().filter((t) => t.id !== cur?.id).slice(0, 2);
 
 // ---------------------------------------------------------------- Now
 export function nowView(ctx: Ctx): View {
   const el = card("now");
   let f = 0, busy = false;
   const ACTS = ["Done", "Focus 25", "Later"];
+  const n = () => ACTS.length + alternatives(nowTodo()).length;
   const v: View = {
     id: "now", label: "Now", colour: "var(--k-blue)", el,
     enter() { f = 0; },
@@ -48,20 +53,28 @@ export function nowView(ctx: Ctx): View {
       }
       const due = td.deadline ? duePhrase(td.deadline) : "";
       const block = live.present ? Date.now() - live.since : 0, frac = clamp(block / (45 * 60000), 0.02, 1);
-      const steps = td.checklist.slice(0, 4).map((c) => `<div class="k-step${c.done ? " done" : ""}"><i></i>${esc(c.title)}</div>`).join("");
+      const alts = alternatives(td);
+      const steps = td.checklist.slice(0, 3).map((c) => `<div class="k-step${c.done ? " done" : ""}"><i></i>${esc(c.title)}</div>`).join("");
       el.innerHTML = `<div class="k-head" style="color:var(--k-blue)">Now<i>${td.tags.includes("post-it") ? "from a post-it" : ""}</i></div>
         <h1 class="k-big">${esc(td.title)}</h1>
         ${due ? `<div class="k-due${due.startsWith("Due ") && !/today|tomorrow|Overdue/.test(due) ? " calm" : ""}">● ${esc(due)}</div>` : ""}
         <div class="k-steps">${steps}</div>
         <div class="k-prog"><div class="rail"><b style="width:${frac * 100}%"></b></div>
           <div class="lbls"><span>${live.present ? `Started ${hhmm(new Date(live.since))}` : "Not at the desk"}</span><span>${live.present ? `${ago(block)} into this block` : ""}</span></div></div>
-        ${open ? `<div class="k-acts">${ACTS.map((a, i) => `<span class="k-btn${i === 0 ? " pri" : ""}${i === f ? " k-foc" : ""}">${a}</span>`).join("")}</div>`
-               : `<div class="k-acts"><span class="k-hint">Press to open <span>· Done · Focus 25 · Later</span></span></div>`}`;
-      el.querySelectorAll<HTMLElement>(".k-btn").forEach((b, i) => (b.onclick = () => { f = i; v.press!(); }));
+        <div class="k-acts">${open ? ACTS.map((a, i) => `<span class="k-btn${i === 0 ? " pri" : ""}${i === f ? " k-foc" : ""}" data-i="${i}">${a}</span>`).join("")
+          : `<span class="k-hint">Press to open <span>· Done · Focus 25 · Later${alts.length ? " · or switch" : ""}</span></span>`}</div>
+        ${alts.length ? `<div class="k-alts"><span>Or work on</span>${alts.map((t, k) => `<span class="k-alt${open && f === ACTS.length + k ? " k-foc" : ""}" data-i="${ACTS.length + k}">${esc(t.title)}</span>`).join("")}</div>` : ""}`;
+      el.querySelectorAll<HTMLElement>("[data-i]").forEach((b) => (b.onclick = () => { f = +b.dataset.i!; v.press!(); }));
     },
-    turn(n) { f = clamp(f + n, 0, ACTS.length - 1); v.render(true); },
+    turn(d) { f = clamp(f + d, 0, n() - 1); v.render(true); },
     async press() {
       const td = nowTodo(); if (!td || busy) return;
+      if (f >= ACTS.length) {                                   // switch the Now task to one of the alternatives
+        const alt = alternatives(td)[f - ACTS.length]; if (!alt) return;
+        pinned = alt.id; localStorage.setItem("dt.now", pinned);
+        f = 0; ctx.flash(`Now: ${alt.title.length > 28 ? alt.title.slice(0, 27) + "…" : alt.title}`); v.render(true);
+        return;
+      }
       busy = true;
       try {
         if (f === 0) { ctx.flash("Done ✓"); ctx.close(); if (!(await complete(td.id))) ctx.flash("Couldn't reach GSD", "#ff6961"); }
