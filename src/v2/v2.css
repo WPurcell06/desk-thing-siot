@@ -1,6 +1,6 @@
 /* Desk Thing kiosk v2 (design: Figma "Kiosk v2 · Desk Thing"). Black, one big card, the dial drives everything. */
 :root{--k-bg:#000;--k-card:#1c1c1e;--k-card2:#2c2c2e;--k-line:#2c2c2e;--k-fg:#fff;--k-dim:#8e8e93;--k-dim2:#636366;
---k-blue:#0a84ff;--k-cyan:#64d2ff;--k-green:#30d158;--k-amber:#ffd60a;--k-orange:#ff9f0a;--k-red:#ff6961;
+--k-blue:#0a84ff;--k-cyan:#64d2ff;--k-green:#30d158;--k-amber:#ffd60a;--k-orange:#ff9f0a;--k-red:#ff6961;--k-purple:#bf5af2;
 --k-spring:cubic-bezier(.32,1.25,.5,1);--k-ease:cubic-bezier(.2,.8,.2,1)}
 html,body{margin:0;width:1280px;height:720px;overflow:hidden;background:#000}
 *{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;cursor:none}
@@ -151,3 +151,16 @@ body.dev,body.dev *{cursor:default}
 .k-aim .grid .k-btn.on{box-shadow:0 0 0 2px var(--k-amber)}
 #dt{touch-action:none;user-select:none;-webkit-user-select:none}
 .k-bnum b.wait{font-size:56px;color:var(--k-dim)}
+/* ---- focus / desk time / calendar ---- */
+.k-range{position:relative;height:46px;margin:22px 0 8px}
+.k-range i{position:absolute;top:6px;height:14px;border-radius:7px;background:#30d15855}
+.k-range b{position:absolute;top:0;width:4px;height:26px;margin-left:-2px;border-radius:2px;background:var(--k-green)}
+.k-range span{position:absolute;top:30px;font:500 13px "Inter",sans-serif;color:var(--k-dim2)}
+.k-range span:nth-of-type(1){left:0}.k-range span:nth-of-type(2){left:50%;transform:translateX(-50%)}.k-range span:nth-of-type(3){right:0}
+.k-range::before{content:"";position:absolute;left:0;right:0;top:12px;height:2px;background:#ffffff18}
+.k-sess .when{width:130px;font:600 17px "Inter",sans-serif;font-variant-numeric:tabular-nums;color:var(--k-dim)}
+.k-score{margin-left:auto;font:700 30px "Inter",sans-serif;font-variant-numeric:tabular-nums;min-width:52px;text-align:right}
+.k-chart{width:100%;height:auto;display:block;margin-top:4px}
+.k-legend{display:flex;gap:24px;margin:10px 0 0;font:500 14px "Inter",sans-serif;color:var(--k-dim)}
+.k-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px}
+.k-day{font:600 13px "Inter",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--k-dim2);margin:4px 8px -4px;flex:none}

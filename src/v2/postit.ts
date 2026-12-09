@@ -121,7 +121,7 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
       checklist: d.checklist.map((title) => ({ id: crypto.randomUUID?.() ?? String(Math.random()), title, done: false })),
       when: { kind: "date", date: isoLocal(new Date()).slice(0, 10), context: null },
     } as never);
-    if (!id) { ui.done("Couldn't reach GSD", false); return; }
+    if (!id) { ui.done("Couldn't reach the Hub", false); return; }
     ui.done(i === 1 ? "Added · fix it on your phone" : "Added to To-dos");
     ui.added(id);
   }

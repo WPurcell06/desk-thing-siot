@@ -23,6 +23,7 @@ export interface When { kind: "none" | "date" | "evening" | "someday" | "context
 export interface Todo {
   id: string; title: string; notes: string; checklist: ChecklistItem[]; tags: string[]; when: When; deadline: string | null;
   status: "open" | "completed" | "cancelled"; order: number;
+  priority?: number | null; estimate_min?: number | null;      // Desk Thing task fields (0-3; minutes)
 }
 export interface Desk { state: "present" | "away" | "unknown"; since: string; last_frame_at: string | null; distance_cm: number | null }
 export interface Group { key: "now" | "today" | "evening" | "at_desk" | string; title: string; items: Todo[] }
@@ -65,6 +66,8 @@ export function staleReason(): string {
 
 class HttpError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 
+/** GET any Desk Thing Hub route with the kiosk's token (forecast, desk history, sessions...). */
+export const hubGet = <T>(path: string) => req<T>("GET", path);
 async function req<T>(method: string, path: string, body?: unknown, ms = 8000): Promise<T> {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), ms);
@@ -121,7 +124,7 @@ async function loadToday() {
 async function loadEvents() {
   if (GSD_MOCK) { state.events = mock.events; return; }
   const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-  const d1 = new Date(d0); d1.setDate(d1.getDate() + 1);
+  const d1 = new Date(d0); d1.setDate(d1.getDate() + 2);          // today and tomorrow (Calendar card)
   const q = `from=${encodeURIComponent(isoLocal(d0))}&to=${encodeURIComponent(isoLocal(d1))}`;
   state.events = list<CalEvent>(await req("GET", `/api/calendar/events?${q}`), "events", "items")
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
@@ -294,7 +297,8 @@ export function duePhrase(deadline: string): string {
 /** Today's events that have not ended yet, all-day ones first. */
 export function upcomingEvents(): CalEvent[] {
   const now = Date.now();
-  return state.events.filter((e) => Date.parse(e.end) > now).sort((a, b) => Number(b.all_day) - Number(a.all_day) || Date.parse(a.start) - Date.parse(b.start));
+  const eod = new Date(); eod.setHours(23, 59, 59, 999);
+  return state.events.filter((e) => Date.parse(e.end) > now && Date.parse(e.start) <= +eod).sort((a, b) => Number(b.all_day) - Number(a.all_day) || Date.parse(a.start) - Date.parse(b.start));
 }
 
 /** Free time before the next timed event today, for example "40 min free before Design review". */

@@ -1,9 +1,10 @@
 // The five home views. Each is one big card; on the home row the dial moves between them. Press opens a view, then the
 // dial moves a white focus ring inside it and press acts on what is focused. Hold (in the shell) goes back.
-import { state as gsd, duePhrase, upcomingEvents, hhmm, complete, patchTodo, Todo, isoLocal } from "../gsd";
+import { state as gsd, duePhrase, upcomingEvents, hhmm, complete, patchTodo, Todo, isoLocal, MONTHS } from "../gsd";
 import { radioCall, isTauri } from "../api";
 import { esc, calColour } from "./util";
 import { live, mins } from "./live";
+import { hub, DeskSession } from "./hub";
 
 export interface Ctx {
   flash(text: string, colour?: string): void;     // short message in the capsule
@@ -77,12 +78,12 @@ export function nowView(ctx: Ctx): View {
       }
       busy = true;
       try {
-        if (f === 0) { ctx.flash("Done ✓"); ctx.close(); if (!(await complete(td.id))) ctx.flash("Couldn't reach GSD", "#ff6961"); }
+        if (f === 0) { ctx.flash("Done ✓"); ctx.close(); if (!(await complete(td.id))) ctx.flash("Couldn't reach the Hub", "#ff6961"); }
         if (f === 1) { ctx.focus(td.title, 25); ctx.close(); }
         if (f === 2) {
           ctx.close();
           const ok = await patchTodo(td.id, { when: { kind: "evening", date: isoLocal(new Date()).slice(0, 10), context: null } });
-          ctx.flash(ok ? "Moved to this evening" : "Couldn't reach GSD", ok ? undefined : "#ff6961");
+          ctx.flash(ok ? "Moved to this evening" : "Couldn't reach the Hub", ok ? undefined : "#ff6961");
         }
       } finally { busy = false; }
     },
@@ -131,7 +132,7 @@ export function todosView(ctx: Ctx): View {
       const first = open ? clamp(f - 2, 0, Math.max(0, all.length - 5)) : 0;
       const rows = all.slice(first, first + 5).map((t, k) => {
         const i = first + k, isNew = ctx.newIds.has(t.id), pi = t.tags.includes("post-it");
-        const sub = [pi ? "Post-it" : "", t.deadline ? duePhrase(t.deadline) : "", t.when.kind === "evening" ? "This evening" : ""].filter(Boolean).join(" · ") || (t.when.kind === "context" ? "At your desk" : "Today");
+        const sub = [t.priority ? "!".repeat(t.priority) : "", t.estimate_min ? `~${t.estimate_min} min` : "", pi ? "Post-it" : "", t.deadline ? duePhrase(t.deadline) : "", t.when.kind === "evening" ? "This evening" : ""].filter(Boolean).join(" · ") || (t.when.kind === "context" ? "At your desk" : "Today");
         return `<div class="k-row${open && i === f ? " k-foc" : ""}${isNew && !(open && i === f) ? " new" : ""}${ticked.has(t.id) ? " ticked" : ""}" data-i="${i}">
           <i class="c"></i><div class="t"><b>${esc(t.title)}</b><span class="${pi ? "pi" : ""}">${esc(sub)}</span></div>${isNew ? `<span class="k-badge">NEW</span>` : ""}</div>`;
       }).join("");
@@ -147,7 +148,7 @@ export function todosView(ctx: Ctx): View {
       ticked.add(t.id); v.render(true);
       const ok = await complete(t.id);
       setTimeout(() => { ticked.delete(t.id); v.render(open); }, 900);
-      if (!ok) ctx.flash("Couldn't reach GSD", "#ff6961");
+      if (!ok) ctx.flash("Couldn't reach the Hub", "#ff6961");
     },
   };
   return v;
@@ -158,16 +159,32 @@ export function comingView(): View {
   const el = card("coming");
   let f = 0;
   const v: View = {
-    id: "coming", label: "Coming up", colour: "var(--k-red)", el,
+    id: "coming", label: "Calendar", colour: "var(--k-red)", el,
     enter() { f = 0; },
     render(open) {
-      const evs = upcomingEvents();
-      f = clamp(f, 0, Math.max(0, evs.length - 1));
-      const first = open ? clamp(f - 2, 0, Math.max(0, evs.length - 5)) : 0;
-      el.innerHTML = `<div class="k-head" style="color:var(--k-red)">Coming up<i>today</i></div><div class="k-list">${evs.slice(first, first + 5).map((e, k) => `
-        <div class="k-row k-ev${open && first + k === f ? " k-foc" : ""}"><span class="when">${e.all_day ? "All day" : hhmm(new Date(e.start))}</span><i class="bar" style="background:${calColour(e.calendar)}"></i>
-        <div class="t"><b>${esc(e.title)}</b><span>${e.location ? esc(e.location) : e.attendees > 1 ? `${e.attendees} people` : esc(e.calendar)}</span></div></div>`).join("")
-        || `<div class="k-empty">Nothing else today.</div>`}</div>`;
+      // Today's and tomorrow's events (macOS Calendar, pushed to the Hub by the Mac), plus tasks due in that window.
+      const now = new Date(), t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+      const end = new Date(t0); end.setDate(end.getDate() + 2);
+      type Item = { day: number; at: number; when: string; title: string; sub: string; colour: string };
+      const items: Item[] = gsd.events.filter((e) => Date.parse(e.end) > +now && Date.parse(e.start) < +end).map((e) => {
+        const s = new Date(e.start);
+        return { day: s < t0 ? 0 : Math.floor((+s - +t0) / 864e5), at: e.all_day ? 0 : +s, when: e.all_day ? "All day" : hhmm(s), title: e.title,
+          sub: e.location ?? (e.attendees > 1 ? `${e.attendees} people` : e.calendar), colour: calColour(e.calendar) };
+      });
+      for (const t of todayTodos()) if (t.deadline) {
+        const d = new Date(t.deadline.length <= 10 ? t.deadline + "T23:59" : t.deadline);
+        if (d < end) items.push({ day: Math.max(0, Math.floor((+d - +t0) / 864e5)), at: +d, when: t.deadline.length <= 10 ? "Due" : hhmm(d), title: t.title, sub: "Task deadline", colour: "var(--k-orange)" });
+      }
+      items.sort((a, b) => a.day - b.day || a.at - b.at);
+      f = clamp(f, 0, Math.max(0, items.length - 1));
+      const first = open ? clamp(f - 2, 0, Math.max(0, items.length - 5)) : 0;
+      let lastDay = -1;
+      const rows = items.slice(first, first + 5).map((e, k) => {
+        const hdr = e.day !== lastDay ? `<div class="k-day">${e.day === 0 ? "Today" : "Tomorrow"}</div>` : ""; lastDay = e.day;
+        return hdr + `<div class="k-row k-ev${open && first + k === f ? " k-foc" : ""}"><span class="when">${e.when}</span><i class="bar" style="background:${e.colour}"></i>
+          <div class="t"><b>${esc(e.title)}</b><span>${esc(e.sub)}</span></div></div>`;
+      }).join("");
+      el.innerHTML = `<div class="k-head" style="color:var(--k-red)">Calendar<i>today and tomorrow</i></div><div class="k-list">${rows || `<div class="k-empty">Nothing on today or tomorrow.</div>`}</div>`;
     },
     turn(n) { f += n; v.render(true); },
   };
@@ -219,4 +236,78 @@ export function lampView(): View {
     press() { lampToggle(); v.render(true); },
   };
   return v;
+}
+
+// ---------------------------------------------------------------- Focus (live forecast + today's sessions, as in the app)
+const hm = (m: number) => (m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}`);
+const scoreCol = (s: number | null) => (s == null ? "var(--k-dim)" : s >= 75 ? "var(--k-green)" : s >= 50 ? "var(--k-amber)" : "var(--k-red)");
+function sessionRow(s: DeskSession, foc: boolean) {
+  const a = new Date(s.start), b = new Date(s.end), t = s.tasks_completed ?? [];
+  return `<div class="k-row k-sess${foc ? " k-foc" : ""}"><span class="when">${hhmm(a)}–${hhmm(b)}</span>
+    <div class="t"><b>${hm(s.minutes)}${t.length ? ` · ${t.length} task${t.length > 1 ? "s" : ""} done` : ""}</b><span>${t.length ? esc(t.map((x) => x.title).join(" · ")) : s.tasks_completed == null ? "No task data for this session" : "No tasks finished"}</span></div>
+    <span class="k-score" style="color:${scoreCol(s.focus_score)}">${s.focus_score == null ? "–" : Math.round(s.focus_score)}</span></div>`;
+}
+export function focusView(): View {
+  const el = card("focus");
+  let f = 0;
+  const v: View = {
+    id: "focus", label: "Focus", colour: "var(--k-green)", el,
+    enter() { f = 0; },
+    render(open) {
+      const fc = hub.forecast, ss = [...hub.sessions].reverse();
+      const upd = fc?.computed_at ? mins(Date.now() - Date.parse(fc.computed_at)) : null;
+      const head = `<div class="k-head" style="color:var(--k-green)">Focus<i>${fc?.available ? `forecast · ${upd! < 1 ? "just now" : `${upd} min ago`}${fc.stale ? " · stale" : ""}` : ""}</i></div>`;
+      if (open) {
+        f = clamp(f, 0, Math.max(0, ss.length - 1));
+        const first = clamp(f - 2, 0, Math.max(0, ss.length - 5));
+        el.innerHTML = head + `<div class="k-small" style="margin:-6px 0 10px">Today's sessions · focus score 0–100</div><div class="k-list">${ss.slice(first, first + 5).map((s, k) => sessionRow(s, first + k === f)).join("") || `<div class="k-empty">No sessions yet today.</div>`}</div>`;
+        return;
+      }
+      if (!fc?.available) { el.innerHTML = head + `<h1 class="k-big">Forecast warming up</h1><div class="k-note">It appears once the Mac has a few minutes of today's activity.</div>`; return; }
+      const bl = fc.block_length, scored = hub.sessions.filter((s) => s.focus_score != null);
+      const avg = scored.length ? Math.round(scored.reduce((a, s) => a + s.focus_score!, 0) / scored.length) : null;
+      el.innerHTML = head + `<h1 class="k-big">${fc.in_block ? "You're in a focus block" : "Between blocks"}</h1>
+        <div class="k-note">${bl ? `${fc.in_block ? "Blocks like this one" : "Your next block will"} usually last <b>${Math.round(bl.median_min)} min</b> (${Math.round(bl.lo_min)}–${Math.round(bl.hi_min)}).` : ""}
+        ${fc.hazard_15m != null ? ` ${Math.round(fc.hazard_15m * 100)}% chance you stop in the next 15 min.` : ""}</div>
+        ${bl ? `<div class="k-range"><i style="left:${(bl.lo_min / 120) * 100}%;width:${((Math.min(bl.hi_min, 120) - bl.lo_min) / 120) * 100}%"></i><b style="left:${(Math.min(bl.median_min, 120) / 120) * 100}%"></b><span>0</span><span>1 h</span><span>2 h</span></div>` : ""}
+        <div class="k-stats">
+          <div><b>${fc.deep_work_minutes_today != null ? hm(fc.deep_work_minutes_today) : "–"}</b><span>deep work today</span></div>
+          <div><b>${hub.sessions.length}</b><span>sessions today</span></div>
+          <div><b style="color:${scoreCol(avg)}">${avg ?? "–"}</b><span>average focus score</span></div></div>
+        <div class="k-small" style="margin-top:14px">Press to see today's sessions</div>`;
+    },
+    turn(n) { f += n; v.render(true); },
+  };
+  return v;
+}
+
+// ---------------------------------------------------------------- Desk time (radar presence, back to day one)
+export function deskView(): View {
+  const el = card("desk");
+  return {
+    id: "desk", label: "Desk time", colour: "var(--k-purple)", el,
+    render() {
+      const days = hub.days.filter((d) => d.source === "radar" && d.present_minutes != null);
+      const last = days.slice(-35), W = 800, H = 210, bw = W / Math.max(last.length, 1);
+      const max = Math.max(360, ...last.map((d) => d.present_minutes!));
+      const bars = last.map((d, i) => {
+        const p = d.present_minutes!, fm = d.focused_minutes ?? 0, x = i * bw + 2, w = Math.max(2, bw - 4);
+        const hp = (p / max) * H, hf = (Math.min(fm, p) / max) * H, today = i === last.length - 1;
+        return `<rect x="${x}" y="${H - hp}" width="${w}" height="${hp}" rx="3" fill="${today ? "#bf5af2" : "#3a3a3c"}"/>` +
+          (hf ? `<rect x="${x}" y="${H - hf}" width="${w}" height="${hf}" rx="3" fill="${today ? "#e0b0ff" : "#8e5bb0"}"/>` : "");
+      }).join("");
+      const grid = [2, 4, 6].filter((h) => h * 60 <= max).map((h) => `<line x1="0" x2="${W}" y1="${H - (h * 60 / max) * H}" y2="${H - (h * 60 / max) * H}" stroke="#ffffff14"/><text x="${W}" y="${H - (h * 60 / max) * H - 4}" text-anchor="end" fill="#8e8e93" font-size="13">${h} h</text>`).join("");
+      const today = days[days.length - 1], wk = days.slice(-7), avg = wk.length ? wk.reduce((a, d) => a + d.present_minutes!, 0) / wk.length : 0;
+      const total = days.reduce((a, d) => a + d.present_minutes!, 0);
+      const first = days[0] ? new Date(days[0].date) : null;
+      el.innerHTML = `<div class="k-head" style="color:var(--k-purple)">Desk time<i>${first ? `radar · since ${first.getDate()} ${MONTHS[first.getMonth()].slice(0, 3)}` : ""}</i></div>
+        ${days.length ? `<svg class="k-chart" viewBox="0 0 ${W} ${H + 4}">${grid}${bars}</svg>
+        <div class="k-legend"><span><i style="background:#3a3a3c"></i>at the desk</span><span><i style="background:#8e5bb0"></i>focused (Mac in use)</span></div>
+        <div class="k-stats">
+          <div><b>${today ? hm(today.present_minutes!) : "–"}</b><span>today</span></div>
+          <div><b>${hm(avg)}</b><span>a day, last 7 days</span></div>
+          <div><b>${Math.round(total / 60)} h</b><span>in ${days.length} days</span></div></div>`
+        : `<h1 class="k-big">${hub.at ? "No history yet" : "Loading…"}</h1><div class="k-note">Time at the desk appears here once the Mac has sent it to the Hub.</div>`}`;
+    },
+  };
 }

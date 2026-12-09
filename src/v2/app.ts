@@ -6,9 +6,10 @@
 import "./v2.css";
 import { onEncoder, isTauri } from "../api";
 import { onChange as onGsd, state as gsd, hhmm } from "../gsd";
+import { onHub, startHub } from "./hub";
 import { live, onLive, startLive, poke, mins, sleepNow, sleeping } from "./live";
 import { I, GREEN, AMBER, RED, GREY } from "./icons";
-import { View, Ctx, nowView, bodyView, todosView, comingView, lampView, lamp, lampToggle, syncLamp } from "./views";
+import { View, Ctx, nowView, bodyView, todosView, comingView, lampView, focusView, deskView, lamp, lampToggle, syncLamp } from "./views";
 import { startPostits } from "./postit";
 import { startAim } from "./aim";
 
@@ -71,7 +72,7 @@ setInterval(() => {
 
 // ------------------------------------------------------------------ views + carousel
 const ctx: Ctx = { flash, focus: startFocus, close: () => closeView(), newIds: new Map() };
-const views: View[] = [nowView(ctx), bodyView(), todosView(ctx), comingView(), lampView()];
+const views: View[] = [nowView(ctx), focusView(), todosView(ctx), comingView(), deskView(), bodyView(), lampView()];
 views.forEach((v) => track.append(v.el));
 strip.innerHTML = views.map((v) => `<span>${v.label}</span>`).join("");
 strip.querySelectorAll<HTMLElement>("span").forEach((s, i) => (s.onclick = () => { poke(); closeView(); goTo(i); }));
@@ -228,6 +229,8 @@ onLive(() => {
   else if (opened && views[cur].id === "body") views[cur].render(true);
 });
 onGsd(() => { if (live.power === "awake") renderViews(); capsule(); });
+onHub(() => { if (live.power === "awake") renderViews(); });
+startHub();
 
 startLive();
 goTo(0);
