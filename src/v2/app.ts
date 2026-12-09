@@ -97,7 +97,7 @@ const tiles: Tile[] = [
     sub: () => (!gsd.loadedAt ? "connecting…" : gsd.apiOk ? `Connected · updated ${hhmm(new Date(gsd.loadedAt))}${gsd.streamUp ? " · live" : ""}` : "Can't reach the NAS") },
   { name: "Radar", icon: I.radar, ok: () => live.radarOk,
     sub: () => (!live.radarOk ? "no data from the recorder" : live.present ? `Present · ${live.dist ?? "–"} cm` : "Nobody at the desk") },
-  { name: "Post-it camera", icon: I.cam, ok: () => (live.recorderOk || !isTauri ? true : null), sub: () => "Ready · double-tap the desk" },
+  { name: "Post-it camera", icon: I.cam, ok: () => (live.recorderOk || !isTauri ? true : null), sub: () => "Double-tap the desk · press to aim", act: () => openBench("postit") },
   { name: "Lamp", icon: I.lamp, ok: () => lamp.on, sub: () => (lamp.on ? `${Math.round(lamp.frac * 100)}% · press to turn off` : "Off · press to turn on"), act: () => lampToggle() },
   { name: "Screen", icon: I.moon, ok: () => null, sub: () => "Sleep now · wakes when you're back", act: () => { openPanel(false); sleepNow(); } },
 ];
@@ -111,7 +111,7 @@ function renderPanel() {
       ${t.name === "Lamp" && lamp.on ? `<div class="lvl"><b style="width:${lamp.frac * 100}%"></b></div>` : ""}<b>${t.name}</b><span>${t.sub()}</span></div>`; }).join("")}</div>
     <div class="foot"><span>Turn to move · Press to use · Hold to close</span><span class="k-btn" data-bench>Bench tools</span></div>`;
   panel.querySelectorAll<HTMLElement>(".k-tile").forEach((t) => (t.onclick = () => { pf = +t.dataset.i!; tiles[pf].act?.(); renderPanel(); }));
-  (panel.querySelector("[data-bench]") as HTMLElement).onclick = openBench;
+  (panel.querySelector("[data-bench]") as HTMLElement).onclick = () => openBench();
 }
 function openPanel(on: boolean) {
   panelOpen = on; panel.classList.toggle("on", on); scrim.classList.toggle("on", on || modal);
@@ -130,7 +130,7 @@ const postits = startPostits(root, {
 
 // ------------------------------------------------------------------ bench (the old device pages, for calibration and fixes)
 let benchOpen = false;
-async function openBench() {
+async function openBench(page?: string) {
   openPanel(false);
   benchOpen = true;
   let wrap = document.getElementById("bench-wrap");
@@ -143,6 +143,7 @@ async function openBench() {
     document.body.append(close);
     await import("../main");
   } else { wrap.hidden = false; (document.getElementById("bench-close") as HTMLElement).hidden = false; }
+  if (page) (window as unknown as { go?: (id: string) => void }).go?.(page);
 }
 
 // ------------------------------------------------------------------ input: dial, keys, touch
