@@ -22,4 +22,4 @@ date,source,present_minutes,focused_minutes,sessions,mean_focus_score,radar_cove
 2026-12-06,radar,57,20,1,95.6,1.0,mongo+maclog
 2026-12-07,radar,597,469,6,77.4,0.988,mongo+maclog
 2026-12-08,radar,646,509,7,77.3,1.0,mongo+maclog
-2026-12-09,radar,38,17,3,65.3,0.703,mongo+maclog
+2026-12-09,radar,50,26,4,69.8,0.721,mongo+maclog

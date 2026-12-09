@@ -43,20 +43,8 @@ struct CalendarView: View {
             Group {
                 if span == .week && (access || model.demoMode) { weekLayout } else { agendaList }
             }
-            .navigationTitle(span == .day ? anchor.formatted(.dateTime.weekday(.wide).day().month()) : "Week")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Picker("Span", selection: $span) { ForEach(Span.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).frame(width: 120)
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { showInsights.toggle() } label: { Image(systemName: showInsights ? "target" : "circle.dashed") }
-                        .accessibilityLabel(showInsights ? "Hide desk sessions" : "Show desk sessions")
-                    Button { move(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Previous")
-                    Button("Today") { anchor = Calendar.current.startOfDay(for: Date()) }
-                    Button { move(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next")
-                }
-            }
+            .safeAreaInset(edge: .top, spacing: 0) { controls }
+            .toolbar(.hidden, for: .navigationBar)
             .refreshable { load(); await loadMeetings(); await model.pushCalendar(); await model.refreshTasks(); await model.refreshInsights() }
             .task { load(); await loadMeetings() }
             .onChange(of: anchor) { _, _ in load(); Task { await loadMeetings() } }
@@ -66,11 +54,45 @@ struct CalendarView: View {
         }
     }
 
+    /// One row of controls in the content, not the toolbar: on iOS 26 toolbar items get a glass capsule of their own,
+    /// which doubled up around the segmented picker.
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Picker("Span", selection: $span) { ForEach(Span.allCases) { Text($0.rawValue).tag($0) } }
+                    .pickerStyle(.segmented).frame(width: 130)
+                Spacer()
+                Button { showInsights.toggle() } label: { Image(systemName: showInsights ? "target" : "circle.dashed") }
+                    .accessibilityLabel(showInsights ? "Hide desk sessions" : "Show desk sessions")
+                Button { move(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Previous")
+                Button("Today") { anchor = Calendar.current.startOfDay(for: Date()) }
+                    .fontWeight(showsToday ? .regular : .semibold).disabled(showsToday)
+                Button { move(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next")
+            }
+            .buttonStyle(.borderless).controlSize(.regular)
+            Text(rangeTitle).font(.title3.weight(.bold))
+        }
+        .padding(.horizontal).padding(.top, 4).padding(.bottom, 6)
+        .background(.bar)
+    }
+
+    private var showsToday: Bool { days.contains { Calendar.current.isDateInToday($0) } }
+
+    /// "This week" / "Today" only when that's what's shown; otherwise the dates.
+    private var rangeTitle: String {
+        if span == .day {
+            return Calendar.current.isDateInToday(anchor) ? "Today · " + anchor.formatted(.dateTime.weekday(.wide).day().month())
+                : anchor.formatted(.dateTime.weekday(.wide).day().month().year())
+        }
+        guard let f = days.first, let l = days.last else { return "" }
+        let r = f.formatted(.dateTime.day().month(.abbreviated)) + " – " + l.formatted(.dateTime.day().month(.abbreviated))
+        return showsToday ? "This week · " + r : r
+    }
+
     private var weekLayout: some View {
         VStack(spacing: 0) {
-            if model.demoMode { HStack { SampleDataPill(); Spacer() }.padding(.horizontal).padding(.bottom, 6) }
             DayStrip(days: days, deskLine: showInsights ? { deskLine($0) } : nil)
-            WeekGrid(days: days, items: { agenda(on: $0) },
+            WeekGrid(days: days, onDay: { anchor = $0; span = .day }, items: { agenda(on: $0) },
                      sessions: { d in showInsights ? sessions(on: d) : [] },
                      ticks: { d in showInsights ? ticks(on: d) : [] },
                      onOpen: { item in if let t = item.task { model.openTaskID = t.id } else { opened = item } }, onSession: { openedSession = $0 })

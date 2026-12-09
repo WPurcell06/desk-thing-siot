@@ -50,6 +50,7 @@ struct WeekGrid: View {
     static let gutter: CGFloat = 28
     static let hourHeight: CGFloat = 52
     let days: [Date]
+    var onDay: (Date) -> Void = { _ in }
     let items: (Date) -> [AgendaItem]
     var sessions: (Date) -> [DeskSession] = { _ in [] }
     var ticks: (Date) -> [(Date, String)] = { _ in [] }
@@ -84,20 +85,25 @@ struct WeekGrid: View {
                 Color.clear.frame(width: Self.gutter - 2, height: 1)
                 ForEach(Array(days.enumerated()), id: \.offset) { i, _ in
                     VStack(spacing: 2) {
-                        ForEach(allDay[i]) { e in
+                        ForEach(allDay[i].prefix(allDay[i].count > 3 ? 2 : 3)) { e in
                             Button { onOpen(e) } label: {
                                 HStack(spacing: 2) {
                                     if e.kind == .deadline { Image(systemName: "flag.fill").font(.system(size: 7)) }
                                     else if e.kind == .task { Image(systemName: "checklist").font(.system(size: 7)) }
-                                    Text(e.title).lineLimit(1)
+                                    Text(e.title).lineLimit(2).minimumScaleFactor(0.85)
                                 }
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(.primary)
                                 .padding(.horizontal, 4).padding(.vertical, 2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(RoundedRectangle(cornerRadius: 4).fill(e.color.opacity(0.18)))
                             }
                             .buttonStyle(.plain)
+                        }
+                        if allDay[i].count > 3 {
+                            Button("+\(allDay[i].count - 2)") { onDay(days[i]) }
+                                .font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.accent)
+                                .accessibilityLabel("\(allDay[i].count - 2) more, open the day")
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -154,7 +160,9 @@ struct WeekGrid: View {
                 ForEach(Array(days.enumerated()), id: \.offset) { i, day in
                     let timed = items(day).filter { !$0.allDay }
                     ForEach(Self.layout(timed, day: day)) { placed in
-                        Button { onOpen(placed.event) } label: { EventBlock(event: placed.event) }
+                        Button { onOpen(placed.event) } label: {
+                            EventBlock(event: placed.event, showTitle: columnWidth / CGFloat(placed.lanes) >= 22)
+                        }
                             .buttonStyle(.plain)
                             .frame(width: columnWidth / CGFloat(placed.lanes) - 3, height: max(18, placed.height - 2))
                             .offset(x: Self.gutter + CGFloat(i) * columnWidth + CGFloat(placed.lane) * columnWidth / CGFloat(placed.lanes) + 1.5,
@@ -228,14 +236,28 @@ struct WeekGrid: View {
 
 struct EventBlock: View {
     let event: AgendaItem
+    var showTitle = true
+
+    /// "DESE60017 Lecture: Sensing" -> ("Lecture: Sensing", "DESE60017"): the course code goes under the name.
+    static func split(_ title: String) -> (String, String?) {
+        let parts = title.split(separator: " ", maxSplits: 1).map(String.init)
+        guard parts.count == 2, parts[0].count >= 4, parts[0].contains(where: \.isNumber),
+              parts[0].allSatisfy({ $0.isUppercase || $0.isNumber || $0 == "-" || $0 == "_" }) else { return (title, nil) }
+        return (parts[1].trimmingCharacters(in: CharacterSet(charactersIn: "-–: ")), parts[0])
+    }
+
     var body: some View {
+        let (name, code) = Self.split(event.title)
         VStack(alignment: .leading, spacing: 1) {
-            Text(event.title).lineLimit(3)
-            if event.notesURL != nil { Image(systemName: "doc.text").font(.system(size: 8)).foregroundStyle(Theme.accent) }
+            if showTitle {
+                Text(name).lineLimit(4).minimumScaleFactor(0.8)
+                if let code { Text(code).font(.system(size: 7, weight: .medium)).foregroundStyle(.secondary).lineLimit(1) }
+                if event.notesURL != nil { Image(systemName: "doc.text").font(.system(size: 8)).foregroundStyle(Theme.accent) }
+            }
         }
-        .font(.system(size: 10, weight: .semibold))
+        .font(.system(size: 9, weight: .semibold))
         .foregroundStyle(.primary)
-        .padding(3)
+        .padding(2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(event.color.opacity(0.18)))
         .contentShape(Rectangle())

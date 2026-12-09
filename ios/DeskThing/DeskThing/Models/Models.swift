@@ -124,6 +124,8 @@ struct Forecast: Codable, Equatable {
     var hazard15m: Double?               // P(a focus block starts in the next 15 min); null while in a block
     var blockLength: Range?              // current block, or one starting now
     var deepWorkMinutesToday: Int?
+    var deskMinutes: Int?                // part of deep work at the desk (radar present)
+    var awayMinutes: Int?                // part away from the desk (Mac shows a person at the keyboard)
     var inBlock: Bool?
 
     enum CodingKeys: String, CodingKey {
@@ -132,6 +134,7 @@ struct Forecast: Codable, Equatable {
         case hazard15m = "hazard_15m"
         case blockLength = "block_length"
         case deepWorkMinutesToday = "deep_work_minutes_today"
+        case deskMinutes = "desk_minutes", awayMinutes = "away_minutes"
         case inBlock = "in_block"
     }
 }

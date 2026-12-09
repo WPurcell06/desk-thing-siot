@@ -15,6 +15,9 @@ Models (same as a3_focus.py, fitted on all 17 Nov - 5 Dec data instead of the tr
   per-tree predictions.
 Focus block = Mac auto_state "working" (minute mode, >= 6 rows) runs >= 15 min, gaps <= 2 min merged. Day = 04:00-04:00.
 Live (today) a working minute also needs desk-radar presence, so automation on the Mac with nobody at the desk is not a block.
+Work away from the desk is counted separately (away_minutes): no radar presence, but in >= half of the minute's samples the
+Mac is unlocked, had keyboard/trackpad input in the last 60 s and has a work app in front. deep_work_minutes_today = desk_minutes
++ away_minutes. Display/video power assertions play no part.
 
 Hub address and token: HUB_URL (default http://nas.local:8787, the LAN; no Cloudflare headers needed) and
 ~/.config/gsd/tokens/mac-agent. The token is never printed.
@@ -43,6 +46,8 @@ SPLIT = pd.Timestamp("2026-11-29").date()   # same time-ordered split as models/
 TZ = "Europe/London"
 FH = ["hour", "dow", "since_last_h", "worked_today", "dtd"]
 FD = ["hour_s", "dow", "prev_len", "gap_before", "n_today", "work_today_before", "dtd"]
+# foreground-app categories that count as work when away from the desk (video/power assertions are ignored)
+WORK_CATEGORIES = {"ai", "writing", "reading", "coding", "design_cad"}
 OUTAGE = (pd.Timestamp("2026-11-22 02:03", tz=TZ).value // 10**9, pd.Timestamp("2026-11-24 17:07", tz=TZ).value // 10**9)
 
 
@@ -150,14 +155,19 @@ def mac_minutes(since, now):
                 except (ValueError, KeyError, TypeError):
                     continue
                 if since <= t <= now:
-                    rows.append((int(t // 60 * 60), e["value"].get("auto_state")))
+                    v = e["value"]
+                    idle = v.get("idle_s")
+                    # a sample with a person at the keyboard: unlocked, input in the last 60 s, a work app in front
+                    active = (not v.get("locked")) and idle is not None and idle < 60 and v.get("category") in WORK_CATEGORIES
+                    rows.append((int(t // 60 * 60), v.get("auto_state"), active))
     if not rows:
-        return pd.DataFrame(columns=["working"])
-    d = pd.DataFrame(rows, columns=["minute", "state"])
-    m = d.groupby("minute").agg(n=("state", "size"), state=("state", lambda s: s.mode().iloc[0]))
+        return pd.DataFrame(columns=["working", "active"])
+    d = pd.DataFrame(rows, columns=["minute", "state", "active"])
+    m = d.groupby("minute").agg(n=("state", "size"), state=("state", lambda s: s.mode().iloc[0]), act=("active", "mean"))
     grid = pd.DataFrame(index=range(int(since // 60 * 60), int(now // 60 * 60) + 60, 60))
     grid = grid.join(m)
     grid["working"] = (grid.state == "working") & (grid.n >= 6)
+    grid["active"] = grid.working & (grid.act >= 0.5)
     return grid
 
 
@@ -193,8 +203,15 @@ def compute(models, now=None):
     # Earlier days keep the Mac-only definition the models were trained on (they only feed lag features).
     day_start = now - ((local(now) - pd.Timedelta(hours=4)).hour * 3600 + local(now).minute * 60 + local(now).second)
     present = radar_present_minutes(day_start, now)
+    away_min = 0
     if not grid.empty:
         today_rows = grid.index >= day_start
+        # Work away from the desk: no radar presence, but the Mac shows a person at the keyboard (see mac_minutes).
+        # Counted in blocks of >= 15 min like desk work; reported separately as away_minutes.
+        away = (grid.active.fillna(False).astype(bool) & today_rows
+                & ~(grid.index.isin(present) if present is not None else np.zeros(len(grid), bool)))
+        if away.any():
+            away_min = int(sum(b[2] for b in runs(away.values, grid.index.values) if b[0] >= day_start))
         if present is None:
             grid.loc[today_rows, "working"] = False      # no radar: claim no block rather than a false one
         else:
@@ -210,7 +227,8 @@ def compute(models, now=None):
     today_done = [b for b in done if day_of(b[0]) == today]
     deep = sum(b[2] for b in today_done) + (open_block[2] if open_block and day_of(open_block[0]) == today else 0)
     lt = local(now)
-    out = {"computed_at": datetime.now(timezone.utc).isoformat(), "deep_work_minutes_today": int(deep),
+    out = {"computed_at": datetime.now(timezone.utc).isoformat(), "deep_work_minutes_today": int(deep) + away_min,
+           "desk_minutes": int(deep), "away_minutes": away_min,
            "in_block": open_block is not None, "hazard_15m": None, "block_length": None,
            "model": "A3 RF (hazard 5 feat, length 7 feat), trained " + models["meta"]["trained_at"][:10]}
 

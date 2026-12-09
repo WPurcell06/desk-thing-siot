@@ -12,7 +12,7 @@ struct TodayView: View {
                     if let e = model.todayError { EmptyNote(symbol: "wifi.exclamationmark", text: e).padding(.horizontal, 4) }
                     nowCard
                     upNextCard
-                    HStack(spacing: 14) { deskCard; likelihoodCard }
+                    HStack(alignment: .top, spacing: 14) { deskCard; likelihoodCard }.fixedSize(horizontal: false, vertical: true)
                     VitalsCard()
                     deepWorkCard
                     todaySessionsCard
@@ -202,12 +202,18 @@ struct TodayView: View {
         Card(title: "Deep work today", symbol: "brain.head.profile") {
             if let m = model.forecast?.deepWorkMinutesToday {
                 Readout(value: "\(m / 60)h \(m % 60)m", unit: "", caption: "focus blocks of 15 min or more")
+                if let a = model.forecast?.awayMinutes, a > 0 {
+                    Text("at desk \(hmShort(model.forecast?.deskMinutes ?? m - a)) · elsewhere \(hmShort(a))")
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                }
                 ProgressView(value: min(Double(m) / 240, 1)).tint(Theme.accent)
             } else {
                 EmptyNote(symbol: "hourglass", text: "Deep-work minutes appear once the Hub serves the focus-block summary.")
             }
         }
     }
+
+    private func hmShort(_ m: Int) -> String { m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m" }
 
     private var deadlinesCard: some View {
         Card(title: "Upcoming deadlines", symbol: "calendar.badge.exclamationmark") {
