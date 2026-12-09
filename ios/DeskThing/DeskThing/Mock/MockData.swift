@@ -13,6 +13,20 @@ extension AppModel {
         forecast = Forecast(available: true, stale: false, computedAt: n, hazard15m: 0.34,
                             blockLength: .init(median: 40, lo: 25, hi: 62), deepWorkMinutesToday: 135, inBlock: false)
         forecastMissing = false
+        deskDays = (0..<24).map { i -> DeskDay in
+            let date = Day.string(n.addingTimeInterval(Double(i - 23) * 86400))
+            if [3, 4, 5, 19].contains(i) { return DeskDay(date: date, presentMinutes: nil, focusedMinutes: nil, source: "radar_artefact", sessions: nil) }
+            let p: Double = 300 + 220 * sin(Double(i) / 3) + Double((i * 37) % 90)
+            return DeskDay(date: date, presentMinutes: max(20, p), focusedMinutes: max(10, p * 0.55), source: "radar", sessions: 3 + i % 6)
+        }
+        let start0 = Calendar.current.startOfDay(for: n).addingTimeInterval(9 * 3600)
+        deskSessions = [(0.0, 95.0, 82.0), (110, 40, 64), (170, 70, 91), (300, 25, 48)].map { (o, m, sc) -> DeskSession in
+            let s = start0.addingTimeInterval(o * 60)
+            return DeskSession(start: s, end: s.addingTimeInterval(m * 60), minutes: m, focusScore: sc,
+                               components: ["working_share": sc / 100, "switches": 0.8, "interruptions": 0.75, "stillness": sc > 60 ? 0.9 : nil],
+                               missing: sc > 60 ? [] : ["stillness"],
+                               tasksCompleted: o == 0 ? [CompletedTask(title: "Calibrate the breathing filter", completedAt: s.addingTimeInterval(3000), source: "app")] : [])
+        }.reversed()
         let d: (Int) -> String = { Day.string(n.addingTimeInterval(Double($0) * 86400)) }
         tasks = TaskStore(persist: false)
         tasks.replaceAll([

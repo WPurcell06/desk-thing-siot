@@ -14,6 +14,7 @@ struct TodayView: View {
                     HStack(spacing: 14) { deskCard; likelihoodCard }
                     VitalsCard()
                     deepWorkCard
+                    todaySessionsCard
                     deadlinesCard
                 }
                 .padding()
@@ -39,6 +40,25 @@ struct TodayView: View {
             Button("Use sample data") { model.demoMode = true; model.loadMock() }
                 .buttonStyle(.borderedProminent)
         }
+    }
+
+    // MARK: Today's sessions
+
+    @State private var pickedSession: DeskSession?
+
+    private var todaySessionsCard: some View {
+        let list = model.todaySessions
+        return Card(title: "Today's desk sessions", symbol: "target",
+                    trailing: list.isEmpty ? nil : hm(list.map(\.minutes).reduce(0, +))) {
+            if list.isEmpty {
+                EmptyNote(symbol: "target", text: "Sessions show here once you've been at the desk a while (updated from the Mac).")
+            } else {
+                ForEach(list) { s in
+                    Button { pickedSession = s } label: { SessionRow(session: s) }.buttonStyle(.plain)
+                }
+            }
+        }
+        .sheet(item: $pickedSession) { s in SessionDetail(session: s).presentationDetents([.medium, .large]) }
     }
 
     // MARK: Now

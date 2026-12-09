@@ -19,6 +19,16 @@ final class AppModel {
     // Tasks (kept on the phone, synced with the Hub)
     var tasks = TaskStore(persist: !UserDefaults.standard.bool(forKey: "demoMode"))
 
+    // Insights
+    var deskDays: [DeskDay] = []
+    var deskSessions: [DeskSession] = []
+    var insightsError: String?
+    var todaySessions: [DeskSession] {
+        let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(4 * 3600)
+        let dayStart = Date() < start ? start.addingTimeInterval(-86400) : start
+        return deskSessions.filter { $0.start >= dayStart }.sorted { $0.start < $1.start }
+    }
+
     // Today
     var now: NowResponse?
     var forecast: Forecast?
@@ -72,6 +82,7 @@ final class AppModel {
         }
         await tasks.sync(client)
         await pushCalendar()
+        await refreshInsights()
         var found: [Deadline] = []
         let today = Calendar.current.startOfDay(for: Date())
         for view in ["today", "upcoming"] {
@@ -106,6 +117,19 @@ final class AppModel {
     func pushCalendar() async {
         if demoMode || config == nil { return }
         calendarStatus = await CalendarService.shared.push(client)
+    }
+
+    func refreshInsights() async {
+        if demoMode { return }
+        guard let c = client else { return }
+        let to = Day.string(Date().addingTimeInterval(86400))
+        do {
+            deskDays = try await c.deskHistory(from: "2026-01-01", to: to).sorted { $0.date < $1.date }
+            deskSessions = try await c.deskSessions(from: "2026-01-01", to: to).sorted { $0.start > $1.start }
+            insightsError = nil
+        } catch {
+            insightsError = (error as? HubError)?.isNotFound == true ? "Desk history isn't on this Hub yet." : error.localizedDescription
+        }
     }
 
     func refreshTasks() async {

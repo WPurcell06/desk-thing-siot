@@ -117,3 +117,12 @@ struct TodoUpsert: Encodable {
         source_ref = t.sourceRef; priority = t.priority ?? 0; estimate_min = t.estimateMin
     }
 }
+
+extension HubClient {
+    func deskHistory(from: String, to: String) async throws -> [DeskDay] {
+        try await send(DeskHistory.self, "GET", "/api/desk/history", query: [.init(name: "from", value: from), .init(name: "to", value: to)]).days
+    }
+    func deskSessions(from: String, to: String) async throws -> [DeskSession] {
+        try await send(DeskSessions.self, "GET", "/api/desk/sessions", query: [.init(name: "from", value: from), .init(name: "to", value: to)]).sessions
+    }
+}

@@ -167,3 +167,53 @@ struct ChartPoint: Identifiable, Equatable {
     var value: Double
     var id: Date { date }
 }
+
+// MARK: Insights (GET /api/desk/history, /api/desk/sessions; computed on the Mac by tools/desk_history.py)
+
+struct DeskDay: Codable, Equatable, Identifiable {
+    var date: String                    // YYYY-MM-DD (day = 04:00-04:00)
+    var presentMinutes: Double?
+    var focusedMinutes: Double?
+    var source: String                  // radar | radar_artefact | no_radar
+    var sessions: Int?
+    var id: String { date }
+    var day: Date { Day.date(date) ?? .distantPast }
+    enum CodingKeys: String, CodingKey {
+        case date, source, sessions
+        case presentMinutes = "present_minutes"
+        case focusedMinutes = "focused_minutes"
+    }
+}
+struct DeskHistory: Codable { var days: [DeskDay] }
+
+struct CompletedTask: Codable, Equatable, Hashable {
+    var title: String
+    var completedAt: Date?
+    var source: String?
+    enum CodingKeys: String, CodingKey { case title, source; case completedAt = "completed_at" }
+}
+
+struct DeskSession: Codable, Equatable, Identifiable {
+    var start: Date
+    var end: Date
+    var minutes: Double
+    var focusScore: Double?
+    var components: [String: Double?]
+    var missing: [String]
+    var tasksCompleted: [CompletedTask]?    // nil = before task tracking began
+    var id: Date { start }
+    enum CodingKeys: String, CodingKey {
+        case start, end, minutes, components, missing
+        case focusScore = "focus_score"
+        case tasksCompleted = "tasks_completed"
+    }
+
+    /// The score's parts, in the same order and weights as tools/desk_history.py.
+    static let parts: [(key: String, name: String, weight: Double, explain: String)] = [
+        ("working_share", "Working on the Mac", 0.45, "share of logged minutes the Mac was in use for work"),
+        ("switches", "Few app switches", 0.20, "1 − (app-category changes per hour ÷ 20)"),
+        ("interruptions", "Few interruptions", 0.15, "1 − (times you left and came back per hour ÷ 4)"),
+        ("stillness", "Stillness", 0.20, "share of radar frames that saw you sitting still"),
+    ]
+}
+struct DeskSessions: Codable { var sessions: [DeskSession] }
