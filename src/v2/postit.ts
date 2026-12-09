@@ -11,8 +11,18 @@ import qrcode from "qrcode-generator";
 
 interface Item { text: string; level: number; kind: string; done: boolean; due_iso: string | null; project: string | null; action?: string }
 interface Out { is_postit: boolean; transcription: string; items: Item[]; summary: string; for_date: string | null; purpose?: string }
-export interface Read { seq: number; file: string; out: Out; seconds?: number; model?: string; meta?: { trigger?: string } }
-interface Draft { title: string; checklist: string[]; due: string | null; project: string | null }
+export interface Read { seq: number; file: string; out: Out; todos?: NasTodos; seconds?: number; model?: string; meta?: { trigger?: string } }
+interface Draft { title: string; checklist: string[]; due: string | null; project: string | null; time?: string | null; priority?: string | null; srcId?: string }
+/** Contract v1 (postits/todos.py on the NAS): the server decides the to-dos; the kiosk shows and saves exactly these. */
+interface NasTodo { id: string; title: string; due: string | null; time: string | null; priority: string | null; project: string | null; kind: string; checklist: string[] }
+interface NasTodos { version: number; note_id: string; summary?: string; todos: NasTodo[]; skipped: unknown[] }
+const fromNas = (t: NasTodo): Draft => ({ title: t.title, checklist: t.checklist ?? [], due: t.due, project: t.project, time: t.time, priority: t.priority, srcId: t.id });
+/** What the card shows for a list: the one to-do itself, or "3 to-dos" with every title underneath. */
+function summarise(list: Draft[]): Draft {
+  if (list.length === 1) return list[0];
+  const same = <K extends "due" | "project">(k: K) => list.every((x) => x[k] === list[0][k]) ? list[0][k] : null;
+  return { title: `${list.length} to-dos`, checklist: list.map((x) => (x.time ? `${x.title} ${x.time}` : x.title)), due: same("due"), project: same("project") };
+}
 
 /** Turn what the reader saw into one to-do. Crossed-out (done) lines are ignored everywhere. The title is the first open
  *  task, else the first open line; every other open line becomes a checklist step. null = nothing left to add. */
@@ -39,7 +49,7 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
   el.className = "k-read";
   host.append(el);
   let snaps = -1, readSeq = -1, waiting: { file: string; at: number; url: string | null } | null = null;
-  let cur: { read: Read; d: Draft; url: string | null; key: string } | null = null, f = 0, cdT = 0, cdStart = 0, touched = false;
+  let cur: { read: Read; d: Draft; list: Draft[]; url: string | null; key: string } | null = null, f = 0, cdT = 0, cdStart = 0, touched = false;
   const recent = new Map<string, number>();                 // note title -> when it was added or discarded
   const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const ACTS = ["Add to To-dos", "Fix on phone", "Discard"];
@@ -80,20 +90,26 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
     const url = waiting?.file === read.file ? waiting.url : await photo(read.file);
     waiting = null;
     poke();
-    if (!read.out?.is_postit || !(read.out.items?.length || read.out.transcription)) {
-      if (!cur) ui.done("No note in that photo", false);
-      return;
+    let list: Draft[], key: string;
+    if (read.todos) {                                                    // NAS decided: show exactly its to-dos
+      list = (read.todos.todos ?? []).map(fromNas);
+      key = read.todos.note_id;
+      if (!list.length) { if (!cur) ui.done(read.todos.summary ? `Nothing to add · ${read.todos.summary}` : "Nothing to add", false); return; }
+    } else {                                                             // older reader: work it out here
+      if (!read.out?.is_postit || !(read.out.items?.length || read.out.transcription)) { if (!cur) ui.done("No note in that photo", false); return; }
+      const one = draft(read.out);
+      if (!one) { if (!cur) ui.done("Nothing to add · it's all crossed out", false); return; }
+      list = [one];
+      key = norm(read.out.transcription || one.title);                  // same note = same writing, not just the same first line
     }
-    const d = draft(read.out);
-    if (!d) { if (!cur) ui.done("Nothing to add · it's all crossed out", false); return; }
-    const key = norm(read.out.transcription || d.title);                // same note = same writing, not just the same first line
+    const d = summarise(list);
     // The same note again (a re-snap, or the dial heard as a double tap): never a second card or a second to-do.
     // Discarded or added in the last 2 min, or already on screen -> ignore it and leave whatever you chose alone.
     for (const [k, t] of recent) if (Date.now() - t > 120000) recent.delete(k);
     if (cur && cur.key === key) { ui.live("Read it", cur.d.title, cur.url, false); return; }
     if (recent.has(key)) { if (cur) ui.live("Read it", cur.d.title, cur.url, false); else ui.done("Same note as before · not saved again"); return; }
     const replacing = !!cur;
-    cur = { read, d, url, key };
+    cur = { read, d, list, url, key };
     f = 0;
     render();
     ui.live("Read it", cur.d.title, url, false);
@@ -109,8 +125,8 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
   function render() {
     if (!cur) return;
     const { d, read, url } = cur;
-    const chips = [d.due ? `<span class="k-chip due">Due ${esc(shortDate(d.due))}</span>` : "", d.project ? `<span class="k-chip">${esc(d.project)}</span>` : "",
-      d.checklist.length ? `<span class="k-chip">${d.checklist.length} step${d.checklist.length > 1 ? "s" : ""}</span>` : ""].join("");
+    const chips = [d.due ? `<span class="k-chip due">Due ${esc(shortDate(d.due))}${d.time ? ` · ${esc(d.time)}` : ""}</span>` : d.time ? `<span class="k-chip due">${esc(d.time)}</span>` : "", d.priority === "high" ? `<span class="k-chip due">High priority</span>` : "", d.project ? `<span class="k-chip">${esc(d.project)}</span>` : "",
+      d.checklist.length && cur.list.length === 1 ? `<span class="k-chip">${d.checklist.length} step${d.checklist.length > 1 ? "s" : ""}</span>` : ""].join("");
     const t = read.file.match(/(\d{2})(\d{2})(\d{2})-postit/);
     el.innerHTML = `<div><div class="ph" style="${url ? `background-image:url(${url})` : ""}"></div><div class="cap2">${t ? `desk camera · ${t[1]}:${t[2]}:${t[3]}` : ""}</div></div>
       <div class="r"><div class="lbl"><span class="okmark" style="width:22px;height:22px;border-radius:50%;background:var(--k-amber);display:inline-flex;align-items:center;justify-content:center">${I.tick()}</span>READ FROM POST-IT</div>
@@ -126,20 +142,27 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
 
   async function act(i: number) {
     if (!cur) return;
-    const { d, read } = cur, cur0key = cur.key;
+    const { d, read, list } = cur, cur0key = cur.key;
     cur = null;
     close();
     recent.set(cur0key, Date.now());
-    if (i === 2) { ui.done("Discarded · not saved"); return; }
-    const id = await createTodo({
-      title: d.title, deadline: d.due, tags: ["post-it"], notes: `From a post-it (${read.file}).${i === 1 ? " Check the wording." : ""}`,
-      checklist: d.checklist.map((title) => ({ id: crypto.randomUUID?.() ?? String(Math.random()), title, done: false })),
-      when: { kind: "date", date: isoLocal(new Date()).slice(0, 10), context: null },
-    } as never);
-    if (!id) { ui.done("Couldn't reach the Hub", false); return; }
-    ui.done(i === 1 ? "Added · scan to fix it on your phone" : "Added to To-dos");
-    ui.added(id);
-    if (i === 1) showQr(id, d.title);
+    if (i === 2) { ui.done(list.length > 1 ? `Discarded all ${list.length} · not saved` : "Discarded · not saved"); return; }
+    const ids: string[] = [];
+    for (const t of list) {
+      const id = await createTodo({
+        title: t.title, deadline: t.due, tags: ["post-it"], ...(t.priority === "high" ? { priority: 2 } : {}),
+        ...(t.srcId ? { source: "postit", source_ref: `postit:${t.srcId}` } : {}),
+        notes: `From a post-it (${read.file}).${t.time ? ` At ${t.time}.` : ""}${t.project ? ` ${t.project}.` : ""}${i === 1 ? " Check the wording." : ""}`,
+        checklist: t.checklist.map((title) => ({ id: crypto.randomUUID?.() ?? String(Math.random()), title, done: false })),
+        when: { kind: "date", date: isoLocal(new Date()).slice(0, 10), context: null },
+      } as never);
+      if (id) ids.push(id);
+    }
+    if (!ids.length) { ui.done("Couldn't reach the Hub", false); return; }
+    const n = ids.length < list.length ? ` (${list.length - ids.length} failed)` : "";
+    ui.done(i === 1 ? `Added${n} · scan to fix it on your phone` : ids.length > 1 ? `Added ${ids.length} to To-dos${n}` : "Added to To-dos");
+    ui.added(ids[0]);
+    if (i === 1) showQr(ids[0], list.length > 1 ? `${list[0].title} (+${list.length - 1} more)` : d.title);
   }
 
   // "Fix on phone": a QR the iPhone camera opens straight into the app's edit screen (deskthing://task/<id>/edit)
@@ -159,6 +182,12 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
   // dial while the card is up: turn picks a button (and stops the countdown), press acts, hold discards
   const stopCountdown = () => { clearTimeout(cdT); const b = el.querySelector<HTMLElement>(".cd b"); if (b) { b.style.transition = "none"; b.style.width = "0"; } };
   const dev = (e: KeyboardEvent) => {                         // browser: T simulates a double-tap and a read
+    if (e.key === "y" && usingMock) {                        // browser: Y = a contract-v1 read with three to-dos
+      const f2 = `snap-20261209-${Date.now() % 1e6}-postit.jpg`; onSnap(f2);
+      setTimeout(() => show({ seq: 2, file: f2, seconds: 5.1, out: { is_postit: true, transcription: "Mon\ngym 5pm\nOat milk\nlaundry", summary: "", for_date: null, items: [] },
+        todos: { version: 1, note_id: "pn_demo" + f2, todos: ["gym", "Oat milk", "laundry"].map((t, k) => ({ id: `pn_demo-${k}`, title: t, due: "2026-12-14", time: k ? null : "5pm", priority: null, project: null, kind: "task", checklist: [] })), skipped: [] } }), 2500);
+      return;
+    }
     if (e.key !== "t" || !usingMock) return;
     onSnap("snap-20261209-154302-postit.jpg");
     setTimeout(() => show({ seq: 1, file: "snap-20261209-154302-postit.jpg", seconds: 6.2, out: { is_postit: true, transcription: "ask David re\nwhoop data - ok for report?\nby Fri!!", summary: "",
