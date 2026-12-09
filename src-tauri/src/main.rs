@@ -59,6 +59,16 @@ fn backlight_write(on: bool) -> Result<(), String> {
     let level = if on { let s = SAVED_LEVEL.load(Ordering::SeqCst); if s == 0 { max } else { s.min(max) } } else { if cur > 0 { SAVED_LEVEL.store(cur, Ordering::SeqCst); } 0 };
     std::fs::write(d.join("brightness"), level.to_string()).map_err(|e| format!("backlight: {e}"))
 }
+/// Fire-and-forget POST /api/dial to the recorder on loopback; errors are ignored.
+fn dial_ping() {
+    use std::io::{Read, Write};
+    let addr: std::net::SocketAddr = ([127, 0, 0, 1], 8765).into();
+    if let Ok(mut s) = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(150)) {
+        let _ = s.set_read_timeout(Some(std::time::Duration::from_millis(300)));
+        let _ = s.write_all(b"POST /api/dial HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let mut buf = [0u8; 256]; let _ = s.read(&mut buf);
+    }
+}
 #[tauri::command]
 fn screen_set(on: bool) -> Result<(), String> { backlight_write(on) }
 #[tauri::command]
@@ -129,7 +139,13 @@ fn main() {
             // encoder clicks and presses go straight to the UI
             let eh = app.handle().clone();
             std::thread::spawn(move || {
+                let mut last_dial: Option<std::time::Instant> = None;
                 for ev in erx {
+                    // Tell the recorder the dial moved (<= 1 per 200 ms) so the post-it watcher ignores knocks from turning it.
+                    if !matches!(ev, encoder::Ev::Release) && last_dial.map_or(true, |t| t.elapsed() >= std::time::Duration::from_millis(200)) {
+                        last_dial = Some(std::time::Instant::now());
+                        std::thread::spawn(dial_ping);
+                    }
                     let _ = match ev {
                         encoder::Ev::Turn(n) => eh.emit("bench://encoder", serde_json::json!({ "turn": n })),
                         encoder::Ev::Press => eh.emit("bench://encoder", serde_json::json!({ "press": true })),
