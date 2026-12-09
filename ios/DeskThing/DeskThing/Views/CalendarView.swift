@@ -73,7 +73,7 @@ struct CalendarView: View {
             WeekGrid(days: days, items: { agenda(on: $0) },
                      sessions: { d in showInsights ? sessions(on: d) : [] },
                      ticks: { d in showInsights ? ticks(on: d) : [] },
-                     onOpen: { opened = $0 }, onSession: { openedSession = $0 })
+                     onOpen: { item in if let t = item.task { model.openTaskID = t.id } else { opened = item } }, onSession: { openedSession = $0 })
         }
     }
 
@@ -112,7 +112,10 @@ struct CalendarView: View {
                 let items = agenda(on: d)
                 Section {
                     if items.isEmpty { Text("Nothing scheduled.").font(.subheadline).foregroundStyle(.secondary) }
-                    ForEach(items) { AgendaRow(item: $0) }
+                    ForEach(items) { item in
+                        AgendaRow(item: item).contentShape(Rectangle())
+                            .onTapGesture { if let t = item.task { model.openTaskID = t.id } }
+                    }
                     if showInsights {
                         ForEach(sessions(on: d)) { s in
                             Button { openedSession = s } label: { SessionRow(session: s) }.buttonStyle(.plain)

@@ -88,7 +88,7 @@ struct TasksView: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
-        .onTapGesture { if t.isEditable { editing = t } }
+        .onTapGesture { model.openTaskID = t.id }
         .swipeActions(edge: .leading) {
             if t.isEditable {
                 Button { withAnimation { store.toggleDone(t) } } label: { Label(t.isDone ? "Reopen" : "Done", systemImage: t.isDone ? "arrow.uturn.backward" : "checkmark") }

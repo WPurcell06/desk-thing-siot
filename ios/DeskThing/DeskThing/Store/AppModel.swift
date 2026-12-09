@@ -19,6 +19,22 @@ final class AppModel {
     // Tasks (kept on the phone, synced with the Hub)
     var tasks = TaskStore(persist: !UserDefaults.standard.bool(forKey: "demoMode"))
 
+    // Focus timer on one task (kept across launches)
+    var focusTaskID: String? = UserDefaults.standard.string(forKey: "focusTaskID")
+    var focusStartedAt: Date? = UserDefaults.standard.object(forKey: "focusStartedAt") as? Date
+    /// The task whose full-screen view is open (shared by Today, Tasks and Calendar).
+    var openTaskID: String?
+
+    func startFocus(_ id: String) {
+        focusTaskID = id; focusStartedAt = Date()
+        UserDefaults.standard.set(id, forKey: "focusTaskID"); UserDefaults.standard.set(focusStartedAt, forKey: "focusStartedAt")
+    }
+
+    func stopFocus() {
+        focusTaskID = nil; focusStartedAt = nil
+        UserDefaults.standard.removeObject(forKey: "focusTaskID"); UserDefaults.standard.removeObject(forKey: "focusStartedAt")
+    }
+
     // Insights
     var deskDays: [DeskDay] = []
     var deskSessions: [DeskSession] = []
@@ -138,7 +154,10 @@ final class AppModel {
     }
 
     /// What the Now card suggests: the best open task that fits the likely block.
-    var suggestedTask: Todo? { tasks.suggestion(blockHi: forecast?.blockLength?.hi) }
+    var suggestedTask: Todo? {
+        if let id = focusTaskID, let t = tasks.todos.first(where: { $0.id == id && !$0.isDone }) { return t }   // the task being worked on
+        return tasks.suggestion(blockHi: forecast?.blockLength?.hi)
+    }
 
     // MARK: Vitals
 

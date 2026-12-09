@@ -46,7 +46,12 @@ struct RootView: View {
     }
 
     var body: some View {
-        if tab == 5 { NavigationStack { SettingsView() } } else { tabs }
+        @Bindable var m = model
+        Group { if tab == 5 { NavigationStack { SettingsView() } } else { tabs } }
+            .onAppear { if let id = UserDefaults.standard.string(forKey: "openTask"), model.demoMode { model.openTaskID = id } }   // `-openTask m3` for screenshots
+            .fullScreenCover(item: Binding(get: { m.openTaskID.map(OpenTask.init) }, set: { m.openTaskID = $0?.id })) {
+                TaskFocusView(taskID: $0.id).environment(model)
+            }
     }
 
     private var tabs: some View {
@@ -59,3 +64,5 @@ struct RootView: View {
         }
     }
 }
+
+struct OpenTask: Identifiable { let id: String }

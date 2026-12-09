@@ -60,7 +60,7 @@ struct TodayView: View {
         if !u.items.isEmpty {
             Card(title: u.title, symbol: "list.bullet", trailing: model.tasks.items(.today).isEmpty ? "nothing due today" : nil) {
                 ForEach(u.items) { t in
-                    HStack(spacing: 10) {
+                    Button { model.openTaskID = t.id } label: { HStack(spacing: 10) {
                         Image(systemName: t.isEditable ? "circle" : "flag.fill").foregroundStyle(priorityColor(t.priority ?? 0))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title).font(.subheadline.weight(.medium))
@@ -72,7 +72,8 @@ struct TodayView: View {
                             .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                    }
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }.contentShape(Rectangle()) }.buttonStyle(.plain)
                 }
             }
         }
@@ -111,7 +112,19 @@ struct TodayView: View {
     private var nowCard: some View {
         Card(title: "Now", symbol: "scope", trailing: nowTask.map { "from \($0.sourceLabel)" }) {
             if let t = nowTask {
-                Text(t.title).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                Button { model.openTaskID = t.id } label: {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(t.title).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").font(.subheadline).foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if model.focusTaskID == t.id, let st = model.focusStartedAt {
+                    Label { Text(st, style: .timer).monospacedDigit() } icon: { Image(systemName: "record.circle").foregroundStyle(.red) }
+                        .font(.subheadline.weight(.medium))
+                }
                 HStack(spacing: 10) {
                     if let e = t.estimateMin { Label("\(e) min", systemImage: "timer") }
                     if let d = t.deadlineDate { Label(dueWord(d), systemImage: "calendar") }
