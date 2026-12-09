@@ -173,3 +173,7 @@ body.dev,body.dev *{cursor:default}
 .k-cap.live .spin{width:48px;height:48px;border-width:5px;margin-left:16px}.k-cap.live .okmark{width:48px;height:48px;margin-left:16px}.k-cap.live .okmark svg{width:28px;height:28px}
 .k-btn.danger{color:#ff6961}.k-btn.danger.k-foc{background:#ff6961;color:#000}
 .k-stats .split{display:block;margin-top:2px;color:var(--k-dim2);font-size:14px}
+/* post-it card: big, easy buttons */
+.k-read .k-acts{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:14px}
+.k-read .k-acts .k-btn{min-height:84px;display:flex;align-items:center;justify-content:center;text-align:center;font:600 22px/1.15 "Inter",sans-serif;border-radius:24px;padding:0 14px}
+.k-read h2{font-size:36px;margin:12px 0 14px}
