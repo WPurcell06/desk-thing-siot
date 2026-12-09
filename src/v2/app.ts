@@ -17,7 +17,7 @@ root.id = "dt";
 document.body.append(root);
 root.innerHTML = `
   <div class="k-track"></div>
-  <div class="k-strip"></div><div class="k-tip">Turn to switch · Press to open · Hold to go back</div>
+  <div class="k-strip"></div><div class="k-tip">Turn or swipe to switch · Press to open · Hold or swipe down to go back</div>
   <div class="k-clock"><b></b><span></span></div>
   <div class="k-scrim"></div>
   <div class="k-cap"></div>
@@ -132,6 +132,7 @@ const postits = startPostits(root, {
 const aim = startAim(root, () => scrim.classList.toggle("on", panelOpen || modal), (t, c) => flash(t, c ?? AMBER));
 
 // ------------------------------------------------------------------ input: dial, keys, touch
+const tip = $(".k-tip");
 const HOLD_MS = 600;
 let holdT = 0, held = false, downAt = 0;
 function turn(n: number) {
@@ -170,8 +171,25 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "Escape" || e.key === "Backspace") { wake() || hold(); }
 });
 root.addEventListener("pointerdown", () => { if (live.power !== "awake") poke(); }, true);
+
+// Touch gestures: swipe left/right = next/previous card, swipe down = back (or the control panel from the home row,
+// like pulling down the Dynamic Island), swipe up = open the card / close the panel. A swipe never also counts as a tap.
+const SWIPE = 70;
+let sx = 0, sy = 0, st = 0, swallow = false;
+root.addEventListener("pointerdown", (e) => { sx = e.clientX; sy = e.clientY; st = Date.now(); }, true);
+root.addEventListener("pointerup", (e) => {
+  const dx = e.clientX - sx, dy = e.clientY - sy;
+  if (Date.now() - st > 800 || Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE || live.power !== "awake") return;
+  swallow = true; setTimeout(() => (swallow = false), 350); poke();
+  if (Math.abs(dx) > Math.abs(dy) * 1.3) {
+    if (postits.open || aim.open || panelOpen) return;
+    closeView(); goTo(cur + (dx < 0 ? 1 : -1)); tip.style.opacity = "0";
+  } else if (dy > 0) hold();
+  else if (panelOpen) openPanel(false);
+  else if (!opened && !postits.open && !aim.open) openView();
+}, true);
+root.addEventListener("click", (e) => { if (swallow) { e.stopPropagation(); e.preventDefault(); swallow = false; } }, true);
 away.onclick = off.onclick = () => poke();
-const tip = $(".k-tip");
 setTimeout(() => (tip.style.opacity = "0"), 60000);
 
 // WebKitGTK pinch-zoom and stray gestures 
