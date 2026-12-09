@@ -33,6 +33,7 @@ export interface ActionItem { id: string; meeting: { title: string; start: strin
 
 export interface GsdState {
   today: TodayView | null;
+  upcoming: Group[];                                     // view=upcoming: one group per day, due within 14 days
   events: CalEvent[];
   review: ActionItem[];
   apiOk: boolean;          // the last request reached the API
@@ -41,7 +42,7 @@ export interface GsdState {
   loadedAt: number;        // ms timestamp of the last good load of the Today view
   error: string;
 }
-export const state: GsdState = { today: null, events: [], review: [], apiOk: true, streamUp: false, downSince: 0, loadedAt: 0, error: "" };
+export const state: GsdState = { today: null, upcoming: [], events: [], review: [], apiOk: true, streamUp: false, downSince: 0, loadedAt: 0, error: "" };
 
 const subs = new Set<() => void>();
 export function onChange(cb: () => void): () => void {
@@ -118,7 +119,8 @@ function list<T>(x: unknown, ...keys: string[]): T[] {
 
 async function loadToday() {
   if (GSD_MOCK) { state.today = mock.today(); state.loadedAt = Date.now(); return; }
-  state.today = await req<TodayView>("GET", "/api/todos?view=today");
+  const [t, u] = await Promise.all([req<TodayView>("GET", "/api/todos?view=today"), req<{ groups: Group[] }>("GET", "/api/todos?view=upcoming").catch(() => null)]);
+  state.today = t; if (u) state.upcoming = u.groups ?? [];
   state.loadedAt = Date.now();
 }
 async function loadEvents() {

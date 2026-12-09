@@ -29,6 +29,12 @@ export function todayTodos(): Todo[] {
   const seen = new Set<string>();
   return g.flatMap((x) => x.items).filter((t) => t.status === "open" && !seen.has(t.id) && seen.add(t.id));
 }
+/** Open to-dos due in the next 14 days (after today), soonest first, each with its day label. */
+export function upcomingTodos(): (Todo & { dayLabel: string })[] {
+  const seen = new Set(todayTodos().map((t) => t.id)), tom = isoLocal(new Date(Date.now() + 864e5)).slice(0, 10);
+  return gsd.upcoming.flatMap((g) => g.items.filter((t) => t.status === "open" && !seen.has(t.id) && seen.add(t.id))
+    .map((t) => ({ ...t, dayLabel: g.key === tom ? "Tomorrow" : (g.title ?? g.key).split(" ").slice(0, 3).join(" ") })));
+}
 // The Now task, same rule as the app: the one you picked on the kiosk (kept until done), else highest priority, then
 // soonest due, among tasks that fit the forecast's longest likely block (block_length.hi_min). Canvas deadlines are read-only.
 let pinned = localStorage.getItem("dt.now") ?? "";
@@ -37,10 +43,11 @@ export const readOnly = (t: Todo) => (t.source_ref ?? "").startsWith("canvas:");
 function rankedTodos(): Todo[] {
   const hi = hub.forecast?.block_length?.hi_min ?? Infinity;
   const fits = (t: Todo) => !t.estimate_min || t.estimate_min <= hi;
-  return [...todayTodos()].filter((t) => !readOnly(t))
+  const soon = upcomingTodos().filter((t) => dueAt(t) - Date.now() < 48 * 3600e3);       // due in the next 48 h counts too
+  return [...todayTodos(), ...soon].filter((t) => !readOnly(t))
     .sort((a, b) => Number(fits(b)) - Number(fits(a)) || (b.priority ?? 0) - (a.priority ?? 0) || dueAt(a) - dueAt(b));
 }
-const nowTodo = (): Todo | null => todayTodos().find((t) => t.id === pinned) ?? rankedTodos()[0] ?? null;
+const nowTodo = (): Todo | null => [...todayTodos(), ...upcomingTodos()].find((t) => t.id === pinned) ?? rankedTodos()[0] ?? null;
 /** Up to two other tasks you could switch to from the Now card. */
 const alternatives = (cur: Todo | null): Todo[] => rankedTodos().filter((t) => t.id !== cur?.id).slice(0, 2);
 
@@ -57,8 +64,10 @@ export function nowView(ctx: Ctx): View {
       const td = nowTodo();
       if (!td) {
         const ev = upcomingEvents().find((e) => !e.all_day);
+        const dl = [...todayTodos(), ...upcomingTodos()].filter((t) => t.deadline).sort((a, b) => dueAt(a) - dueAt(b))[0];
         el.innerHTML = `<div class="k-head" style="color:var(--k-blue)">Now</div><h1 class="k-big">${gsd.loadedAt ? "Nothing for the desk right now" : "Loading your day…"}</h1>
-          <div class="k-note">${ev ? `Next: ${esc(ev.title)} at ${hhmm(new Date(ev.start))}` : "Write a post-it and double-tap the desk to add one."}</div>`;
+          <div class="k-note">${ev ? `Next: ${esc(ev.title)} at ${hhmm(new Date(ev.start))}` : "Write a post-it and double-tap the desk to add one."}</div>
+          ${dl ? `<div class="k-next"><span>Next deadline</span><b>${esc(dl.title)}</b><i>${esc(duePhrase(dl.deadline!))}${readOnly(dl) ? " · Canvas" : ""}</i></div>` : ""}`;
         return;
       }
       const due = td.deadline ? duePhrase(td.deadline) : "";
@@ -135,24 +144,24 @@ export function todosView(ctx: Ctx): View {
     enter() { f = 0; },
     render(o) {
       open = o;
-      const base = todayTodos(), all = [...base.filter((t) => ctx.newIds.has(t.id)), ...base.filter((t) => !ctx.newIds.has(t.id))], fresh = [...ctx.newIds.keys()].filter((id) => all.some((t) => t.id === id)).length;
+      const base = todayTodos(), up = upcomingTodos(), all: (Todo & { dayLabel?: string })[] = [...base.filter((t) => ctx.newIds.has(t.id)), ...base.filter((t) => !ctx.newIds.has(t.id)), ...up], fresh = [...ctx.newIds.keys()].filter((id) => all.some((t) => t.id === id)).length;
       for (const [id, t] of ctx.newIds) if (Date.now() - t > 10 * 60000) ctx.newIds.delete(id);
       f = clamp(f, 0, Math.max(0, all.length - 1));
       const first = open ? clamp(f - 2, 0, Math.max(0, all.length - 5)) : 0;
       const rows = all.slice(first, first + 5).map((t, k) => {
         const i = first + k, isNew = ctx.newIds.has(t.id), pi = t.tags.includes("post-it");
-        const sub = [readOnly(t) ? "Canvas" : "", t.priority && t.priority >= 2 ? (t.priority >= 3 ? "Urgent" : "High priority") : "", t.estimate_min ? `~${t.estimate_min} min` : "", pi ? "Post-it" : "", t.deadline ? duePhrase(t.deadline) : "", t.when.kind === "evening" ? "This evening" : ""].filter(Boolean).join(" · ") || (t.when.kind === "context" ? "At your desk" : "Today");
+        const sub = [t.dayLabel ? `${t.dayLabel}` : "", readOnly(t) ? "Canvas" : "", t.priority && t.priority >= 2 ? (t.priority >= 3 ? "Urgent" : "High priority") : "", t.estimate_min ? `~${t.estimate_min} min` : "", pi ? "Post-it" : "", t.deadline && !t.dayLabel ? duePhrase(t.deadline) : "", t.when.kind === "evening" ? "This evening" : ""].filter(Boolean).join(" · ") || (t.when.kind === "context" ? "At your desk" : "Today");
         return `<div class="k-row${open && i === f ? " k-foc" : ""}${isNew && !(open && i === f) ? " new" : ""}${ticked.has(t.id) ? " ticked" : ""}" data-i="${i}">
           <i class="c"></i><div class="t"><b>${esc(t.title)}</b><span class="${pi ? "pi" : ""}">${esc(sub)}</span></div>${isNew ? `<span class="k-badge">NEW</span>` : ""}</div>`;
       }).join("");
-      el.innerHTML = `<div class="k-head" style="color:var(--k-orange)">To-dos<i>${all.length ? `${open ? f + 1 : Math.min(5, all.length)} of ${all.length}` : ""}${fresh ? ` · ${fresh} new from post-its` : ""}</i></div>
-        <div class="k-list">${rows || `<div class="k-empty">${gsd.loadedAt ? "All clear for today." : "Loading…"}</div>`}</div>
+      el.innerHTML = `<div class="k-head" style="color:var(--k-orange)">To-dos<i>${all.length ? `${base.length} today${up.length ? ` · ${up.length} upcoming` : ""}` : ""}${fresh ? ` · ${fresh} new from post-its` : ""}</i></div>
+        <div class="k-list">${rows || `<div class="k-empty">${gsd.loadedAt ? "All clear for the next two weeks." : "Loading…"}</div>`}</div>
         <div class="k-small" style="margin-top:12px">${open ? "Press = tick · Hold = back" : "Press to open, then turn to pick and press to tick"}</div>`;
       el.querySelectorAll<HTMLElement>(".k-row").forEach((r) => (r.onclick = () => { if (!open) return; f = +r.dataset.i!; v.press!(); }));
     },
     turn(n) { f += n; v.render(true); },
     async press() {
-      const base = todayTodos(), t = [...base.filter((x) => ctx.newIds.has(x.id)), ...base.filter((x) => !ctx.newIds.has(x.id))][f];
+      const base = todayTodos(), t = [...base.filter((x) => ctx.newIds.has(x.id)), ...base.filter((x) => !ctx.newIds.has(x.id)), ...upcomingTodos()][f];
       if (!t || ticked.has(t.id)) return;
       if (readOnly(t)) { ctx.flash("Canvas deadline · tick it off in Canvas"); return; }
       ticked.add(t.id); v.render(true);
@@ -183,7 +192,7 @@ export function comingView(): View {
         return { day: s < t0 ? 0 : Math.floor((+s - +t0) / 864e5), at: e.all_day ? 0 : +s, when: e.all_day ? "All day" : hhmm(s), title: e.title,
           sub: notes ? `${sub} · Meeting notes` : sub, colour: calColour(e.calendar) };
       });
-      for (const t of todayTodos()) if (t.deadline) {
+      for (const t of [...todayTodos(), ...upcomingTodos()]) if (t.deadline) {
         const d = new Date(t.deadline.length <= 10 ? t.deadline + "T23:59" : t.deadline);
         if (d < end) items.push({ day: Math.max(0, Math.floor((+d - +t0) / 864e5)), at: +d, when: t.deadline.length <= 10 ? "Due" : hhmm(d), title: t.title, sub: "Task deadline", colour: "var(--k-orange)" });
       }

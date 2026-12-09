@@ -168,3 +168,5 @@ body.dev,body.dev *{cursor:default}
 .k-ring{width:56px;height:56px;margin-left:auto;flex:none}.k-ring circle{fill:none;stroke-width:5;stroke-linecap:round}.k-ring text{fill:#fff;font:700 17px "Inter",sans-serif}
 .k-alts{display:flex;gap:10px;align-items:center;margin-top:16px;font:500 15px "Inter",sans-serif;color:var(--k-dim);min-width:0}
 .k-alt{padding:9px 16px;border-radius:20px;background:var(--k-card2);color:#fff;font:500 15px "Inter",sans-serif;max-width:330px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:box-shadow .2s}
+.k-next{margin-top:auto;padding:22px 26px;border-radius:20px;background:var(--k-card2);display:flex;flex-direction:column;gap:6px}
+.k-next span{font:600 13px "Inter",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--k-dim)}.k-next b{font:600 30px "Inter",sans-serif}.k-next i{font:500 17px "Inter",sans-serif;font-style:normal;color:var(--k-red)}
