@@ -38,7 +38,9 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
   el.className = "k-read";
   host.append(el);
   let snaps = -1, readSeq = -1, waiting: { file: string; at: number; url: string | null } | null = null;
-  let cur: { read: Read; d: Draft; url: string | null } | null = null, f = 0, cdT = 0, cdStart = 0;
+  let cur: { read: Read; d: Draft; url: string | null } | null = null, f = 0, cdT = 0, cdStart = 0, touched = false;
+  const recent = new Map<string, number>();                 // note title -> when it was added or discarded
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const ACTS = ["Add to To-dos", "Fix on phone", "Discard"];
   const AUTO_MS = 8000;
 
@@ -77,10 +79,17 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
     waiting = null;
     poke();
     if (!read.out?.is_postit || !(read.out.items?.length || read.out.transcription)) {
-      ui.done("No note in that photo", false);
+      if (!cur) ui.done("No note in that photo", false);
       return;
     }
-    cur = { read, d: draft(read.out), url };
+    const d = draft(read.out), key = norm(d.title);
+    // The same note again (a re-snap, or the dial heard as a double tap): never a second card or a second to-do.
+    // Discarded or added in the last 2 min, or already on screen -> ignore it and leave whatever you chose alone.
+    for (const [k, t] of recent) if (Date.now() - t > 120000) recent.delete(k);
+    if (cur && norm(cur.d.title) === key) { ui.live("Read it", cur.d.title, cur.url, false); return; }
+    if (recent.has(key)) { if (cur) ui.live("Read it", cur.d.title, cur.url, false); else ui.done("Same note as before · not saved again"); return; }
+    const replacing = !!cur;
+    cur = { read, d, url };
     f = 0;
     render();
     ui.live("Read it", cur.d.title, url, false);
@@ -88,6 +97,7 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
     el.classList.add("on");
     cdStart = Date.now();
     clearTimeout(cdT);
+    if (touched || replacing) { stopCountdown(); render(); stopCountdown(); return; }   // once you've used the dial, it waits for you
     cdT = window.setTimeout(() => act(0), AUTO_MS);
     requestAnimationFrame(() => { const b = el.querySelector<HTMLElement>(".cd b"); if (b) { b.style.transition = `width ${AUTO_MS}ms linear`; b.style.width = "0"; } });
   }
@@ -102,20 +112,21 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
       <div class="r"><div class="lbl"><span class="okmark" style="width:22px;height:22px;border-radius:50%;background:var(--k-amber);display:inline-flex;align-items:center;justify-content:center">${I.tick()}</span>READ FROM POST-IT</div>
         <h2>${esc(d.title)}</h2>${d.checklist.length ? `<div class="sub2">${d.checklist.map(esc).join(" · ")}</div>` : ""}
         <div class="k-chips">${chips}</div>
-        <div class="k-acts">${ACTS.map((a, i) => `<span class="k-btn${i === 0 ? " pri" : ""}${i === f ? " k-foc" : ""}" data-i="${i}">${a}</span>`).join("")}</div>
+        <div class="k-acts">${ACTS.map((a, i) => `<span class="k-btn${i === 0 ? " pri" : ""}${i === 2 ? " danger" : ""}${i === f ? " k-foc" : ""}" data-i="${i}">${a}</span>`).join("")}</div>
         <div class="cd"><b style="width:${Math.max(0, 100 - ((Date.now() - cdStart) / AUTO_MS) * 100)}%"></b></div>
-        <div class="fine"><span>Adds itself in 8 s · press = ${ACTS[f]} · turn = choose</span><span>${read.seconds ? `read in ${read.seconds.toFixed(1)} s` : ""}</span></div></div>`;
+        <div class="fine"><span>${touched ? `press = ${ACTS[f]} · hold = discard` : `Adds itself in 8 s · turn = choose · hold = discard`}</span><span>${read.seconds ? `read in ${read.seconds.toFixed(1)} s` : ""}</span></div></div>`;
     el.querySelectorAll<HTMLElement>(".k-btn").forEach((b) => (b.onclick = () => act(+b.dataset.i!)));
   }
 
-  function close() { el.classList.remove("on"); ui.modal(false); clearTimeout(cdT); }
+  function close() { el.classList.remove("on"); ui.modal(false); clearTimeout(cdT); touched = false; }
 
   async function act(i: number) {
     if (!cur) return;
     const { d, read } = cur;
     cur = null;
     close();
-    if (i === 2) { ui.done("Discarded"); return; }
+    recent.set(norm(d.title), Date.now());
+    if (i === 2) { ui.done("Discarded · not saved"); return; }
     const id = await createTodo({
       title: d.title, deadline: d.due, tags: ["post-it"], notes: `From a post-it (${read.file}).${i === 1 ? " Check the wording." : ""}`,
       checklist: d.checklist.map((title) => ({ id: crypto.randomUUID?.() ?? String(Math.random()), title, done: false })),
@@ -137,8 +148,8 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
   document.addEventListener("keydown", dev);
   return {
     get open() { return !!cur; },
-    turn(n: number) { f = Math.max(0, Math.min(ACTS.length - 1, f + n)); stopCountdown(); render(); stopCountdown(); },
-    press() { act(f); },
+    turn(n: number) { touched = true; f = Math.max(0, Math.min(ACTS.length - 1, f + n)); stopCountdown(); render(); stopCountdown(); },
+    press() { touched = true; act(f); },
     hold() { act(2); },
   };
 }

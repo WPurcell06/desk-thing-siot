@@ -171,3 +171,4 @@ body.dev,body.dev *{cursor:default}
 .k-next{margin-top:auto;padding:22px 26px;border-radius:20px;background:var(--k-card2);display:flex;flex-direction:column;gap:6px}
 .k-next span{font:600 13px "Inter",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--k-dim)}.k-next b{font:600 30px "Inter",sans-serif}.k-next i{font:500 17px "Inter",sans-serif;font-style:normal;color:var(--k-red)}
 .k-cap.live .spin{width:48px;height:48px;border-width:5px;margin-left:16px}.k-cap.live .okmark{width:48px;height:48px;margin-left:16px}.k-cap.live .okmark svg{width:28px;height:28px}
+.k-btn.danger{color:#ff6961}.k-btn.danger.k-foc{background:#ff6961;color:#000}
