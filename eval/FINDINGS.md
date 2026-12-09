@@ -37,7 +37,7 @@ Methods and caveats
 
 ## 2. Pi and NAS load (`eval/load_sampler.py`, `eval/load_summary.py`)
 
-40 min at 10 s (n = 236, 02:41–03:21 UTC, normal use: radar, light, camera off, kiosk on, a person at the desk; the port scan ran 02:41–02:44). Overnight logger: 60 s until 09:00 London → `load_overnight.csv` (still running, see "Still running"). Summary: `load_summary.json`. Figure: `fig_load.png`.
+40 min at 10 s (n = 236, 02:41–03:21 UTC, normal use: radar, light, camera off, kiosk on, a person at the desk; the port scan ran 02:41–02:44). Overnight logger: 60 s, 02:42–09:00 UTC on 9 Dec → `load_overnight.csv` (n = 377, no gaps over 120 s; the Mac stayed awake). Summary: `load_summary.json`. Figure: `fig_load.png`.
 
 Pi 3 Model B (4 × Cortex-A53, 905 MB RAM):
 
@@ -60,6 +60,21 @@ Per process (CPU in % of ONE core; RSS summed over the group's processes, so sha
 | whoop_hr | 0.27 | 0.39 | 20 |
 | everything else | 26.8 | 35.2 | 356 |
 
+Overnight, 9 Dec 02:42–09:00 UTC (60 s, n = 377; the desk was mostly empty from about 03:30, with the kiosk still on):
+
+| Metric | mean | p95 | min | max |
+|---|---|---|---|---|
+| CPU, all cores (%) | 44.9 | 54.3 | 38.8 | 74.8 |
+| kiosk group (% of one core) | 67.0 | 80.7 | 2.7 | 163.9 |
+| recorder (% of one core) | 29.0 | 45.9 | 0.0 | 50.3 |
+| load average (1 min) | 2.5 | 3.9 | 1.1 | 4.8 |
+| SoC temperature (°C) | 53.7 | 58.6 | 50.5 | 60.7 |
+| RAM available (MB of 905) | 463 | 503 | 442 | 611 |
+| swap used (MB) | 32 | 54 | 17 | 56 |
+| under-voltage now / throttled now | 100 % / 100 % of samples (0x50005 in all 377) | | | |
+
+The Pi's load hardly drops overnight: the kiosk keeps rendering, and the recorder keeps sampling at 10 Hz whether or not anyone is there. The recorder's share falls (29 % vs 45 % of a core) because an empty desk publishes fewer radar targets. Pi SD-card use grew 25.35 → 25.55 GB in 6.3 h (≈ 0.76 GB/day, consistent with the raw-data rate below).
+
 - `get_throttled` = 0x50005: under-voltage and throttling now, and both seen since boot, in every sample. The Pi runs throttled all the time (the supply is the known cause). CPU headroom is therefore smaller than the 49 % suggests.
 - The kiosk browser is the largest consumer (≈ 0.8 core). The recorder takes ≈ 0.45 core for 10 Hz radar plus 10 Hz light plus MQTT publishing.
 
@@ -71,12 +86,14 @@ NAS (Ugreen DXP2800; no SSH on the NAS, so only MongoDB internals are read throu
 | WiredTiger cache (MB) | 335 | 264 | 851 | 855 |
 | inserts/s | 18.2 | 18.0 | 20.5 | 79.4 |
 
+Overnight, the NAS readings cover only 02:42–05:27 UTC (n = 116): after 05:27 the sampler's MongoDB stats call failed on every sample, and the CSV header has no column for the error, so the reason was not logged. MongoDB itself stayed up (uptime 51 h at 09:12) and ingest carried on (266,587 samples written 05:20–09:12). Over 02:42–05:27: inserts/s mean 18.9 (p95 20.2), mongod RSS median 853 MB (max 928), WiredTiger cache median 851 MB.
+
 The two steps in mongod memory (≈ 160 → 340 → 900 MB, at 02:56 and 03:14) line up with my own large reads (the first 48 h pull of the live predictor, then the 10-day count in storage.py). That is the WiredTiger cache filling, not ingest load.
 NAS host CPU and temperature were **not measured**. They are on the Beszel dashboard (:8090), which needs a login I don't have.
 
 Storage and scalability (`eval/storage.py`, `storage.json`):
 - MongoDB `deskhub.samples`: 1.72 M documents/day (median of 29 Nov–8 Dec: radar ≈ 0.84 M, light ≈ 0.86 M, Pi health 8.6 k, Mac 3–17 k, lamp < 1 k).
-- On disk (compressed time-series buckets): 1.144 GB after 22.1 days = **≈ 52 MB/day**. Over the 40-min window the growth rate measured 58 MB/day. Uncompressed BSON is ≈ 115 MB/day (2.54 GB data size).
+- On disk (compressed time-series buckets): 1.144 GB after 22.1 days = **≈ 52 MB/day**. Over the 40-min window the growth rate measured 58 MB/day; overnight, storage grew 1142.8 → 1155.8 MB from 02:42 to 09:12 UTC (≈ 48 MB/day), and the logger's own fit over 02:42–05:27 gave 52.5 MB/day. Uncompressed BSON is ≈ 115 MB/day (2.54 GB data size).
 - Pi raw hourly JSONL: 0.74 GB/day (6, 7 and 8 Dec: 738, 740, 741 MB). The SD card has 99.9 GB free, so **≈ 135 days** until full without rotation. The nightly rsync to the Mac makes rotation possible.
 - Scaling per desk (one user = one Pi): NAS storage ≈ 19 GB/year per desk. The ingest rate is 20 docs/s per desk, against a measured insert capacity well above that (single-doc acknowledged insert ≈ 2 ms ⇒ hundreds/s on one connection). The binding limit per desk is the **Pi**, not the NAS: about 50 % CPU used while throttled, and 450 MB RAM free. Adding sensors or on-device processing on a Pi 3B leaves little room. A NAS disk-capacity figure needs the NAS volume size (not readable without NAS access).
 
@@ -168,6 +185,6 @@ Where they disagree:
 
 ## Still running / to do
 
-- Overnight load logger (Mac, 60 s, until 09:00 London) → `eval/load_overnight.csv`. Then re-run `eval/load_summary.py eval/load_30min.csv eval/load_overnight.csv`.
-- Live prediction agent until end of 10 Dec.
+- Overnight load logger: done (9 Dec 09:00), summarised in §2.
+- Live prediction agent until end of 10 Dec (9 Dec 03:30–09:10 UTC: 58 predictions, 54 resolved, 69/69 five-minute runs on time; 59 in Mongo `predictions_log`). Then `eval/live_eval.py` on 11 Dec.
 - Radar calibration: optional re-run with ≥ 45 s leave windows to measure leave/return latency.
