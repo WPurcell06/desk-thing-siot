@@ -7,6 +7,7 @@ import { createTodo, isoLocal } from "../gsd";
 import { esc } from "./util";
 import { live, every, rec, poke } from "./live";
 import { I } from "./icons";
+import qrcode from "qrcode-generator";
 
 interface Item { text: string; level: number; kind: string; done: boolean; due_iso: string | null; project: string | null; action?: string }
 interface Out { is_postit: boolean; transcription: string; items: Item[]; summary: string; for_date: string | null; purpose?: string }
@@ -136,8 +137,23 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
       when: { kind: "date", date: isoLocal(new Date()).slice(0, 10), context: null },
     } as never);
     if (!id) { ui.done("Couldn't reach the Hub", false); return; }
-    ui.done(i === 1 ? "Added · fix it on your phone" : "Added to To-dos");
+    ui.done(i === 1 ? "Added · scan to fix it on your phone" : "Added to To-dos");
     ui.added(id);
+    if (i === 1) showQr(id, d.title);
+  }
+
+  // "Fix on phone": a QR the iPhone camera opens straight into the app's edit screen (deskthing://task/<id>/edit)
+  const qr = document.createElement("div"); qr.className = "k-qr"; host.appendChild(qr);
+  let qrT = 0;
+  const hideQr = () => { if (!qr.classList.contains("on")) return false; qr.classList.remove("on"); ui.modal(false); clearTimeout(qrT); return true; };
+  function showQr(id: string, title: string) {
+    const q = qrcode(0, "M"); q.addData(`deskthing://task/${encodeURIComponent(id)}/edit`); q.make();
+    qr.innerHTML = `<div class="code">${q.createSvgTag({ cellSize: 9, margin: 2, scalable: true })}</div>
+      <div class="r"><div class="lbl">FIX ON YOUR PHONE</div><h2>${esc(title)}</h2>
+      <p>Point your iPhone camera at the code. It opens this to-do in Desk Thing, ready to edit.</p><div class="fine">Press or tap to close</div></div>`;
+    qr.onclick = hideQr;
+    ui.modal(true); qr.classList.add("on");
+    clearTimeout(qrT); qrT = window.setTimeout(hideQr, 45000);
   }
 
   // dial while the card is up: turn picks a button (and stops the countdown), press acts, hold discards
@@ -150,10 +166,10 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
   };
   document.addEventListener("keydown", dev);
   return {
-    get open() { return !!cur; },
-    turn(n: number) { touched = true; f = Math.max(0, Math.min(ACTS.length - 1, f + n)); stopCountdown(); render(); stopCountdown(); },
-    press() { touched = true; act(f); },
-    hold() { act(2); },
+    get open() { return !!cur || qr.classList.contains("on"); },
+    turn(n: number) { if (hideQr()) return; touched = true; f = Math.max(0, Math.min(ACTS.length - 1, f + n)); stopCountdown(); render(); stopCountdown(); },
+    press() { if (hideQr()) return; touched = true; act(f); },
+    hold() { if (hideQr()) return; act(2); },
   };
 }
 function nextFri() { const d = new Date(); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7 || 7)); return isoLocal(d).slice(0, 10); }
