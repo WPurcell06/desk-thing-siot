@@ -1,0 +1,225 @@
+{
+ "scanned_utc": "2026-12-09T02:41:57Z",
+ "ports": "1-65535",
+ "hosts": {
+  "pi": {
+   "host": "deskpi.local",
+   "ip": "192.0.2.10",
+   "open": [
+    {
+     "port": 22,
+     "banner": "SSH-2.0-OpenSSH_10.0p2 Debian-7+deb13u4"
+    }
+   ],
+   "scan_s": 66.6
+  },
+  "nas": {
+   "host": "192.0.2.10",
+   "ip": "192.0.2.10",
+   "open": [
+    {
+     "port": 80
+    },
+    {
+     "port": 139
+    },
+    {
+     "port": 443,
+     "http": {
+      "status": 400,
+      "server": null,
+      "title": "400 The plain HTTP request was sent to HTTPS port",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 445
+    },
+    {
+     "port": 1400,
+     "http": {
+      "status": 405,
+      "server": "Python/3.14 aiohttp/3.14.5",
+      "title": null,
+      "www_auth": null
+     }
+    },
+    {
+     "port": 1883
+    },
+    {
+     "port": 3000,
+     "http": {
+      "status": 200,
+      "server": null,
+      "title": "Grafana",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 3001,
+     "http": {
+      "status": 200,
+      "server": null,
+      "title": "Uptime Kuma",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 5001,
+     "http": {
+      "status": 200,
+      "server": null,
+      "title": "Dockge",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 5055,
+     "http": {
+      "status": 200,
+      "server": "Werkzeug/3.1.9 Python/3.11.18",
+      "title": "Change Detection",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 5443,
+     "http": {
+      "status": 400,
+      "server": null,
+      "title": "400 The plain HTTP request was sent to HTTPS port",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 5678,
+     "http": {
+      "status": 200,
+      "server": null,
+      "title": "n8n.io - Workflow Automation",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 8080,
+     "http": {
+      "status": 200,
+      "server": null,
+      "title": "Home",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 8081,
+     "http": {
+      "status": 200,
+      "server": null,
+      "title": "ntfy web",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 8090,
+     "http": {
+      "status": 200,
+      "server": null,
+      "title": "Beszel",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 8123,
+     "http": {
+      "status": 200,
+      "server": "",
+      "title": "Home Assistant",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 8787,
+     "http": {
+      "status": 404,
+      "server": "uvicorn",
+      "title": null,
+      "www_auth": null
+     }
+    },
+    {
+     "port": 9443,
+     "http": {
+      "status": 400,
+      "server": null,
+      "title": "400 The plain HTTP request was sent to HTTPS port",
+      "www_auth": null
+     }
+    },
+    {
+     "port": 9999
+    },
+    {
+     "port": 18555
+    },
+    {
+     "port": 20241,
+     "http": {
+      "status": 404,
+      "server": null,
+      "title": null,
+      "www_auth": null
+     }
+    },
+    {
+     "port": 27017,
+     "http": {
+      "status": 200,
+      "server": null,
+      "title": null,
+      "www_auth": null
+     }
+    }
+   ],
+   "scan_s": 98.6
+  }
+ },
+ "router_upnp": {
+  "igd": [
+   "http://192.168.1.1:5000/rootDesc.xml"
+  ],
+  "mappings": [
+   {
+    "ext": "3074",
+    "proto": "UDP",
+    "int_host": "192.0.2.10",
+    "int_port": "3074",
+    "desc": "Microsoft Multiplayer",
+    "enabled": "1"
+   },
+   {
+    "ext": "524",
+    "proto": "UDP",
+    "int_host": "192.0.2.10",
+    "int_port": "524",
+    "desc": "Microsoft Multiplayer",
+    "enabled": "1"
+   },
+   {
+    "ext": "9308",
+    "proto": "UDP",
+    "int_host": "192.0.2.10",
+    "int_port": "9308",
+    "desc": "192.0.2.10:9308 to 9308 (UDP)",
+    "enabled": "1"
+   },
+   {
+    "ext": "41642",
+    "proto": "UDP",
+    "int_host": "192.0.2.10",
+    "int_port": "41641",
+    "desc": "NAT-PMP 41642 udp",
+    "enabled": "1"
+   }
+  ]
+ }
+}

@@ -1,0 +1,241 @@
+{
+ "started_utc": "2026-12-09T02:37:57.725476+00:00",
+ "n_per_hop": 30,
+ "host": "mac.local",
+ "summary": [
+  {
+   "hop": "external",
+   "metric": "tunnel_https_gsd_access_edge",
+   "n": 30,
+   "median_ms": 133.41,
+   "ci95_median": [
+    127.49,
+    146.07
+   ],
+   "p95_ms": 180.85,
+   "min_ms": 110.79,
+   "max_ms": 182.35
+  },
+  {
+   "hop": "external",
+   "metric": "tunnel_https_ha_origin",
+   "n": 30,
+   "median_ms": 115.7,
+   "ci95_median": [
+    108.07,
+    120.36
+   ],
+   "p95_ms": 130.55,
+   "min_ms": 76.38,
+   "max_ms": 131.57
+  },
+  {
+   "hop": "kiosk",
+   "metric": "kiosk_data_age",
+   "n": 30,
+   "median_ms": 27.48,
+   "ci95_median": [
+    17.44,
+    42.01
+   ],
+   "p95_ms": 66.7,
+   "min_ms": 4.69,
+   "max_ms": 78.79
+  },
+  {
+   "hop": "mac->nas",
+   "metric": "hub_api_health",
+   "n": 30,
+   "median_ms": 5.6,
+   "ci95_median": [
+    5.28,
+    5.79
+   ],
+   "p95_ms": 8.48,
+   "min_ms": 4.11,
+   "max_ms": 10.24
+  },
+  {
+   "hop": "mac->nas",
+   "metric": "icmp_ping",
+   "n": 30,
+   "median_ms": 0.47,
+   "ci95_median": [
+    0.42,
+    0.55
+   ],
+   "p95_ms": 0.85,
+   "min_ms": 0.22,
+   "max_ms": 0.91
+  },
+  {
+   "hop": "mac->nas",
+   "metric": "mongo_insert_ack",
+   "n": 30,
+   "median_ms": 1.94,
+   "ci95_median": [
+    1.82,
+    2.15
+   ],
+   "p95_ms": 2.6,
+   "min_ms": 1.33,
+   "max_ms": 50.89
+  },
+  {
+   "hop": "mac->nas",
+   "metric": "mongo_ping_cmd",
+   "n": 30,
+   "median_ms": 1.41,
+   "ci95_median": [
+    1.35,
+    1.6
+   ],
+   "p95_ms": 2.34,
+   "min_ms": 0.47,
+   "max_ms": 3.5
+  },
+  {
+   "hop": "mac->pi",
+   "metric": "api_status_via_ssh_tunnel",
+   "n": 30,
+   "median_ms": 46.97,
+   "ci95_median": [
+    38.64,
+    56.42
+   ],
+   "p95_ms": 175.73,
+   "min_ms": 21.81,
+   "max_ms": 230.03
+  },
+  {
+   "hop": "mac->pi",
+   "metric": "icmp_ping",
+   "n": 30,
+   "median_ms": 8.23,
+   "ci95_median": [
+    5.68,
+    16.73
+   ],
+   "p95_ms": 63.55,
+   "min_ms": 2.31,
+   "max_ms": 78.65
+  },
+  {
+   "hop": "pi->nas",
+   "metric": "icmp_ping",
+   "n": 30,
+   "median_ms": 11.45,
+   "ci95_median": [
+    8.41,
+    18.25
+   ],
+   "p95_ms": 53.22,
+   "min_ms": 2.24,
+   "max_ms": 121.0
+  },
+  {
+   "hop": "pi->nas",
+   "metric": "mqtt_qos1_puback",
+   "n": 30,
+   "median_ms": 10.42,
+   "ci95_median": [
+    7.13,
+    15.21
+   ],
+   "p95_ms": 26.84,
+   "min_ms": 3.46,
+   "max_ms": 59.92
+  },
+  {
+   "hop": "pi->nas",
+   "metric": "tcp_connect_1883",
+   "n": 30,
+   "median_ms": 9.04,
+   "ci95_median": [
+    5.34,
+    27.72
+   ],
+   "p95_ms": 72.18,
+   "min_ms": 2.51,
+   "max_ms": 87.15
+  },
+  {
+   "hop": "pi->nas",
+   "metric": "tcp_connect_27017",
+   "n": 30,
+   "median_ms": 5.85,
+   "ci95_median": [
+    4.47,
+    8.39
+   ],
+   "p95_ms": 17.52,
+   "min_ms": 2.76,
+   "max_ms": 25.62
+  },
+  {
+   "hop": "pi-local",
+   "metric": "api_status_local",
+   "n": 30,
+   "median_ms": 22.94,
+   "ci95_median": [
+    19.19,
+    27.91
+   ],
+   "p95_ms": 69.3,
+   "min_ms": 16.59,
+   "max_ms": 273.19
+  },
+  {
+   "hop": "pipeline",
+   "metric": "recorder_to_ingest (last10min)",
+   "n": 5716,
+   "median_ms": 8.07,
+   "ci95_median": [
+    7.8,
+    8.35
+   ],
+   "p95_ms": 91.95,
+   "min_ms": 2.22,
+   "max_ms": 3868.07
+  },
+  {
+   "hop": "pipeline",
+   "metric": "recorder_to_ingest (last30)",
+   "n": 30,
+   "median_ms": 7.74,
+   "ci95_median": [
+    5.33,
+    12.14
+   ],
+   "p95_ms": 95.57,
+   "min_ms": 3.34,
+   "max_ms": 99.57
+  },
+  {
+   "hop": "pipeline",
+   "metric": "sensor_to_ingest (last10min)",
+   "n": 5716,
+   "median_ms": 8.27,
+   "ci95_median": [
+    8.01,
+    8.58
+   ],
+   "p95_ms": 92.28,
+   "min_ms": 2.37,
+   "max_ms": 3868.36
+  },
+  {
+   "hop": "pipeline",
+   "metric": "sensor_to_ingest (last30)",
+   "n": 30,
+   "median_ms": 7.97,
+   "ci95_median": [
+    5.55,
+    12.28
+   ],
+   "p95_ms": 95.74,
+   "min_ms": 3.5,
+   "max_ms": 99.73
+  }
+ ]
+}
