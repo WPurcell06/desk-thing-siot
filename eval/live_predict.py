@@ -304,8 +304,8 @@ def run():
     if fresh and len(D) and not st.has(_id) and now - t10 < 300 and D.t_utc.iloc[-1] >= now // 60 * 60 - 120:
         row = D.iloc[-1]
         ncats = meta["next_cats"]
-        x = {k: clean(row[k]) for k in FN}; x["cat_now"] = row.cat
-        X = pd.concat([pd.DataFrame([x])[FN].fillna(-1), pd.get_dummies(pd.Series([row.cat])).reindex(columns=ncats, fill_value=0)], axis=1).astype(float)
+        x = {k: clean(row[k]) for k in FN}; x["cat_now"] = row["cat"]
+        X = pd.concat([pd.DataFrame([x])[FN].fillna(-1), pd.get_dummies(pd.Series([row["cat"]])).reindex(columns=ncats, fill_value=0)], axis=1).astype(float)
         pr = M["next"].predict_proba(X)[0]; cls = list(M["next"].classes_)
         order = np.argsort(-pr)
         st.put({"_id": _id, "model": "next10", "key": t10, "predicted_at": now, "feature_minute": int(row.t_utc),
