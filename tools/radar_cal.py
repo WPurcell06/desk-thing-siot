@@ -58,6 +58,12 @@ for i in range(1, 4):
     STEPS.append({"id": "return_%d" % i, "kind": "return", "secs": 20, "truth_cm": None, "present": True,
                   "title": "COME BACK and sit (%d of 3)" % i, "say": "Come back and sit at the desk."})
 PREP_S = 10
+# --steps short: residual error after the distance correction, seated 50/80/120 cm, 45 s each (no empty or leave steps)
+SHORT = [dict(s, secs=45) for s in STEPS if s["id"] in ("seated_50", "seated_80", "seated_120")]
+SHORT[0] = dict(SHORT[0], say="Sit with your chest fifty centimetres from the radar, measured with the tape. Stay still.")
+# Linear distance correction fitted on the 9 Dec run-2 seated means (77.0, 97.6, 130.7 -> 50, 80, 120 cm).
+# The page shows raw and corrected; the log keeps the coefficients; the radar frames themselves stay raw in MongoDB.
+CORR = {"a": -48.41, "b": 1.2946}
 
 
 class Log:
@@ -151,7 +157,7 @@ button:disabled{opacity:.35;cursor:default}button.sec{background:#30363d}#steps{
 <main>
  <div id="phase">Ready</div><div id="title">Radar calibration · about 8 minutes</div><div id="count"></div>
  <div id="bar"><div id="fill"></div></div>
- <div id="live"><div><span>dist_cm</span><b id="dist">–</b></div><div><span>presence</span><b id="pres">–</b></div><div><span>move / still energy</span><b id="en">–</b></div><div><span>data age</span><b id="age">–</b></div></div>
+ <div id="live"><div><span>dist_cm raw</span><b id="dist">–</b></div><div><span>corrected</span><b id="cdist">–</b></div><div><span>presence</span><b id="pres">–</b></div><div><span>move / still energy</span><b id="en">–</b></div><div><span>data age</span><b id="age">–</b></div></div>
  <div style="margin-top:28px"><button id="go">Start</button><button id="pause" class="sec" disabled>Pause</button><button id="abort" class="sec" disabled>Abort</button><button id="mute" class="sec">Sound: on</button></div>
  <div id="steps"></div>
 </main>
@@ -182,7 +188,7 @@ $('pause').onclick=async()=>{paused=!paused;$('pause').textContent=paused?'Resum
 $('abort').onclick=async()=>{aborted=true;clearTimeout(timer);await post('abort',{step:STEPS[i]&&STEPS[i].id});$('phase').textContent='Aborted';$('count').textContent=''};
 async function poll(){try{const s=await (await fetch('/state')).json();$('rec').textContent=s.recorder?'ok':'down '+s.err;$('rec').className=s.recorder?'ok':'bad';
  $('off').textContent=s.offset==null?'?':(s.offset*1000).toFixed(0)+' ms (rtt '+(s.rtt*1000).toFixed(0)+' ms)';$('log').textContent=s.log;$('fake').textContent=s.fake?'FAKE MODE':'';
- const l=s.live||{};$('dist').textContent=l.dist_cm??'–';$('pres').textContent=l.presence==null?'–':(l.presence?'present':'absent');$('pres').className=l.presence?'ok':'bad';
+ const l=s.live||{};$('dist').textContent=l.dist_cm??'–';$('cdist').textContent=l.dist_corr??'–';$('pres').textContent=l.presence==null?'–':(l.presence?'present':'absent');$('pres').className=l.presence?'ok':'bad';
  $('en').textContent=(l.energy_move??'–')+' / '+(l.energy_still??'–');$('age').textContent=l.age_s==null?'–':l.age_s+' s'}catch(e){$('rec').textContent='page server down';$('rec').className='bad'}
  setTimeout(poll,500)}
 fetch('/steps').then(r=>r.json()).then(d=>{STEPS=d.steps;PREP=d.prep;drawSteps();poll()});
@@ -202,6 +208,7 @@ def make_handler(rec, log):
 
         def do_GET(self):
             u = urlparse(self.path)
+            corr = lambda d: round(CORR["a"] + CORR["b"] * d, 1) if d else None
             try:
                 if u.path == "/":
                     return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
@@ -210,6 +217,7 @@ def make_handler(rec, log):
                 if u.path == "/state":
                     try:
                         live = rec.live()
+                        live["dist_corr"] = corr(live.get("dist_cm"))
                     except Exception as e:  # noqa: BLE001
                         live = {"error": str(e)}
                     return self._send(200, {"recorder": rec.ok, "err": rec.err, "rtt": rec.rtt, "offset": log.offset,
@@ -245,8 +253,13 @@ def main():
     ap.add_argument("--tunnel-port", type=int, default=18767)
     ap.add_argument("--out", default=os.path.join(DATA_ROOT, "data", "raw", "radar_cal"))
     ap.add_argument("--fake", action="store_true", help="no Pi: synthetic radar following the script")
+    ap.add_argument("--steps", choices=("full", "short"), default="full", help="short: seated 50/80/120 cm, 45 s each")
+    ap.add_argument("--correct", default="%g,%g" % (CORR["a"], CORR["b"]), help="a,b: corrected = a + b * raw (shown and logged)")
     ap.add_argument("--fast", type=float, default=1.0, help="divide every duration by this (testing only)")
     a = ap.parse_args()
+    if a.steps == "short":
+        STEPS[:] = SHORT
+    CORR["a"], CORR["b"] = (float(v) for v in a.correct.split(","))
     if a.fast != 1.0:
         for s in STEPS:
             s["secs"] = max(1, round(s["secs"] / a.fast))
@@ -259,7 +272,7 @@ def main():
     if not api and not a.fake:
         tun = tunnel(a.pi, key, a.tunnel_port); api = "http://127.0.0.1:%d" % a.tunnel_port
     rec = Recorder(api or "http://127.0.0.1:8765", a.fake, log)
-    log.write("session_start", api=api, fake=a.fake, fast=a.fast, steps=STEPS, prep_s=PREP_S)
+    log.write("session_start", api=api, fake=a.fake, fast=a.fast, steps=STEPS, prep_s=PREP_S, mode=a.steps, correction=dict(CORR))
 
     def clock_loop():
         while True:
