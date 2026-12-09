@@ -82,7 +82,7 @@ export function poke() {
 
 // ---- presence: the recorder's latest radar value. Cheap (loopback) so it keeps a 2 s pace even when away, which is what
 // lets the screen wake as soon as you sit down; the slow-down applies to everything else.
-let mockAway = false;
+let mockAway = false, streak = 0;
 async function checkPresence() {
   let here: boolean | null = null;
   if (usingMock) {
@@ -102,6 +102,10 @@ async function checkPresence() {
     }
   }
   const now = Date.now();
+  // Waking from away needs ~6 s of steady presence: overnight the radar blips "present" in an empty room for a sample or
+  // two, which kept switching the backlight back on. Touch and the dial still wake it at once (poke()).
+  streak = here === true ? streak + 1 : 0;
+  if (here === true && live.power !== "awake" && streak < 3) here = null;
   if (here === true) {
     if (!live.present) { live.present = true; live.since = now; manualOff = false; }
     live.lastSeen = now;
