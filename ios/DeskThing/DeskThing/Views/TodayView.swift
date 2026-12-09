@@ -1,0 +1,158 @@
+import SwiftUI
+
+struct TodayView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    if model.demoMode { HStack { SampleDataPill(); Spacer() } }
+                    if !model.demoMode && model.config == nil { connectPrompt }
+                    if let e = model.todayError { EmptyNote(symbol: "wifi.exclamationmark", text: e).padding(.horizontal, 4) }
+                    nowCard
+                    HStack(spacing: 14) { deskCard; likelihoodCard }
+                    VitalsCard()
+                    deepWorkCard
+                    deadlinesCard
+                }
+                .padding()
+            }
+            .background(ScreenBackground())
+            .navigationTitle("Desk Thing")
+            .refreshable { await model.refreshToday() }
+            .task { await model.refreshToday() }
+        }
+    }
+
+    private var connectPrompt: some View {
+        Card(title: "Connect", symbol: "link") {
+            Text("Add your Hub address and token in Settings, or turn on sample data to look around.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            Button("Use sample data") { model.demoMode = true; model.loadMock() }
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    // MARK: Now
+
+    private var nowTask: Todo? { model.now?.now.first }
+
+    private var nowCard: some View {
+        Card(title: "Now", symbol: "scope", trailing: nowTask?.source.map { "from \(sourceName($0))" }) {
+            if let t = nowTask {
+                Text(t.title).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                if let r = model.forecast?.blockLengthMin {
+                    HStack(spacing: 8) {
+                        Image(systemName: "timer").foregroundStyle(Theme.accent)
+                        Text("Block likely **\(Int(r.median)) min**").font(.subheadline)
+                        Text("(\(Int(r.lo))–\(Int(r.hi)))").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    BlockRangeBar(range: r).frame(height: 10)
+                    Text("Random-forest estimate of this block's length, with its likely range.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if model.forecastMissing {
+                    Text("Block-length forecast isn't on the Hub yet.").font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                EmptyNote(symbol: "checkmark.circle", text: "Nothing in Now. Tasks tagged for the desk show up here when you sit down.")
+            }
+        }
+    }
+
+    private func sourceName(_ s: String) -> String {
+        ["things": "Things", "granola": "Granola", "alexa": "Alexa", "app": "GSD", "api": "the Hub"][s] ?? s
+    }
+
+    // MARK: Desk + likelihood
+
+    private var deskState: (String, String, Color) {
+        if model.forecast?.inBlock == true && model.now?.desk.state == "present" { return ("Working", "laptopcomputer", Theme.accent) }
+        switch model.now?.desk.state {
+        case "present": return ("Present", "person.fill", .green)
+        case "away": return ("Away", "figure.walk", .secondary)
+        default: return ("Unknown", "questionmark.circle", .secondary)
+        }
+    }
+
+    private var deskCard: some View {
+        let (label, symbol, tint) = deskState
+        return Card(title: "Desk", symbol: "lamp.desk") {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.title2).foregroundStyle(tint)
+                Text(label).font(.title3.weight(.semibold))
+            }
+            Text(model.now?.desk.since.map { "since \($0.formatted(date: .omitted, time: .shortened))" } ?? "no sensor data")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var likelihoodCard: some View {
+        Card(title: "Next 15 min", symbol: "chart.line.uptrend.xyaxis") {
+            if let p = model.forecast?.blockStartP15 {
+                Gauge(value: p) { EmptyView() } currentValueLabel: {
+                    Text("\(Int((p * 100).rounded()))%").font(.headline.monospacedDigit())
+                }
+                .gaugeStyle(.accessoryCircularCapacity).tint(Theme.accent)
+                Text("chance a focus block starts").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("—").font(.title3.weight(.semibold))
+                Text("hazard model not on the Hub yet").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: Deep work + deadlines
+
+    private var deepWorkCard: some View {
+        Card(title: "Deep work today", symbol: "brain.head.profile") {
+            if let m = model.forecast?.deepWorkMinutesToday {
+                Readout(value: "\(m / 60)h \(m % 60)m", unit: "", caption: "focus blocks of 15 min or more")
+                ProgressView(value: min(Double(m) / 240, 1)).tint(Theme.accent)
+            } else {
+                EmptyNote(symbol: "hourglass", text: "Deep-work minutes appear once the Hub serves the focus-block summary.")
+            }
+        }
+    }
+
+    private var deadlinesCard: some View {
+        Card(title: "Upcoming deadlines", symbol: "calendar.badge.exclamationmark") {
+            if model.deadlines.isEmpty {
+                EmptyNote(symbol: "calendar", text: "No deadlines in the next two weeks.")
+            } else {
+                ForEach(model.deadlines) { d in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(d.title).font(.subheadline.weight(.medium))
+                            if let c = d.course { Text(c).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        Text(d.due, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(d.due.timeIntervalSinceNow < 2 * 86400 ? Theme.accent : .secondary)
+                    }
+                    if d != model.deadlines.last { Divider() }
+                }
+            }
+        }
+    }
+}
+
+/// The forecast range drawn as a bar: light band lo–hi, a dot at the median, on a 0–120 min scale.
+struct BlockRangeBar: View {
+    var range: Forecast.Range
+    var scale: Double = 120
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            let x: (Double) -> CGFloat = { CGFloat(min($0, scale) / scale) * w }
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary)
+                Capsule().fill(Theme.accent.opacity(0.35)).frame(width: max(4, x(range.hi) - x(range.lo))).offset(x: x(range.lo))
+                Circle().fill(Theme.accent).frame(width: 10, height: 10).offset(x: x(range.median) - 5)
+            }
+        }
+    }
+}
+
+#Preview { TodayView().environment(AppModel.preview) }

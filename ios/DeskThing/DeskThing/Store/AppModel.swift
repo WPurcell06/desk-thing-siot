@@ -1,0 +1,159 @@
+import Foundation
+import Observation
+
+/// Everything the screens show. Loads from the Hub, from HealthKit, or from sample data in demo mode.
+@MainActor @Observable
+final class AppModel {
+    // connection
+    var config: HubConfig? = Keychain.loadConfig()
+    var demoMode: Bool = UserDefaults.standard.bool(forKey: "demoMode") {
+        didSet { UserDefaults.standard.set(demoMode, forKey: "demoMode") }
+    }
+    var client: HubClient? { config.map { HubClient(config: $0) } }
+    var isLive: Bool { !demoMode && config != nil }
+
+    // Today
+    var now: NowResponse?
+    var forecast: Forecast?
+    var forecastMissing = false          // the Hub has no /api/forecast yet
+    var deadlines: [Deadline] = []
+    var todayError: String?
+    var todayLoadedAt: Date?
+
+    // vitals (radar breathing + Whoop HR via the Pi)
+    var vitals: Vitals?
+    var vitalsMissing = false            // /api/vitals not deployed yet
+    var breathSeries: [BreathReading] = []
+    var hrSeries: [HRReading] = []
+
+    // Body (HealthKit on this phone)
+    var heartRate: [ChartPoint] = []
+    var hrv: [ChartPoint] = []
+    var restingHR: [ChartPoint] = []
+    var sleep: [ChartPoint] = []
+    var steps: [ChartPoint] = []
+    var healthError: String?
+
+    // Settings
+    var syncStatus: String?
+    var syncing = false
+    var lastSync: Date? = UserDefaults.standard.object(forKey: "lastHealthSync") as? Date
+
+    init(demo: Bool? = nil) {
+        if let demo { demoMode = demo }
+        if demoMode { loadMock() }
+    }
+
+    // MARK: Today
+
+    func refreshToday() async {
+        if demoMode || config == nil { if demoMode { loadMock() }; return }
+        guard let c = client else { return }
+        do {
+            now = try await c.now()
+            todayError = nil
+            todayLoadedAt = Date()
+        } catch {
+            todayError = error.localizedDescription
+        }
+        do {
+            forecast = try await c.forecast()
+            forecastMissing = false
+        } catch let e as HubError where e.isNotFound {
+            forecast = nil; forecastMissing = true
+        } catch {
+            forecastMissing = true
+        }
+        var found: [Deadline] = forecast?.deadlines ?? []
+        let today = Calendar.current.startOfDay(for: Date())
+        for view in ["today", "upcoming"] {
+            if let groups = try? await c.todos(view: view).groups {
+                for t in groups.flatMap(\.items) {
+                    if let d = t.deadlineDate, d >= today, !found.contains(where: { $0.title == t.title }) {
+                        found.append(Deadline(title: t.title, due: d, course: t.tags?.first))
+                    }
+                }
+            }
+        }
+        deadlines = found.sorted { $0.due < $1.due }.prefix(5).map { $0 }
+        await refreshVitals()
+    }
+
+    // MARK: Vitals
+
+    func refreshVitals(withSeries: Bool = false) async {
+        if demoMode { return }
+        guard let c = client else { return }
+        do {
+            vitals = try await c.vitals()
+            vitalsMissing = false
+            if withSeries {
+                breathSeries = (try? await c.breathSeries(minutes: 60)) ?? []
+                hrSeries = (try? await c.hrSeries(minutes: 60)) ?? []
+            }
+        } catch {
+            // 404 (route not deployed) or offline: the cards show a calm empty state, not an error
+            vitals = nil
+            vitalsMissing = true
+        }
+    }
+
+    // MARK: Body
+
+    func refreshBody() async {
+        await refreshVitals(withSeries: true)
+        if demoMode { return }
+        guard HealthService.isAvailable else { healthError = "Health data isn't available on this device."; return }
+        let h = HealthService.shared
+        do {
+            heartRate = try await h.series(.heartRate, unit: HealthService.bpm, days: 1, interval: DateComponents(hour: 1))
+            hrv = try await h.series(.heartRateVariabilitySDNN, unit: HealthService.ms, days: 14, interval: DateComponents(day: 1))
+            restingHR = try await h.series(.restingHeartRate, unit: HealthService.bpm, days: 14, interval: DateComponents(day: 1))
+            steps = try await h.series(.stepCount, unit: .count(), days: 7, interval: DateComponents(day: 1), sum: true)
+            sleep = try await h.sleepHours(days: 14)
+            healthError = nil
+        } catch {
+            healthError = error.localizedDescription
+        }
+    }
+
+    // MARK: Settings
+
+    func save(url: String, token: String, accessId: String, accessSecret: String) -> String? {
+        guard let u = HubConfig.normalisedBaseURL(url) else { return "That doesn't look like a web address." }
+        let c = HubConfig(baseURL: u, token: token.trimmingCharacters(in: .whitespacesAndNewlines),
+                          accessClientId: accessId.trimmingCharacters(in: .whitespacesAndNewlines),
+                          accessClientSecret: accessSecret.trimmingCharacters(in: .whitespacesAndNewlines))
+        Keychain.save(c)
+        config = c
+        return nil
+    }
+
+    func testConnection() async -> String {
+        guard let c = client else { return HubError.notConfigured.localizedDescription }
+        do {
+            let d = try await c.desk()
+            return "Connected. Desk is \(d.state)."
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func syncHealth() async {
+        guard let c = client else { syncStatus = HubError.notConfigured.localizedDescription; return }
+        syncing = true
+        defer { syncing = false }
+        do {
+            try await HealthService.shared.requestAuthorization()
+            let r = try await HealthService.shared.sync(to: c) { msg in
+                Task { @MainActor in self.syncStatus = msg }
+            }
+            lastSync = Date()
+            UserDefaults.standard.set(lastSync, forKey: "lastHealthSync")
+            syncStatus = r.received == 0 ? "Up to date: nothing new since the last sync."
+                : "Sent \(r.received) samples: \(r.inserted) new, \(r.duplicates) already on the Hub."
+        } catch {
+            syncStatus = error.localizedDescription
+        }
+    }
+}
