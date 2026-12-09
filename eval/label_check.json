@@ -1,0 +1,145 @@
+{
+ "source": "analysis/explore/out/grid_1min.parquet",
+ "range_utc": [
+  "2026-11-17T00:21:00",
+  "2026-12-05T23:59:00"
+ ],
+ "main": {
+  "label": "radar flag vs laptop engaged, artefact days excluded",
+  "radar_col": "R",
+  "n_minutes": 11206,
+  "n_days": 14,
+  "agreement": 0.594,
+  "agreement_ci95": [
+   0.473,
+   0.7
+  ],
+  "kappa": 0.191,
+  "kappa_ci95": [
+   0.002,
+   0.385
+  ],
+  "radar_present_rate": 0.323,
+  "laptop_engaged_rate": 0.507,
+  "confusion": {
+   "radar present": {
+    "laptop engaged": 2374,
+    "laptop not engaged": 1244
+   },
+   "radar absent": {
+    "laptop engaged": 3310,
+    "laptop not engaged": 4278
+   }
+  }
+ },
+ "near150": {
+  "label": "radar flag & dist<=150 vs laptop engaged, artefact days excluded",
+  "radar_col": "R_near",
+  "n_minutes": 11206,
+  "n_days": 14,
+  "agreement": 0.597,
+  "agreement_ci95": [
+   0.477,
+   0.704
+  ],
+  "kappa": 0.198,
+  "kappa_ci95": [
+   0.01,
+   0.392
+  ],
+  "radar_present_rate": 0.316,
+  "laptop_engaged_rate": 0.507,
+  "confusion": {
+   "radar present": {
+    "laptop engaged": 2354,
+    "laptop not engaged": 1187
+   },
+   "radar absent": {
+    "laptop engaged": 3330,
+    "laptop not engaged": 4335
+   }
+  }
+ },
+ "all_days": {
+  "label": "radar flag vs laptop engaged, all days incl. stuck-flag days",
+  "radar_col": "R",
+  "n_minutes": 14227,
+  "n_days": 18,
+  "agreement": 0.557,
+  "agreement_ci95": [
+   0.457,
+   0.659
+  ],
+  "kappa": 0.114,
+  "kappa_ci95": [
+   -0.081,
+   0.313
+  ],
+  "radar_present_rate": 0.455,
+  "laptop_engaged_rate": 0.496,
+  "confusion": {
+   "radar present": {
+    "laptop engaged": 3620,
+    "laptop not engaged": 2858
+   },
+   "radar absent": {
+    "laptop engaged": 3438,
+    "laptop not engaged": 4311
+   }
+  }
+ },
+ "radar_present_laptop_not": {
+  "n": 1244,
+  "laptop_state": {
+   "away": 911,
+   "working": 280,
+   "idle": 28,
+   "passive": 25
+  },
+  "locked_share": 0.732,
+  "median_dist_cm": 82.5,
+  "video_or_audio_share": 0.152,
+  "read_without_input_share": 0.268
+ },
+ "laptop_engaged_radar_not": {
+  "n": 3310,
+  "laptop_state": {
+   "working": 2785,
+   "meeting": 277,
+   "watching": 225,
+   "passive": 22,
+   "idle": 1
+  },
+  "category": {
+   "other": 1408,
+   "ai": 950,
+   "design_cad": 920,
+   "reading": 31,
+   "files_system": 1
+  },
+  "share_by_hour_top": {
+   "16": 0.103,
+   "20": 0.102,
+   "15": 0.102,
+   "14": 0.096,
+   "13": 0.07
+  },
+  "radar_dist_mean_cm": 0.9
+ },
+ "daily_agreement": {
+  "2026-11-16": 0.991,
+  "2026-11-17": 0.761,
+  "2026-11-18": 0.401,
+  "2026-11-24": 0.59,
+  "2026-11-25": 0.846,
+  "2026-11-26": 0.547,
+  "2026-11-27": 0.464,
+  "2026-11-28": 0.569,
+  "2026-11-29": 0.077,
+  "2026-11-30": 0.451,
+  "2026-12-01": 0.263,
+  "2026-12-02": 0.557,
+  "2026-12-03": 0.861,
+  "2026-12-05": 0.616
+ }
+}
