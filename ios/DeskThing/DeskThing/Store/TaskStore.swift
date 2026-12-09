@@ -103,8 +103,9 @@ final class TaskStore {
         todos[i].checklist![j].done.toggle(); dirty.insert(t.id); save()
     }
 
+    /// Anything can be ticked, Canvas deadlines included (Canvas owns their title and date, you own whether they're done).
     func toggleDone(_ t: Todo) {
-        guard t.isEditable, let i = todos.firstIndex(where: { $0.id == t.id }) else { return }
+        guard let i = todos.firstIndex(where: { $0.id == t.id }) else { return }
         todos[i].status = t.isDone ? "open" : "completed"
         todos[i].completedAt = t.isDone ? nil : Date()
         dirty.insert(t.id); save()

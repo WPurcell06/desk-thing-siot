@@ -80,7 +80,6 @@ struct TasksView: View {
                     .font(.title3).foregroundStyle(t.isDone ? Color.green : priorityColor(t.priority ?? 0))
             }
             .buttonStyle(.plain)
-            .disabled(!t.isEditable)
             VStack(alignment: .leading, spacing: 3) {
                 Text(t.title).strikethrough(t.isDone).foregroundStyle(t.isDone ? .secondary : .primary)
                 HStack(spacing: 8) {
@@ -97,10 +96,8 @@ struct TasksView: View {
         .contentShape(Rectangle())
         .onTapGesture { model.openTaskID = t.id }
         .swipeActions(edge: .leading) {
-            if t.isEditable {
-                Button { withAnimation { store.toggleDone(t) } } label: { Label(t.isDone ? "Reopen" : "Done", systemImage: t.isDone ? "arrow.uturn.backward" : "checkmark") }
-                    .tint(.green)
-            }
+            Button { withAnimation { store.toggleDone(t) } } label: { Label(t.isDone ? "Reopen" : "Done", systemImage: t.isDone ? "arrow.uturn.backward" : "checkmark") }
+                .tint(.green)
         }
         .swipeActions(edge: .trailing) {
             if t.isEditable {

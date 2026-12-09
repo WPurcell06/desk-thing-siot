@@ -75,19 +75,20 @@ struct TaskFocusView: View {
             estimateCard(t)
             focusCard(t)
 
-            if t.isEditable {
+            do {
                 Button { withAnimation { model.tasks.toggleDone(t) }; if isCurrent { model.stopFocus() }
                     Task { await model.refreshTasks() }; if !t.isDone { dismiss() } } label: {
                     Label(t.isDone ? "Reopen" : "Mark done", systemImage: t.isDone ? "arrow.uturn.backward" : "checkmark.circle.fill")
                         .frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
                 .buttonStyle(.bordered).controlSize(.large).tint(.green)
-            } else {
+            }
+            if t.isCanvas {
                 Button { openCanvas() } label: {
                     Label("Open in Canvas", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
                 .buttonStyle(.bordered).controlSize(.large)
-                Text("This deadline comes from Canvas, so it's read-only here. Submit it in Canvas.")
+                Text("Title and due date come from Canvas, so they can't be edited here. Ticking it off here doesn't submit anything; do that in Canvas.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

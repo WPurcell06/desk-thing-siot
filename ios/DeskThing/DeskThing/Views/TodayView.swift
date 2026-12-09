@@ -129,7 +129,7 @@ struct TodayView: View {
                     if let e = t.estimateMin { Label("\(e) min", systemImage: "timer") }
                     if let d = t.deadlineDate { Label(dueWord(d), systemImage: "calendar") }
                     if (t.priority ?? 0) > 0 { Text(["", "Low", "Medium", "High"][t.priority ?? 0] + " priority").foregroundStyle(priorityColor(t.priority ?? 0)) }
-                    if t.isEditable {
+                    do {
                         Spacer()
                         Button { withAnimation { model.tasks.toggleDone(t) }; Task { await model.refreshTasks() } } label: {
                             Label("Done", systemImage: "checkmark.circle")
