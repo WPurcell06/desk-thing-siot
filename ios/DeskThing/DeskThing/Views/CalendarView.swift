@@ -25,6 +25,7 @@ struct CalendarView: View {
     @State private var anchor = Calendar.current.startOfDay(for: Date())
     @State private var events: [AgendaItem] = []
     @State private var access = CalendarService.shared.hasAccess
+    @State private var meetings: [MeetingLink] = []
 
     private var days: [Date] {
         let cal = Calendar.current
@@ -68,10 +69,10 @@ struct CalendarView: View {
                     Button { move(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next")
                 }
             }
-            .refreshable { load(); await model.pushCalendar(); await model.refreshTasks() }
-            .task { load() }
-            .onChange(of: anchor) { _, _ in load() }
-            .onChange(of: span) { _, _ in load() }
+            .refreshable { load(); await loadMeetings(); await model.pushCalendar(); await model.refreshTasks() }
+            .task { load(); await loadMeetings() }
+            .onChange(of: anchor) { _, _ in load(); Task { await loadMeetings() } }
+            .onChange(of: span) { _, _ in load(); Task { await loadMeetings() } }
         }
     }
 
@@ -97,6 +98,27 @@ struct CalendarView: View {
         }
     }
 
+    /// Granola meeting links from the Hub (title, times, URL only), for the days shown.
+    private func loadMeetings() async {
+        guard !model.demoMode, let c = model.client, let first = days.first, let last = days.last,
+              let end = Calendar.current.date(byAdding: .day, value: 1, to: last) else { return }
+        meetings = (try? await c.meetings(from: first, to: end)) ?? []
+    }
+
+    /// The meeting link for an event: the recording whose time overlaps the event most (at least 5 minutes),
+    /// or one that started within 10 minutes of the event's start.
+    private func meetingLink(for e: AgendaItem) -> URL? {
+        guard e.kind == .event, !e.allDay, let end = e.end else { return nil }
+        var best: (URL, TimeInterval)?
+        for m in meetings {
+            let mEnd = m.end ?? m.start.addingTimeInterval(30 * 60)
+            let overlap = min(end, mEnd).timeIntervalSince(max(e.start, m.start))
+            let near = abs(m.start.timeIntervalSince(e.start)) <= 600
+            if (overlap >= 300 || near), overlap > (best?.1 ?? -.infinity) { best = (m.url, overlap) }
+        }
+        return best?.0
+    }
+
     /// A Granola note linked from the event (its URL field or notes), if any. Only the link is used, never the note.
     static func granolaLink(_ e: EKEvent) -> URL? {
         if let u = e.url, u.host?.contains("granola") == true { return u }
@@ -117,8 +139,12 @@ struct CalendarView: View {
                        allDay: true, calendar: t.sourceLabel, color: t.sourceLabel == "Canvas" ? .red : priorityColor(t.priority ?? 0),
                        location: nil, notesURL: nil, task: t)
         }
-        return (due + ev.filter(\.allDay)).sorted { $0.kind == .deadline && $1.kind != .deadline }
-            + ev.filter { !$0.allDay }.sorted { $0.start < $1.start }
+        let timed = ev.filter { !$0.allDay }.sorted { $0.start < $1.start }.map { e -> AgendaItem in
+            var e = e
+            if e.notesURL == nil { e.notesURL = meetingLink(for: e) }
+            return e
+        }
+        return (due + ev.filter(\.allDay)).sorted { $0.kind == .deadline && $1.kind != .deadline } + timed
     }
 
     static func mockEvents() -> [AgendaItem] {

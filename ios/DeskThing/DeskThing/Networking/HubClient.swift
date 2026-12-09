@@ -126,3 +126,22 @@ extension HubClient {
         try await send(DeskSessions.self, "GET", "/api/desk/sessions", query: [.init(name: "from", value: from), .init(name: "to", value: to)]).sessions
     }
 }
+
+// MARK: Meeting links (GET /api/meetings: title, times, URL only)
+
+struct MeetingLink: Decodable, Equatable {
+    var meetingId: String
+    var title: String
+    var start: Date
+    var end: Date?
+    var url: URL
+    enum CodingKeys: String, CodingKey { case title, start, end, url; case meetingId = "meeting_id" }
+}
+private struct MeetingsResponse: Decodable { var meetings: [MeetingLink] }
+
+extension HubClient {
+    func meetings(from: Date, to: Date) async throws -> [MeetingLink] {
+        try await send(MeetingsResponse.self, "GET", "/api/meetings",
+                       query: [.init(name: "from", value: ISODate.string(from)), .init(name: "to", value: ISODate.string(to))]).meetings
+    }
+}
