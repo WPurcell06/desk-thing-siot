@@ -26,3 +26,15 @@ SwiftUI, iOS 17+, no third-party packages. Project: `ios/DeskThing/DeskThing.xco
 - Remove it: `launchctl bootout gui/$(id -u)/uk.wpurcell.desk-forecaster && rm ~/Library/LaunchAgents/uk.wpurcell.desk-forecaster.plist`
 - Retrain: `cd ~/dev/bench/analysis && DESK_REPO=~/dev/bench .venv/bin/python ~/dev/bench-ios/tools/forecast_live.py train`
 - The live block-length model drops two features the Mac log can't give at block start (desk-at-start, app category). Its test-week MAE is 41.0 min, against 43.7 for the median baseline; the report's full model scores 40.
+
+## Tabs (9 Dec 2026)
+- **Today**: Now card suggests the best open task for the next block (priority, then due date; estimate must fit the forecast's upper range), forecast range, desk state, today's desk sessions. "In a block" needs the desk radar to say *present*. Settings: gear at the top right.
+- **Tasks**: Today / Upcoming / Someday / Done. Add, edit, swipe to complete or delete, long-press for priority. Kept on the phone (Application Support/tasks.json) and synced to the Hub: idempotent upserts by phone-made id, then `GET /api/sync`. Canvas deadlines (`tools/canvas_to_hub.py`) and other non-app sources are read-only.
+- **Calendar**: day/week agenda from the phone's calendars, plus tasks due that day and Canvas deadlines. Events whose URL or notes hold a Granola link get a *Meeting notes* button (link only; Granola's local cache is encrypted, so nothing is read from it). The app pushes today..+7 days to `PUT /api/calendar/events` for the desk kiosk on launch, foreground, pull-to-refresh and a background refresh (needs the Hub's `calendar:write` grant for the `iphone` token).
+- **Insights**: time at the desk per day (focused part, 7-day average, days without good radar shown grey), Week/Month/All, every desk session with its focus score ring and breakdown. Data from `tools/desk_history.py` (run by hand: `DESK_REPO=~/dev/bench ~/dev/bench/analysis/.venv/bin/python tools/desk_history.py`), which also writes `ios/desk_time_history.csv` and `ios/desk_sessions.csv`.
+
+### Focus score (0-100), per desk session
+Weighted mean × 100 of the parts that were measured (the weights renormalise over those present; missing parts are listed):
+working_share 0.45 (share of Mac-logged minutes in "working"), switches 0.20 (1 − category changes per hour ÷ 20),
+interruptions 0.15 (1 − absences per hour ÷ 4), stillness 0.20 (share of radar frames "still"). Breathing and heart rate are not used.
+Tasks completed in the session are listed for context only. Sessions before task tracking began (9 Dec evening) show "no task data".
