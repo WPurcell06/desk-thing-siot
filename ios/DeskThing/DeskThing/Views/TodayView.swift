@@ -20,6 +20,11 @@ struct TodayView: View {
             }
             .background(ScreenBackground())
             .navigationTitle("Desk Thing")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
+                }
+            }
             .refreshable { await model.refreshToday() }
             .task { await model.refreshToday() }
         }
@@ -27,8 +32,10 @@ struct TodayView: View {
 
     private var connectPrompt: some View {
         Card(title: "Connect", symbol: "link") {
-            Text("Add your Hub address and token in Settings, or turn on sample data to look around.")
+            Text("Desk Thing works with your Desk Hub. Add its address and token to start, or look around with sample data.")
                 .font(.subheadline).foregroundStyle(.secondary)
+            NavigationLink { SettingsView() } label: { Label("Set up the Hub", systemImage: "gearshape") }
+                .buttonStyle(.bordered)
             Button("Use sample data") { model.demoMode = true; model.loadMock() }
                 .buttonStyle(.borderedProminent)
         }
@@ -36,14 +43,26 @@ struct TodayView: View {
 
     // MARK: Now
 
-    private var nowTask: Todo? { model.now?.now.first }
+    private var nowTask: Todo? { model.suggestedTask ?? model.now?.now.first }
 
     private var nowCard: some View {
-        Card(title: "Now", symbol: "scope", trailing: nowTask?.source.map { "from \(sourceName($0))" }) {
+        Card(title: "Now", symbol: "scope", trailing: nowTask.map { "from \($0.sourceLabel)" }) {
             if let t = nowTask {
                 Text(t.title).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    if let e = t.estimateMin { Label("\(e) min", systemImage: "timer") }
+                    if let d = t.deadlineDate { Label(Calendar.current.isDateInToday(d) ? "due today" : "due " + d.formatted(.dateTime.weekday(.abbreviated).day()), systemImage: "calendar") }
+                    if (t.priority ?? 0) > 0 { Text(["", "Low", "Medium", "High"][t.priority ?? 0] + " priority").foregroundStyle(priorityColor(t.priority ?? 0)) }
+                    if t.isEditable {
+                        Spacer()
+                        Button { withAnimation { model.tasks.toggleDone(t) }; Task { await model.refreshTasks() } } label: {
+                            Label("Done", systemImage: "checkmark.circle")
+                        }.buttonStyle(.bordered).controlSize(.small)
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1).labelStyle(CompactLabel())
             } else {
-                EmptyNote(symbol: "checkmark.circle", text: "Nothing in Now. Add a task, or tag one for the desk, and it shows up here.")
+                EmptyNote(symbol: "checkmark.circle", text: "No open tasks. Add one in Tasks and the best fit for the next block shows here.")
             }
             if let r = model.forecast?.blockLength {
                 HStack(spacing: 8) {
@@ -61,9 +80,6 @@ struct TodayView: View {
         }
     }
 
-    private func sourceName(_ s: String) -> String {
-        ["things": "Things", "granola": "Granola", "alexa": "Alexa", "app": "GSD", "api": "the Hub"][s] ?? s
-    }
 
     // MARK: Desk + likelihood
 
@@ -158,3 +174,10 @@ struct BlockRangeBar: View {
 }
 
 #Preview { TodayView().environment(AppModel.preview) }
+
+/// Icon + title with a tight gap, for one-line metadata rows.
+struct CompactLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) { configuration.icon; configuration.title }
+    }
+}

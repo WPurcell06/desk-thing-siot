@@ -37,6 +37,11 @@ targets:
           - UIInterfaceOrientationPortrait
         NSHealthShareUsageDescription: Desk Thing reads your heart rate, HRV, resting heart rate, breathing rate, sleep and steps to chart them, and sends them to your own Desk Hub when you tap Sync health now.
         NSHealthUpdateUsageDescription: Desk Thing does not write to Health.
+        NSCalendarsFullAccessUsageDescription: Desk Thing shows your calendar next to your tasks and deadlines, and sends today's and this week's event titles and times to your own Desk Hub for the desk display.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - uk.wpurcell.deskthing.calendar
         NSLocalNetworkUsageDescription: Desk Thing talks to your Desk Hub on your home network.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

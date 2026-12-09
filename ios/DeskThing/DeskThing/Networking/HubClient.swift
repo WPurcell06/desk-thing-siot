@@ -85,3 +85,35 @@ struct HubClient: Sendable {
         return try await send(HealthIngestResult.self, "POST", "/api/health/ingest", body: try JSONEncoder.hub.encode(Body(samples: samples)))
     }
 }
+
+// MARK: Tasks
+
+struct SyncResponse: Decodable {
+    var cursor: Int
+    var todos: [Todo]
+}
+
+extension HubClient {
+    func sync(since: Int) async throws -> SyncResponse {
+        try await send(SyncResponse.self, "GET", "/api/sync", query: [.init(name: "since", value: String(since))])
+    }
+    /// Create or replace a to-do (idempotent: the id is made on the phone, so a retry is the same to-do).
+    func upsert(_ t: Todo) async throws -> Todo {
+        try await send(Todo.self, "POST", "/api/todos", body: try JSONEncoder.hub.encode(TodoUpsert(t)))
+    }
+    func deleteTodo(id: String) async throws {
+        do { _ = try await send(Todo.self, "DELETE", "/api/todos/\(id)") }
+        catch let e as HubError where e.isNotFound { }   // already gone
+    }
+}
+
+/// Body of POST /api/todos: only the fields the server accepts.
+struct TodoUpsert: Encodable {
+    var id: String, title: String, notes: String, tags: [String], when: When, deadline: String?
+    var status: String, order: Double, source: String, source_ref: String?, priority: Int, estimate_min: Int?
+    init(_ t: Todo) {
+        id = t.id; title = t.title; notes = t.notes ?? ""; tags = t.tags ?? []; when = t.when ?? When(kind: "none")
+        deadline = t.deadline; status = t.status ?? "open"; order = t.order ?? 0; source = t.source ?? "app"
+        source_ref = t.sourceRef; priority = t.priority ?? 0; estimate_min = t.estimateMin
+    }
+}

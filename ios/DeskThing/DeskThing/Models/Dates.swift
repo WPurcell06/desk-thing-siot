@@ -30,6 +30,13 @@ enum Day {
         guard p.count == 3 else { return nil }
         return calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12))
     }
+
+    static func string(_ d: Date) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+    }
+
+    static var today: String { string(Date()) }
 }
 
 extension JSONDecoder {

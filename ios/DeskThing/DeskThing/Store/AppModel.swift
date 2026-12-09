@@ -16,6 +16,9 @@ final class AppModel {
     var client: HubClient? { config.map { HubClient(config: $0) } }
     var isLive: Bool { !demoMode && config != nil }
 
+    // Tasks (kept on the phone, synced with the Hub)
+    var tasks = TaskStore(persist: !UserDefaults.standard.bool(forKey: "demoMode"))
+
     // Today
     var now: NowResponse?
     var forecast: Forecast?
@@ -67,6 +70,8 @@ final class AppModel {
         } catch {
             forecast = nil; forecastMissing = true    // 404 (older Hub) or offline
         }
+        await tasks.sync(client)
+        await pushCalendar()
         var found: [Deadline] = []
         let today = Calendar.current.startOfDay(for: Date())
         for view in ["today", "upcoming"] {
@@ -81,6 +86,35 @@ final class AppModel {
         deadlines = found.sorted { $0.due < $1.due }.prefix(5).map { $0 }
         await refreshVitals()
     }
+
+    // MARK: Launch, foreground, calendar
+
+    var calendarStatus: String?
+
+    func onLaunch() async {
+        if demoMode { return }
+        _ = await CalendarService.shared.requestAccess()
+        await onForeground()
+    }
+
+    func onForeground() async {
+        if demoMode || config == nil { return }
+        await pushCalendar()
+        await tasks.sync(client)
+    }
+
+    func pushCalendar() async {
+        if demoMode || config == nil { return }
+        calendarStatus = await CalendarService.shared.push(client)
+    }
+
+    func refreshTasks() async {
+        if demoMode { return }
+        await tasks.sync(client)
+    }
+
+    /// What the Now card suggests: the best open task that fits the likely block.
+    var suggestedTask: Todo? { tasks.suggestion(blockHi: forecast?.blockLength?.hi) }
 
     // MARK: Vitals
 

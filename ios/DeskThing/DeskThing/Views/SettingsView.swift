@@ -11,7 +11,7 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var model = model
-        NavigationStack {
+        Group {
             Form {
                 Section {
                     TextField("Hub address (https://…)", text: $url)

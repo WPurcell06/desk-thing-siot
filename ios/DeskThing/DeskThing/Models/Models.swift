@@ -26,11 +26,37 @@ struct Todo: Codable, Identifiable, Equatable {
     var title: String
     var notes: String?
     var tags: [String]?
-    var deadline: String?             // "YYYY-MM-DD"
+    var deadline: String?             // "YYYY-MM-DD": the task's due date
     var source: String?               // app | things | granola | api | alexa
+    var sourceRef: String?            // e.g. canvas:..., postit:...
     var when: When?
+    var status: String?               // open | completed | cancelled
+    var priority: Int?                // 0 none, 1 low, 2 medium, 3 high
+    var estimateMin: Int?
+    var order: Double?
+    var createdAt: Date?
+    var completedAt: Date?
+    var deleted: Bool?
 
-    var deadlineDate: Date? { deadline.flatMap(Day.date) }
+    enum CodingKeys: String, CodingKey {
+        case id, title, notes, tags, deadline, source, when, status, priority, order, deleted
+        case sourceRef = "source_ref"
+        case estimateMin = "estimate_min"
+        case createdAt = "created_at"
+        case completedAt = "completed_at"
+    }
+
+    /// Due day as "YYYY-MM-DD" (the server may send a full timestamp).
+    var due: String? { deadline.map { String($0.prefix(10)) } }
+    var deadlineDate: Date? { due.flatMap(Day.date) }
+    var isDone: Bool { status == "completed" }
+    /// Tasks made in this app are editable; deadlines from Canvas, post-its, Granola etc. are shown read-only.
+    var isEditable: Bool { (source ?? "app") == "app" }
+    var sourceLabel: String {
+        if let r = sourceRef, r.hasPrefix("canvas") { return "Canvas" }
+        if let r = sourceRef, r.hasPrefix("postit") { return "Post-it" }
+        return ["things": "Things", "granola": "Granola", "alexa": "Alexa", "app": "Desk Thing", "api": "Hub"][source ?? "app"] ?? (source ?? "")
+    }
 }
 
 struct Lamp: Codable, Equatable {

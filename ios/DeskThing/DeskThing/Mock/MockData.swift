@@ -13,6 +13,24 @@ extension AppModel {
         forecast = Forecast(available: true, stale: false, computedAt: n, hazard15m: 0.34,
                             blockLength: .init(median: 40, lo: 25, hi: 62), deepWorkMinutesToday: 135, inBlock: false)
         forecastMissing = false
+        let d: (Int) -> String = { Day.string(n.addingTimeInterval(Double($0) * 86400)) }
+        tasks = TaskStore(persist: false)
+        tasks.replaceAll([
+            Todo(id: "m1", title: "Write the Software section", notes: "Architecture, data flow, focus score", tags: ["SIOT"],
+                 deadline: d(0), source: "app", status: "open", priority: 3, estimateMin: 45, createdAt: mins(-300)),
+            Todo(id: "m2", title: "Film the demo video", notes: nil, tags: ["SIOT"], deadline: d(0), source: "app",
+                 status: "open", priority: 2, estimateMin: 30, createdAt: mins(-200)),
+            Todo(id: "m3", title: "SIOT Coursework Submission", notes: nil, tags: ["SIOT"], deadline: d(1), source: "api",
+                 sourceRef: "canvas:siot", status: "open", priority: 3, createdAt: mins(-900)),
+            Todo(id: "m4", title: "Email lab about the radar mount", notes: nil, tags: [], deadline: d(3), source: "app",
+                 status: "open", priority: 1, estimateMin: 10, createdAt: mins(-100)),
+            Todo(id: "m5", title: "Buy more post-its", notes: nil, tags: [], deadline: nil, source: "api",
+                 sourceRef: "postit:2026-12-08", status: "open", priority: 0, createdAt: mins(-1000)),
+            Todo(id: "m6", title: "Read the ML paper", notes: nil, tags: [], deadline: nil, source: "app",
+                 status: "open", priority: 1, estimateMin: 60, createdAt: mins(-50)),
+            Todo(id: "m7", title: "Calibrate the breathing filter", notes: nil, tags: [], deadline: d(0), source: "app",
+                 status: "completed", priority: 2, estimateMin: 20, createdAt: mins(-400), completedAt: mins(-90)),
+        ])
         deadlines = [
             Deadline(title: "SIOT coursework report", due: mins(60 * 20), course: "SIOT"),
             Deadline(title: "Machine Learning problem sheet 4", due: mins(60 * 24 * 3), course: "ML"),
