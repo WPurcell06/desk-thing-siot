@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>uk.wpurcell.desk-calendar-push</string>
+<key>CFBundleName</key><string>desk-calendar-push</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Sends today's and this week's event times and titles to your Desk Hub for the kiosk and the Desk Thing app.</string>
+</dict></plist>
