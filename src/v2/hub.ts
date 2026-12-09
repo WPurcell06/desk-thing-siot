@@ -5,7 +5,7 @@ import { pace } from "./live";
 
 export interface Forecast {
   available: boolean; stale: boolean; in_block: boolean | null; hazard_15m: number | null;
-  block_length: { median_min: number; lo_min: number; hi_min: number } | null; deep_work_minutes_today: number | null; computed_at: string | null;
+  block_length: { median_min: number; lo_min: number; hi_min: number } | null; deep_work_minutes_today: number | null; desk_minutes?: number | null; away_minutes?: number | null; computed_at: string | null;
 }
 export interface DeskDay { date: string; present_minutes: number | null; focused_minutes: number | null; source: string; sessions: number | null }
 export interface DeskSession {

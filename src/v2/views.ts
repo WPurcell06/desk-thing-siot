@@ -294,7 +294,7 @@ export function focusView(): View {
         ${fc.hazard_15m != null ? ` ${Math.round(fc.hazard_15m * 100)}% chance ${inBlock ? "it ends" : "a focus block starts"} in the next 15 min.` : ""}</div>
         ${bl ? `<div class="k-range"><i style="left:${(bl.lo_min / 120) * 100}%;width:${((Math.min(bl.hi_min, 120) - bl.lo_min) / 120) * 100}%"></i><b style="left:${(Math.min(bl.median_min, 120) / 120) * 100}%"></b><span>0</span><span>1 h</span><span>2 h</span></div>` : ""}
         <div class="k-stats">
-          <div><b>${fc.deep_work_minutes_today != null ? hm(fc.deep_work_minutes_today) : "–"}</b><span>deep work today</span></div>
+          <div><b>${fc.deep_work_minutes_today != null ? hm(fc.deep_work_minutes_today) : "–"}</b><span>deep work today</span>${fc.desk_minutes != null && fc.away_minutes != null ? `<span class="split">at desk ${hm(fc.desk_minutes)} · elsewhere ${hm(fc.away_minutes)}</span>` : ""}</div>
           <div><b>${hub.sessions.length}</b><span>sessions today</span></div>
           <div><b style="color:${scoreCol(avg)}">${avg ?? "–"}</b><span>average focus score</span></div></div>
         <div class="k-small" style="margin-top:14px">Press to see today's sessions</div>`;
