@@ -240,10 +240,12 @@ struct EventBlock: View {
 
     /// "DESE60017 Lecture: Sensing" -> ("Lecture: Sensing", "DESE60017"): the course code goes under the name.
     static func split(_ title: String) -> (String, String?) {
-        let parts = title.split(separator: " ", maxSplits: 1).map(String.init)
-        guard parts.count == 2, parts[0].count >= 4, parts[0].contains(where: \.isNumber),
-              parts[0].allSatisfy({ $0.isUppercase || $0.isNumber || $0 == "-" || $0 == "_" }) else { return (title, nil) }
-        return (parts[1].trimmingCharacters(in: CharacterSet(charactersIn: "-–: ")), parts[0])
+        // "DESE61006-Robotics …", "DESE60003 Innovation …", "DE Seminar Series" (no code)
+        guard let r = title.range(of: #"^[A-Z]{2,6}\d{3,6}[A-Z]?\s*[-–:]?\s*"#, options: .regularExpression) else { return (title, nil) }
+        let rest = String(title[r.upperBound...])
+        if rest.isEmpty { return (title, nil) }
+        let code = title[r].trimmingCharacters(in: CharacterSet(charactersIn: "-–: "))
+        return (rest, code)
     }
 
     var body: some View {
