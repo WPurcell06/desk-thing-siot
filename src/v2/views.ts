@@ -178,8 +178,10 @@ export function comingView(): View {
       type Item = { day: number; at: number; when: string; title: string; sub: string; colour: string };
       const items: Item[] = gsd.events.filter((e) => Date.parse(e.end) > +now && Date.parse(e.start) < +end).map((e) => {
         const s = new Date(e.start);
+        const notes = !e.all_day && hub.meetings.some((m) => Date.parse(m.start) < Date.parse(e.end) && Date.parse(m.end) > +s);   // Granola notes overlap
+        const sub = e.location ?? (e.attendees > 1 ? `${e.attendees} people` : e.calendar);
         return { day: s < t0 ? 0 : Math.floor((+s - +t0) / 864e5), at: e.all_day ? 0 : +s, when: e.all_day ? "All day" : hhmm(s), title: e.title,
-          sub: e.location ?? (e.attendees > 1 ? `${e.attendees} people` : e.calendar), colour: calColour(e.calendar) };
+          sub: notes ? `${sub} · Meeting notes` : sub, colour: calColour(e.calendar) };
       });
       for (const t of todayTodos()) if (t.deadline) {
         const d = new Date(t.deadline.length <= 10 ? t.deadline + "T23:59" : t.deadline);

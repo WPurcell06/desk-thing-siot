@@ -12,7 +12,8 @@ export interface DeskSession {
   start: string; end: string; minutes: number; focus_score: number | null; components: Record<string, number | null>; missing?: string[];
   tasks_completed: { title: string; completed_at: string; source?: string }[] | null;
 }
-export const hub = { forecast: null as Forecast | null, days: [] as DeskDay[], sessions: [] as DeskSession[], at: 0 };
+export interface Meeting { meeting_id: string; title: string; start: string; end: string; url: string }
+export const hub = { meetings: [] as Meeting[], forecast: null as Forecast | null, days: [] as DeskDay[], sessions: [] as DeskSession[], at: 0 };
 const subs = new Set<() => void>();
 export const onHub = (f: () => void) => subs.add(f);
 
@@ -42,6 +43,8 @@ async function load() {
       hubGet<{ days: DeskDay[] }>("/api/desk/history"),
       hubGet<{ sessions: DeskSession[] }>(`/api/desk/sessions?from=${encodeURIComponent(since.toISOString())}`),
     ]);
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0); const d2 = new Date(+d0 + 2 * 864e5);
+    try { hub.meetings = (await hubGet<{ meetings: Meeting[] }>(`/api/meetings?from=${encodeURIComponent(d0.toISOString())}&to=${encodeURIComponent(d2.toISOString())}`)).meetings ?? []; } catch { /* route not deployed yet */ }
     if (f.status === "fulfilled") hub.forecast = f.value;
     if (h.status === "fulfilled") hub.days = h.value.days ?? [];
     if (s.status === "fulfilled") hub.sessions = s.value.sessions ?? [];
