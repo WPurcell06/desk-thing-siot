@@ -13,16 +13,16 @@ interface Out { is_postit: boolean; transcription: string; items: Item[]; summar
 export interface Read { seq: number; file: string; out: Out; seconds?: number; model?: string; meta?: { trigger?: string } }
 interface Draft { title: string; checklist: string[]; due: string | null; project: string | null }
 
-/** Turn what the reader saw into one to-do: the first top-level task, its sub-lines as a checklist. */
-export function draft(o: Out): Draft {
-  const items = (o.items ?? []).filter((i) => i.text?.trim());
-  const top = items.find((i) => i.level === 0 && (i.kind === "todo" || i.action === "task")) ?? items.find((i) => i.level === 0) ?? items[0];
-  const idx = top ? items.indexOf(top) : -1;
-  const kids: string[] = [];
-  for (let i = idx + 1; i < items.length && items[i].level > 0; i++) kids.push(items[i].text.replace(/^[-•]\s*/, ""));
-  const title = (top?.text ?? o.summary ?? o.transcription.split("\n")[0] ?? "Post-it").replace(/[:\s]+$/, "");
-  const due = items.map((i) => i.due_iso).find(Boolean) ?? o.for_date ?? null;
-  return { title, checklist: kids, due: due ? due.slice(0, 10) : null, project: top?.project ?? null };
+/** Turn what the reader saw into one to-do. Crossed-out (done) lines are ignored everywhere. The title is the first open
+ *  task, else the first open line; every other open line becomes a checklist step. null = nothing left to add. */
+export function draft(o: Out): Draft | null {
+  const open = (o.items ?? []).filter((i) => i.text?.trim() && !i.done);
+  if (!open.length) return (o.items ?? []).length ? null : o.transcription?.trim() ? { title: o.transcription.split("\n")[0].trim(), checklist: [], due: o.for_date?.slice(0, 10) ?? null, project: null } : null;
+  const top = open.find((i) => i.kind === "todo" || i.action === "task") ?? open[0];
+  const clean = (t: string) => t.replace(/^[-•*]\s*/, "").replace(/[:\s]+$/, "").trim();
+  const checklist = open.filter((i) => i !== top).map((i) => clean(i.text)).filter(Boolean);
+  const due = open.map((i) => i.due_iso).find(Boolean) ?? o.for_date ?? null;
+  return { title: clean(top.text), checklist, due: due ? due.slice(0, 10) : null, project: top.project ?? open.find((i) => i.project)?.project ?? null };
 }
 const shortDate = (iso: string) => { const d = new Date(iso + "T12:00:00"); return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }); };
 
@@ -38,7 +38,7 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
   el.className = "k-read";
   host.append(el);
   let snaps = -1, readSeq = -1, waiting: { file: string; at: number; url: string | null } | null = null;
-  let cur: { read: Read; d: Draft; url: string | null } | null = null, f = 0, cdT = 0, cdStart = 0, touched = false;
+  let cur: { read: Read; d: Draft; url: string | null; key: string } | null = null, f = 0, cdT = 0, cdStart = 0, touched = false;
   const recent = new Map<string, number>();                 // note title -> when it was added or discarded
   const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const ACTS = ["Add to To-dos", "Fix on phone", "Discard"];
@@ -69,6 +69,7 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
     if (usingMock) return;
     const r = await rec<{ seq: number; reads: Read[] }>(`/api/postit/reads?since=${Math.max(readSeq, 0)}`);
     if (readSeq < 0) { readSeq = r.seq; return; }                     // only reads that arrive after the kiosk started
+    if (r.seq < readSeq) { readSeq = 0; return; }                     // the recorder restarted (seq back to 1): take its reads from the start next poll
     readSeq = r.seq;
     const latest = r.reads[r.reads.length - 1];
     if (latest) await show(latest);
@@ -82,14 +83,16 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
       if (!cur) ui.done("No note in that photo", false);
       return;
     }
-    const d = draft(read.out), key = norm(d.title);
+    const d = draft(read.out);
+    if (!d) { if (!cur) ui.done("Nothing to add · it's all crossed out", false); return; }
+    const key = norm(read.out.transcription || d.title);                // same note = same writing, not just the same first line
     // The same note again (a re-snap, or the dial heard as a double tap): never a second card or a second to-do.
     // Discarded or added in the last 2 min, or already on screen -> ignore it and leave whatever you chose alone.
     for (const [k, t] of recent) if (Date.now() - t > 120000) recent.delete(k);
-    if (cur && norm(cur.d.title) === key) { ui.live("Read it", cur.d.title, cur.url, false); return; }
+    if (cur && cur.key === key) { ui.live("Read it", cur.d.title, cur.url, false); return; }
     if (recent.has(key)) { if (cur) ui.live("Read it", cur.d.title, cur.url, false); else ui.done("Same note as before · not saved again"); return; }
     const replacing = !!cur;
-    cur = { read, d, url };
+    cur = { read, d, url, key };
     f = 0;
     render();
     ui.live("Read it", cur.d.title, url, false);
@@ -122,10 +125,10 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
 
   async function act(i: number) {
     if (!cur) return;
-    const { d, read } = cur;
+    const { d, read } = cur, cur0key = cur.key;
     cur = null;
     close();
-    recent.set(norm(d.title), Date.now());
+    recent.set(cur0key, Date.now());
     if (i === 2) { ui.done("Discarded · not saved"); return; }
     const id = await createTodo({
       title: d.title, deadline: d.due, tags: ["post-it"], notes: `From a post-it (${read.file}).${i === 1 ? " Check the wording." : ""}`,
