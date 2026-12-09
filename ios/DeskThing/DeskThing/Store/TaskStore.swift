@@ -49,6 +49,8 @@ final class TaskStore {
         if let d = t.due { return d <= today ? .today : .upcoming }
         if t.when?.kind == "date", let d = t.when?.date?.prefix(10) { return d <= today ? .today : .upcoming }
         if t.when?.kind == "evening" || t.when?.kind == "context" { return .today }
+        // a post-it you just wrote at the desk belongs on today's list, even when the kiosk files it undated
+        if t.isPostit, let c = t.createdAt, Calendar.current.isDateInToday(c) { return .today }
         return .someday
     }
 
