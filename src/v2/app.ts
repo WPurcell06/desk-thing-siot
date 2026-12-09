@@ -209,7 +209,7 @@ function tick() {
   if (live.power !== "awake") {
     (away.querySelector("b") as HTMLElement).textContent = hhmm(d);
     const ev = gsdNext();
-    (away.querySelector("span") as HTMLElement).textContent = ev ?? (sleeping() ? "Sleeping · touch or turn the dial to wake" : live.radarOk ? `Away ${mins(Date.now() - live.since)} min · screen off at 2 min` : "");
+    (away.querySelector("span") as HTMLElement).textContent = ev ?? (sleeping() ? "Sleeping · touch or turn the dial to wake" : live.radarOk ? `Away ${mins(Date.now() - live.since)} min` : "");
   }
   if (capMode.kind !== "live" && capMode.kind !== "flash") capsule();
   renderPanel();

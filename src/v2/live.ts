@@ -114,8 +114,9 @@ async function checkPresence() {
   }
   // no radar at all: never blank the screen on a guess
   const gone = live.radarOk ? (now - live.lastSeen) / 1000 : 0;
-  if (manualOff) { setPower(gone >= OFF_AFTER_S ? "off" : "dim"); emit(); return; }   // and dark once you've gone too
-  setPower(gone >= OFF_AFTER_S ? "off" : gone >= DIM_AFTER_S ? "dim" : "awake");
+  // Away keeps the display on with the screensaver (the Away clock); the panel is never switched off for absence.
+  if (manualOff) { setPower("dim"); emit(); return; }
+  setPower(gone >= DIM_AFTER_S ? "dim" : "awake");
   emit();
 }
 
