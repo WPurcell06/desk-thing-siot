@@ -138,8 +138,14 @@ body.dev,body.dev *{cursor:default}
 .k-off{position:absolute;inset:0;z-index:50;background:#000;display:none}
 .k-off.on{display:block}
 
-/* bench (old pages) close button */
-#bench-wrap{position:fixed;inset:0;z-index:100;background:#0b0d12}
-#bench-close{position:fixed;right:150px;top:8px;z-index:101;min-height:48px;padding:0 20px;border-radius:14px;background:#4da3ff;color:#04101f;font:700 18px system-ui;border:0}
-.k-alts{display:flex;gap:10px;align-items:center;margin-top:16px;font:500 15px "Inter",sans-serif;color:var(--k-dim);min-width:0}
-.k-alt{padding:9px 16px;border-radius:20px;background:var(--k-card2);color:#fff;font:500 15px "Inter",sans-serif;max-width:330px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:box-shadow .2s}
+/* ---- camera aim ---- */
+.k-aim{position:absolute;inset:0;z-index:35;background:#000;display:flex;gap:32px;padding:96px 28px 28px;opacity:0;pointer-events:none;transform:scale(.97);transition:opacity .3s,transform .4s var(--k-spring)}
+.k-aim.on{opacity:1;pointer-events:auto;transform:none}
+.k-aim .pv{width:792px;height:594px;border-radius:24px;background:#111 center/contain no-repeat;position:relative;flex:none;display:flex;align-items:center;justify-content:center;color:var(--k-dim2)}
+.k-aim .pv .live{position:absolute;left:16px;top:16px;font:700 14px "Inter",sans-serif;font-style:normal;color:#fff;background:#000a;padding:6px 12px;border-radius:16px}
+.k-aim .side{flex:1;display:flex;flex-direction:column;gap:14px;min-width:0}
+.k-aim .ang b{font:600 80px/1 "Inter",sans-serif;font-variant-numeric:tabular-nums}.k-aim .ang span{display:block;font:500 15px "Inter",sans-serif;color:var(--k-dim);margin-top:6px}
+.k-aim .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:auto}
+.k-aim .grid .k-btn{text-align:center;padding:16px 8px;font-size:17px}
+.k-aim .grid .k-btn:first-child{grid-column:1/3}
+.k-aim .grid .k-btn.on{box-shadow:0 0 0 2px var(--k-amber)}

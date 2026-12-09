@@ -10,6 +10,7 @@ import { live, onLive, startLive, poke, mins } from "./live";
 import { I, GREEN, AMBER, RED, GREY } from "./icons";
 import { View, Ctx, nowView, bodyView, todosView, comingView, lampView, lamp, lampToggle, syncLamp } from "./views";
 import { startPostits } from "./postit";
+import { startAim } from "./aim";
 
 const root = document.createElement("div");
 root.id = "dt";
@@ -97,7 +98,7 @@ const tiles: Tile[] = [
     sub: () => (!gsd.loadedAt ? "connecting…" : gsd.apiOk ? `Connected · updated ${hhmm(new Date(gsd.loadedAt))}${gsd.streamUp ? " · live" : ""}` : "Can't reach the NAS") },
   { name: "Radar", icon: I.radar, ok: () => live.radarOk,
     sub: () => (!live.radarOk ? "no data from the recorder" : live.present ? `Present · ${live.dist ?? "–"} cm` : "Nobody at the desk") },
-  { name: "Post-it camera", icon: I.cam, ok: () => (live.recorderOk || !isTauri ? true : null), sub: () => "Double-tap the desk · press to aim", act: () => openBench("postit") },
+  { name: "Post-it camera", icon: I.cam, ok: () => (live.recorderOk || !isTauri ? true : null), sub: () => "Double-tap the desk · press to aim", act: () => { openPanel(false); aim.show(); } },
   { name: "Lamp", icon: I.lamp, ok: () => lamp.on, sub: () => (lamp.on ? `${Math.round(lamp.frac * 100)}% · press to turn off` : "Off · press to turn on"), act: () => lampToggle() },
   { name: "Screen", icon: I.moon, ok: () => null, sub: () => "Sleep now · wakes when you're back", act: () => { openPanel(false); sleepNow(); } },
 ];
@@ -109,9 +110,8 @@ function renderPanel() {
     <div class="k-tiles">${tiles.map((t, i) => { const ok = t.ok(); return `<div class="k-tile${i === pf ? " k-foc" : ""}${t.name === "Lamp" && lamp.on ? " lit" : ""}" data-i="${i}">
       ${t.icon(t.name === "Lamp" && lamp.on ? AMBER : "#fff")}<em style="background:${ok == null ? GREY : ok ? (t.name === "Lamp" ? AMBER : GREEN) : RED}"></em>
       ${t.name === "Lamp" && lamp.on ? `<div class="lvl"><b style="width:${lamp.frac * 100}%"></b></div>` : ""}<b>${t.name}</b><span>${t.sub()}</span></div>`; }).join("")}</div>
-    <div class="foot"><span>Turn to move · Press to use · Hold to close</span><span class="k-btn" data-bench>Bench tools</span></div>`;
+    <div class="foot"><span>Turn to move · Press to use · Hold to close</span></div>`;
   panel.querySelectorAll<HTMLElement>(".k-tile").forEach((t) => (t.onclick = () => { pf = +t.dataset.i!; tiles[pf].act?.(); renderPanel(); }));
-  (panel.querySelector("[data-bench]") as HTMLElement).onclick = () => openBench();
 }
 function openPanel(on: boolean) {
   panelOpen = on; panel.classList.toggle("on", on); scrim.classList.toggle("on", on || modal);
@@ -128,23 +128,8 @@ const postits = startPostits(root, {
   modal: (on) => { modal = on; if (on) openPanel(false); scrim.classList.toggle("on", on || panelOpen); },
 });
 
-// ------------------------------------------------------------------ bench (the old device pages, for calibration and fixes)
-let benchOpen = false;
-async function openBench(page?: string) {
-  openPanel(false);
-  benchOpen = true;
-  let wrap = document.getElementById("bench-wrap");
-  if (!wrap) {
-    wrap = document.createElement("div"); wrap.id = "bench-wrap";
-    wrap.innerHTML = `<div id="app"></div>`;
-    document.body.append(wrap);
-    const close = document.createElement("button"); close.id = "bench-close"; close.textContent = "Done";
-    close.onclick = () => { benchOpen = false; wrap!.hidden = true; close.hidden = true; };
-    document.body.append(close);
-    await import("../main");
-  } else { wrap.hidden = false; (document.getElementById("bench-close") as HTMLElement).hidden = false; }
-  if (page) (window as unknown as { go?: (id: string) => void }).go?.(page);
-}
+// ------------------------------------------------------------------ camera aim
+const aim = startAim(root, () => scrim.classList.toggle("on", panelOpen || modal), (t, c) => flash(t, c ?? AMBER));
 
 // ------------------------------------------------------------------ input: dial, keys, touch
 const HOLD_MS = 600;
@@ -152,6 +137,7 @@ let holdT = 0, held = false, downAt = 0;
 function turn(n: number) {
   if (wake()) return;
   if (postits.open) return postits.turn(n);
+  if (aim.open) return aim.turn(n);
   if (panelOpen) { pf = Math.max(0, Math.min(tiles.length - 1, pf + n)); return renderPanel(); }
   if (opened) return views[cur].turn?.(n);
   closeView(); goTo(cur + n);
@@ -159,12 +145,14 @@ function turn(n: number) {
 }
 function click() {
   if (postits.open) return postits.press();
+  if (aim.open) return aim.press();
   if (panelOpen) { tiles[pf].act?.(); return renderPanel(); }
   if (opened) return views[cur].press?.();
   openView();
 }
 function hold() {
   if (postits.open) return postits.hold();
+  if (aim.open) return aim.hold();
   if (panelOpen) return openPanel(false);
   if (opened) return closeView();
   openPanel(true);
@@ -173,9 +161,9 @@ function hold() {
 function wake(): boolean { const was = live.power; poke(); return was !== "awake"; }
 function down() { if (wake()) { held = true; return; } held = false; downAt = Date.now(); clearTimeout(holdT); holdT = window.setTimeout(() => { held = true; hold(); }, HOLD_MS); }
 function up() { clearTimeout(holdT); if (!held && Date.now() - downAt < HOLD_MS) click(); held = true; }
-onEncoder((e) => { if (benchOpen) return; if (e.turn) turn(e.turn); if (e.press) down(); if ((e as { release?: boolean }).release) up(); });
+onEncoder((e) => { if (e.turn) turn(e.turn); if (e.press) down(); if ((e as { release?: boolean }).release) up(); });
 document.addEventListener("keydown", (e) => {
-  if (benchOpen || e.repeat) return;
+  if (e.repeat) return;
   if (e.key === "ArrowRight" || e.key === "ArrowDown") turn(1);
   else if (e.key === "ArrowLeft" || e.key === "ArrowUp") turn(-1);
   else if (e.key === "Enter" || e.key === " ") { wake() || click(); }
@@ -186,7 +174,7 @@ away.onclick = off.onclick = () => poke();
 const tip = $(".k-tip");
 setTimeout(() => (tip.style.opacity = "0"), 60000);
 
-// WebKitGTK pinch-zoom and stray gestures (same guards the bench had)
+// WebKitGTK pinch-zoom and stray gestures 
 document.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
 document.addEventListener("touchstart", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 for (const g of ["gesturestart", "gesturechange", "gestureend", "contextmenu", "dblclick"]) document.addEventListener(g, (e) => e.preventDefault(), { passive: false });
