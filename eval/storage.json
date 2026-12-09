@@ -1,0 +1,111 @@
+{
+ "days": [
+  {
+   "mac": 5573,
+   "lamp": 4,
+   "light": 864001,
+   "radar": 836037,
+   "health": 8605,
+   "day": "2026-11-29",
+   "total": 1714220
+  },
+  {
+   "radar": 837488,
+   "health": 8606,
+   "light": 863995,
+   "mac": 6270,
+   "lamp": 3,
+   "day": "2026-11-30",
+   "total": 1716362
+  },
+  {
+   "mac": 5642,
+   "lamp": 6,
+   "light": 863987,
+   "radar": 835961,
+   "health": 8605,
+   "day": "2026-12-01",
+   "total": 1714201
+  },
+  {
+   "mac": 5777,
+   "lamp": 6,
+   "light": 864001,
+   "health": 8606,
+   "radar": 837944,
+   "day": "2026-12-02",
+   "total": 1716334
+  },
+  {
+   "mac": 15097,
+   "lamp": 10,
+   "light": 863987,
+   "radar": 836518,
+   "health": 8605,
+   "day": "2026-12-03",
+   "total": 1724217
+  },
+  {
+   "radar": 836920,
+   "light": 864001,
+   "health": 8606,
+   "mac": 2683,
+   "lamp": 5,
+   "day": "2026-12-04",
+   "total": 1712215
+  },
+  {
+   "radar": 837162,
+   "light": 864001,
+   "health": 8605,
+   "mac": 5977,
+   "lamp": 3,
+   "day": "2026-12-05",
+   "total": 1715748
+  },
+  {
+   "radar": 836881,
+   "light": 864001,
+   "health": 8606,
+   "mac": 13038,
+   "lamp": 19,
+   "day": "2026-12-06",
+   "total": 1722545
+  },
+  {
+   "mac": 15705,
+   "lamp": 494,
+   "health": 8590,
+   "radar": 820996,
+   "light": 861865,
+   "day": "2026-12-07",
+   "total": 1707650
+  },
+  {
+   "health": 8587,
+   "mac": 16753,
+   "light": 861428,
+   "radar": 794411,
+   "lamp": 648,
+   "day": "2026-12-08",
+   "total": 1681827
+  }
+ ],
+ "db": {
+  "dataSize": 2540581168.0,
+  "storageSize": 1144438784.0,
+  "indexSize": 1380352.0,
+  "objects": 38949
+ },
+ "buckets": {
+  "count": null,
+  "size": 2540371204,
+  "storageSize": 1144279040,
+  "totalIndexSize": 1290240
+ },
+ "first_ts": "2026-11-16 23:52:55.946000",
+ "samples_estimate": null,
+ "span_days": 22.14,
+ "storage_bytes_per_day": 51691642,
+ "docs_per_day_median": 1715748
+}
