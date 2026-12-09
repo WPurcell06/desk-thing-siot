@@ -21,7 +21,7 @@ struct AgendaItem: Identifiable, Equatable {
 struct CalendarView: View {
     @Environment(AppModel.self) private var model
     enum Span: String, CaseIterable, Identifiable { case day = "Day", week = "Week"; var id: String { rawValue } }
-    @State private var span: Span = .day
+    @State private var span: Span = .week
     @State private var anchor = Calendar.current.startOfDay(for: Date())
     @State private var events: [AgendaItem] = []
     @State private var access = CalendarService.shared.hasAccess
@@ -34,45 +34,97 @@ struct CalendarView: View {
         return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
     }
 
+    @State private var opened: AgendaItem?
+    @State private var openedSession: DeskSession?
+    @AppStorage("calendarInsights") private var showInsights = true
+
     var body: some View {
         NavigationStack {
-            List {
-                if model.demoMode { SampleDataPill().listRowBackground(Color.clear) }
-                if !access && !model.demoMode {
-                    Section {
-                        EmptyNote(symbol: "calendar.badge.exclamationmark", text: "Allow calendar access to see your events next to your tasks.")
-                        Button("Allow calendar access") { Task { access = await CalendarService.shared.requestAccess(); load(); await model.pushCalendar() } }
-                    }
-                }
-                ForEach(days, id: \.self) { d in
-                    let items = agenda(on: d)
-                    Section {
-                        if items.isEmpty { Text("Nothing scheduled.").font(.subheadline).foregroundStyle(.secondary) }
-                        ForEach(items) { AgendaRow(item: $0) }
-                    } header: {
-                        Text(header(d)).foregroundStyle(Calendar.current.isDateInToday(d) ? Theme.accent : .secondary)
-                    }
-                }
-                if let s = model.calendarStatus, !model.demoMode {
-                    Text("Desk display: \(s)").font(.caption).foregroundStyle(.secondary).listRowBackground(Color.clear)
-                }
+            Group {
+                if span == .week && (access || model.demoMode) { weekLayout } else { agendaList }
             }
-            .navigationTitle(span == .day ? anchor.formatted(.dateTime.weekday(.wide).day().month()) : "This week")
+            .navigationTitle(span == .day ? anchor.formatted(.dateTime.weekday(.wide).day().month()) : "Week")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Picker("Span", selection: $span) { ForEach(Span.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).frame(width: 160)
+                ToolbarItem(placement: .topBarLeading) {
+                    Picker("Span", selection: $span) { ForEach(Span.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).frame(width: 120)
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { showInsights.toggle() } label: { Image(systemName: showInsights ? "target" : "circle.dashed") }
+                        .accessibilityLabel(showInsights ? "Hide desk sessions" : "Show desk sessions")
                     Button { move(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Previous")
                     Button("Today") { anchor = Calendar.current.startOfDay(for: Date()) }
                     Button { move(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next")
                 }
             }
-            .refreshable { load(); await loadMeetings(); await model.pushCalendar(); await model.refreshTasks() }
+            .refreshable { load(); await loadMeetings(); await model.pushCalendar(); await model.refreshTasks(); await model.refreshInsights() }
             .task { load(); await loadMeetings() }
             .onChange(of: anchor) { _, _ in load(); Task { await loadMeetings() } }
             .onChange(of: span) { _, _ in load(); Task { await loadMeetings() } }
+            .sheet(item: $opened) { AgendaDetail(item: $0).presentationDetents([.fraction(0.3), .medium]) }
+            .sheet(item: $openedSession) { SessionDetail(session: $0).presentationDetents([.medium, .large]) }
+        }
+    }
+
+    private var weekLayout: some View {
+        VStack(spacing: 0) {
+            if model.demoMode { HStack { SampleDataPill(); Spacer() }.padding(.horizontal).padding(.bottom, 6) }
+            DayStrip(days: days, deskLine: showInsights ? { deskLine($0) } : nil)
+            WeekGrid(days: days, items: { agenda(on: $0) },
+                     sessions: { d in showInsights ? sessions(on: d) : [] },
+                     ticks: { d in showInsights ? ticks(on: d) : [] },
+                     onOpen: { opened = $0 }, onSession: { openedSession = $0 })
+        }
+    }
+
+    /// Desk sessions that start on this calendar day (from the Hub; computed on the Mac).
+    private func sessions(on day: Date) -> [DeskSession] {
+        model.deskSessions.filter { Calendar.current.isDate($0.start, inSameDayAs: day) }
+    }
+
+    /// Tasks completed on this day, as small ticks at their completion time.
+    private func ticks(on day: Date) -> [(Date, String)] {
+        model.tasks.todos.compactMap { t in
+            guard t.isDone, let c = t.completedAt, Calendar.current.isDate(c, inSameDayAs: day) else { return nil }
+            return (c, t.title)
+        }
+    }
+
+    /// "5h12 · 3h40" under the date: time at the desk and focused time that day.
+    private func deskLine(_ day: Date) -> String? {
+        guard let d = model.deskDays.first(where: { $0.date == Day.string(day) }), d.source == "radar",
+              let p = d.presentMinutes else { return nil }
+        return compactHM(p) + (d.focusedMinutes.map { "·" + compactHM($0) } ?? "")
+    }
+
+    private func compactHM(_ m: Double) -> String { let i = Int(m.rounded()); return i >= 60 ? "\(i / 60)h\(String(format: "%02d", i % 60))" : "\(i)m" }
+
+    private var agendaList: some View {
+        List {
+            if model.demoMode { SampleDataPill().listRowBackground(Color.clear) }
+            if !access && !model.demoMode {
+                Section {
+                    EmptyNote(symbol: "calendar.badge.exclamationmark", text: "Allow calendar access to see your events next to your tasks.")
+                    Button("Allow calendar access") { Task { access = await CalendarService.shared.requestAccess(); load(); await model.pushCalendar() } }
+                }
+            }
+            ForEach(days, id: \.self) { d in
+                let items = agenda(on: d)
+                Section {
+                    if items.isEmpty { Text("Nothing scheduled.").font(.subheadline).foregroundStyle(.secondary) }
+                    ForEach(items) { AgendaRow(item: $0) }
+                    if showInsights {
+                        ForEach(sessions(on: d)) { s in
+                            Button { openedSession = s } label: { SessionRow(session: s) }.buttonStyle(.plain)
+                        }
+                    }
+                } header: {
+                    Text(header(d)).foregroundStyle(Calendar.current.isDateInToday(d) ? Theme.accent : .secondary)
+                }
+            }
+            if let s = model.calendarStatus, !model.demoMode {
+                Text("Desk display: \(s)").font(.caption).foregroundStyle(.secondary).listRowBackground(Color.clear)
+            }
         }
     }
 

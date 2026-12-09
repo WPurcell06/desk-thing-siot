@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		00EF7817A19FFE77224B7EC0 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F776C07B066D7F2D104CC69 /* CalendarView.swift */; };
+		3017AFE6BADA38AB87DDB688 /* WeekGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED31F2EB2D87400FD5C818B1 /* WeekGrid.swift */; };
 		36CD67B2AC4CF942E11882FF /* InsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D5E2007B7595BA4BD72FB4A /* InsightsView.swift */; };
 		3A8244E9464DF027D46DCB01 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EEFE38C719DB4AFA80993B9 /* Models.swift */; };
 		492EA02049330D4EEDD25E85 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05C41C69F9C394D7A1CEBDD5 /* AppModel.swift */; };
@@ -47,6 +48,7 @@
 		9D5E2007B7595BA4BD72FB4A /* InsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsView.swift; sourceTree = "<group>"; };
 		AA51D0463F35DCC70D2563B2 /* Dates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dates.swift; sourceTree = "<group>"; };
 		CBAD9236A92527601F4309A0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		ED31F2EB2D87400FD5C818B1 /* WeekGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekGrid.swift; sourceTree = "<group>"; };
 		F27BC4F6FAC0012AA4BD3892 /* DeskThingApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeskThingApp.swift; sourceTree = "<group>"; };
 		F827D6CA96D01B989FDF64F7 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		F9E922A21CBB98676E2B5314 /* TaskStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskStore.swift; sourceTree = "<group>"; };
@@ -65,6 +67,7 @@
 				7477ABD69722BEA585BCD7A8 /* TasksView.swift */,
 				333BBCDD0250AD53DDE1B7B7 /* TodayView.swift */,
 				94D4E0ED5AEA6AC19241E32D /* VitalsCard.swift */,
+				ED31F2EB2D87400FD5C818B1 /* WeekGrid.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -267,6 +270,7 @@
 				B619BE65AA2A8D5B113DA8F2 /* TasksView.swift in Sources */,
 				91E048BB81C534A6EA075910 /* TodayView.swift in Sources */,
 				DE3AEB4DECB9179770ED8085 /* VitalsCard.swift in Sources */,
+				3017AFE6BADA38AB87DDB688 /* WeekGrid.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

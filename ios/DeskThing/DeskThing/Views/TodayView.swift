@@ -11,6 +11,7 @@ struct TodayView: View {
                     if !model.demoMode && model.config == nil { connectPrompt }
                     if let e = model.todayError { EmptyNote(symbol: "wifi.exclamationmark", text: e).padding(.horizontal, 4) }
                     nowCard
+                    upNextCard
                     HStack(spacing: 14) { deskCard; likelihoodCard }
                     VitalsCard()
                     deepWorkCard
@@ -42,6 +43,48 @@ struct TodayView: View {
         }
     }
 
+    // MARK: Up next
+
+    /// Due today; when nothing is, the next few days (so tomorrow's deadline is never hidden).
+    private var upNext: (title: String, items: [Todo]) {
+        let today = model.tasks.items(.today).filter { $0.id != nowTask?.id }
+        if !today.isEmpty { return ("Also due today", Array(today.prefix(4))) }
+        let horizon = Day.string(Date().addingTimeInterval(3 * 86400))
+        let soon = model.tasks.items(.upcoming).filter { ($0.due ?? "9999") <= horizon && $0.id != nowTask?.id }
+            .sorted { ($0.due ?? "") < ($1.due ?? "") }
+        return ("Up next", Array(soon.prefix(4)))
+    }
+
+    @ViewBuilder private var upNextCard: some View {
+        let u = upNext
+        if !u.items.isEmpty {
+            Card(title: u.title, symbol: "list.bullet", trailing: model.tasks.items(.today).isEmpty ? "nothing due today" : nil) {
+                ForEach(u.items) { t in
+                    HStack(spacing: 10) {
+                        Image(systemName: t.isEditable ? "circle" : "flag.fill").foregroundStyle(priorityColor(t.priority ?? 0))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t.title).font(.subheadline.weight(.medium))
+                            HStack(spacing: 8) {
+                                if let d = t.deadlineDate { Text(dueWord(d)) }
+                                if let e = t.estimateMin { Text("\(e) min") }
+                                if !t.isEditable { Text(t.sourceLabel) }
+                            }
+                            .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                }
+            }
+        }
+    }
+
+    private func dueWord(_ d: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return "due today" }
+        if cal.isDateInTomorrow(d) { return "due tomorrow" }
+        return "due " + d.formatted(.dateTime.weekday(.wide))
+    }
+
     // MARK: Today's sessions
 
     @State private var pickedSession: DeskSession?
@@ -71,7 +114,7 @@ struct TodayView: View {
                 Text(t.title).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     if let e = t.estimateMin { Label("\(e) min", systemImage: "timer") }
-                    if let d = t.deadlineDate { Label(Calendar.current.isDateInToday(d) ? "due today" : "due " + d.formatted(.dateTime.weekday(.abbreviated).day()), systemImage: "calendar") }
+                    if let d = t.deadlineDate { Label(dueWord(d), systemImage: "calendar") }
                     if (t.priority ?? 0) > 0 { Text(["", "Low", "Medium", "High"][t.priority ?? 0] + " priority").foregroundStyle(priorityColor(t.priority ?? 0)) }
                     if t.isEditable {
                         Spacer()
