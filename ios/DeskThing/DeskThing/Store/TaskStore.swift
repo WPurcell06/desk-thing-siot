@@ -121,21 +121,28 @@ final class TaskStore {
     func sync(_ client: HubClient?) async {
         guard let client, !syncing else { return }
         syncing = true; defer { syncing = false }
+        var failed: [String] = []
         do {
+            // one bad item must not hold up the rest: try each, keep the failures queued, say why
             for id in dirty {
                 guard let t = todos.first(where: { $0.id == id }) else { dirty.remove(id); continue }
-                let back = try await client.upsert(t)
-                if let i = todos.firstIndex(where: { $0.id == id }) { todos[i].createdAt = back.createdAt; todos[i].completedAt = back.completedAt }
-                dirty.remove(id); save()
+                do {
+                    let back = try await client.upsert(t)
+                    if let i = todos.firstIndex(where: { $0.id == id }) { todos[i].createdAt = back.createdAt; todos[i].completedAt = back.completedAt }
+                    dirty.remove(id); save()
+                } catch { failed.append("“\(t.title)”: \(error.localizedDescription)") }
             }
-            for id in deletes { try await client.deleteTodo(id: id); deletes.remove(id); save() }
+            for id in deletes {
+                do { try await client.deleteTodo(id: id); deletes.remove(id); save() }
+                catch { failed.append("delete: \(error.localizedDescription)") }
+            }
             let r = try await client.sync(since: cursor)
             for t in r.todos where !dirty.contains(t.id) && !deletes.contains(t.id) {
                 todos.removeAll { $0.id == t.id }
                 if t.deleted != true { todos.append(t) }
             }
             cursor = r.cursor
-            lastSynced = Date(); error = nil; save()
+            lastSynced = Date(); error = failed.isEmpty ? nil : "Not sent: " + failed.joined(separator: " · "); save()
         } catch {
             self.error = "Offline: \(pending) change\(pending == 1 ? "" : "s") waiting. \(error.localizedDescription)"
             save()

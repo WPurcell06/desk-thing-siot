@@ -27,6 +27,12 @@ struct TasksView: View {
                     }
                 }
                 let done = store.items(.done)
+                if let e = store.error {
+                    Section {
+                        Label(e, systemImage: "exclamationmark.icloud").font(.caption).foregroundStyle(.orange)
+                            .textSelection(.enabled)
+                    }
+                }
                 if !done.isEmpty {
                     Section {
                         if showDone { ForEach(done) { t in row(t) } }
