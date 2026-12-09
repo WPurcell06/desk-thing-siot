@@ -14,7 +14,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("https://gsd.example.uk", text: $url)
+                    TextField("Hub address (https://…)", text: $url)
                         .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("Bearer token", text: $token)
                     SecureField("Cloudflare Access client id", text: $accessId)

@@ -11,9 +11,9 @@ struct BodyView: View {
                     if model.demoMode { HStack { SampleDataPill(); Spacer() } }
                     breathingCard
                     if let e = model.healthError { EmptyNote(symbol: "heart.slash", text: e).padding(.horizontal, 4) }
-                    chartCard("Heart rate · last 24 h", "heart.fill", model.heartRate, unit: "bpm", line: true, dayAxis: false)
-                    chartCard("HRV (SDNN) · 14 days", "waveform.path.ecg", model.hrv, unit: "ms", line: true)
-                    chartCard("Resting heart rate · 14 days", "heart", model.restingHR, unit: "bpm", line: true)
+                    chartCard("Heart rate · last 24 h", "heart.fill", model.heartRate, unit: "bpm", line: true, dayAxis: false, format: "%.0f")
+                    chartCard("HRV (SDNN) · 14 days", "waveform.path.ecg", model.hrv, unit: "ms", line: true, format: "%.0f")
+                    chartCard("Resting heart rate · 14 days", "heart", model.restingHR, unit: "bpm", line: true, format: "%.0f")
                     chartCard("Sleep · 14 nights", "bed.double.fill", model.sleep, unit: "h", line: false)
                     chartCard("Steps · 7 days", "figure.walk", model.steps, unit: "steps", line: false, format: "%.0f")
                     Text("Heart rate, HRV, resting heart rate, sleep and steps come from Apple Health on this phone. Breathing comes from the desk radar via the Hub.")
@@ -68,8 +68,6 @@ struct BodyView: View {
                         Text("\(Int(last.bpm)) bpm").font(.subheadline.weight(.semibold).monospacedDigit())
                     }
                     Chart(model.hrSeries, id: \.at) { p in
-                        AreaMark(x: .value("Time", p.at), y: .value("bpm", p.bpm))
-                            .foregroundStyle(Theme.accent.opacity(0.15).gradient)
                         LineMark(x: .value("Time", p.at), y: .value("bpm", p.bpm)).foregroundStyle(Theme.accent.opacity(0.7))
                     }
                     .chartYScale(domain: .automatic(includesZero: false))
@@ -94,8 +92,6 @@ struct BodyView: View {
                     if line {
                         LineMark(x: .value("Date", p.date), y: .value(unit, p.value))
                             .interpolationMethod(.catmullRom).foregroundStyle(Theme.accent)
-                        AreaMark(x: .value("Date", p.date), y: .value(unit, p.value))
-                            .foregroundStyle(Theme.accent.opacity(0.12).gradient)
                     } else {
                         BarMark(x: .value("Date", p.date, unit: .day), y: .value(unit, p.value))
                             .foregroundStyle(Theme.accent.gradient).cornerRadius(4)
