@@ -6,7 +6,7 @@
 import "./v2.css";
 import { onEncoder, isTauri } from "../api";
 import { onChange as onGsd, state as gsd, hhmm } from "../gsd";
-import { live, onLive, startLive, poke, mins, sleepNow } from "./live";
+import { live, onLive, startLive, poke, mins, sleepNow, sleeping } from "./live";
 import { I, GREEN, AMBER, RED, GREY } from "./icons";
 import { View, Ctx, nowView, bodyView, todosView, comingView, lampView, lamp, lampToggle, syncLamp } from "./views";
 import { startPostits } from "./postit";
@@ -100,7 +100,7 @@ const tiles: Tile[] = [
     sub: () => (!live.radarOk ? "no data from the recorder" : live.present ? `Present · ${live.dist ?? "–"} cm` : "Nobody at the desk") },
   { name: "Post-it camera", icon: I.cam, ok: () => (live.recorderOk || !isTauri ? true : null), sub: () => "Double-tap the desk · press to aim", act: () => { openPanel(false); aim.show(); } },
   { name: "Lamp", icon: I.lamp, ok: () => lamp.on, sub: () => (lamp.on ? `${Math.round(lamp.frac * 100)}% · press to turn off` : "Off · press to turn on"), act: () => lampToggle() },
-  { name: "Screen", icon: I.moon, ok: () => null, sub: () => "Sleep now · wakes when you're back", act: () => { openPanel(false); sleepNow(); } },
+  { name: "Screen", icon: I.moon, ok: () => null, sub: () => "Sleep now · touch to wake", act: () => { openPanel(false); sleepNow(); } },
 ];
 function renderPanel() {
   if (!panelOpen) return;
@@ -208,7 +208,7 @@ function tick() {
   if (live.power !== "awake") {
     (away.querySelector("b") as HTMLElement).textContent = hhmm(d);
     const ev = gsdNext();
-    (away.querySelector("span") as HTMLElement).textContent = ev ?? (live.radarOk ? `Away ${mins(Date.now() - live.since)} min · screen off at 2 min` : "");
+    (away.querySelector("span") as HTMLElement).textContent = ev ?? (sleeping() ? "Sleeping · touch or turn the dial to wake" : live.radarOk ? `Away ${mins(Date.now() - live.since)} min · screen off at 2 min` : "");
   }
   if (capMode.kind !== "live" && capMode.kind !== "flash") capsule();
   renderPanel();

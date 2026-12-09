@@ -69,7 +69,8 @@ function setPower(p: Power) {
 // "Sleep now" from the control panel: off until you touch the screen or the dial, or leave and come back. Without this
 // the radar (which still sees you sitting there) would wake it again 2 s later.
 let manualOff = false;
-export function sleepNow() { manualOff = true; setPower("off"); }
+export function sleepNow() { manualOff = true; setPower("dim"); }   // the Away screen (clock), held until you touch it
+export const sleeping = () => manualOff;
 
 /** Someone touched the screen or the dial: they are here. */
 export function poke() {
@@ -109,7 +110,7 @@ async function checkPresence() {
   }
   // no radar at all: never blank the screen on a guess
   const gone = live.radarOk ? (now - live.lastSeen) / 1000 : 0;
-  if (manualOff) { emit(); return; }
+  if (manualOff) { setPower(gone >= OFF_AFTER_S ? "off" : "dim"); emit(); return; }   // and dark once you've gone too
   setPower(gone >= OFF_AFTER_S ? "off" : gone >= DIM_AFTER_S ? "dim" : "awake");
   emit();
 }
