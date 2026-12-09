@@ -111,7 +111,9 @@ extension HubClient {
 struct TodoUpsert: Encodable {
     var id: String, title: String, notes: String, tags: [String], when: When, deadline: String?
     var status: String, order: Double, source: String, source_ref: String?, priority: Int, estimate_min: Int?
+    var checklist: [ChecklistItem]          // sent back as-is: the upsert replaces the whole to-do
     init(_ t: Todo) {
+        checklist = t.checklist ?? []
         id = t.id; title = t.title; notes = t.notes ?? ""; tags = t.tags ?? []; when = t.when ?? When(kind: "none")
         deadline = t.deadline; status = t.status ?? "open"; order = t.order ?? 0; source = t.source ?? "app"
         source_ref = t.sourceRef; priority = t.priority ?? 0; estimate_min = t.estimateMin

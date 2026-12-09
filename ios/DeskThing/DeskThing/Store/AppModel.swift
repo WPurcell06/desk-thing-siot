@@ -24,6 +24,17 @@ final class AppModel {
     var focusStartedAt: Date? = UserDefaults.standard.object(forKey: "focusStartedAt") as? Date
     /// The task whose full-screen view is open (shared by Today, Tasks and Calendar).
     var openTaskID: String?
+    var openTaskEditing = false
+
+    /// deskthing://task/<id> opens the task; deskthing://task/<id>/edit opens it straight in the edit form.
+    func handle(url: URL) {
+        guard url.scheme == "deskthing", url.host == "task" else { return }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        guard let id = parts.first else { return }
+        openTaskEditing = parts.dropFirst().first == "edit"
+        openTaskID = id
+        Task { await refreshTasks() }     // a post-it added on the kiosk a moment ago may not be here yet
+    }
 
     func startFocus(_ id: String) {
         focusTaskID = id; focusStartedAt = Date()

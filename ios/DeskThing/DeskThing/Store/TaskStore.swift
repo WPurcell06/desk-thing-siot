@@ -95,6 +95,12 @@ final class TaskStore {
         todos[i] = t; dirty.insert(t.id); save()
     }
 
+    func toggleChecklist(_ t: Todo, _ itemID: String) {
+        guard t.isEditable, let i = todos.firstIndex(where: { $0.id == t.id }),
+              let j = todos[i].checklist?.firstIndex(where: { $0.id == itemID }) else { return }
+        todos[i].checklist![j].done.toggle(); dirty.insert(t.id); save()
+    }
+
     func toggleDone(_ t: Todo) {
         guard t.isEditable, let i = todos.firstIndex(where: { $0.id == t.id }) else { return }
         todos[i].status = t.isDone ? "open" : "completed"

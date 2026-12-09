@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Desk Thing's own task list: Today / Upcoming / Someday (+ recently done). Works offline; edits sync when the Hub is reachable.
-/// Tasks from Canvas, post-its, Granola etc. are shown read-only with their source.
+/// Canvas deadlines are read-only (Canvas owns them); post-its and everything else can be edited.
 struct TasksView: View {
     @Environment(AppModel.self) private var model
     @State private var editing: Todo?
@@ -81,7 +81,8 @@ struct TasksView: View {
                     if let d = t.deadlineDate { Label(dueText(d), systemImage: "calendar").foregroundStyle(isOverdue(t) ? .red : .secondary) }
                     if let e = t.estimateMin { Label("\(e) min", systemImage: "timer") }
                     if (t.priority ?? 0) > 0 { Text(String(repeating: "!", count: t.priority ?? 0)).bold().foregroundStyle(priorityColor(t.priority ?? 0)) }
-                    if !t.isEditable { Label(t.sourceLabel, systemImage: "lock").foregroundStyle(.secondary) }
+                    if t.isCanvas { Label(t.sourceLabel, systemImage: "lock").foregroundStyle(.secondary) }
+                    else if t.isPostit { Label(t.needsWordingCheck ? "Post-it · check wording" : "Post-it", systemImage: "note.text").foregroundStyle(t.needsWordingCheck ? .orange : .secondary) }
                 }
                 .font(.caption).foregroundStyle(.secondary).labelStyle(CompactLabel())
             }

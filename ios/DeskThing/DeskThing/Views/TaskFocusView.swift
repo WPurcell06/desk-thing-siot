@@ -7,7 +7,8 @@ struct TaskFocusView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     let taskID: String
-    @State private var editing = false
+    @State private var editing: Bool
+    init(taskID: String, editing: Bool = false) { self.taskID = taskID; _editing = State(initialValue: editing) }
 
     private var task: Todo? { model.tasks.todos.first { $0.id == taskID } }
     private var isCurrent: Bool { model.focusTaskID == taskID && model.focusStartedAt != nil }
@@ -35,8 +36,8 @@ struct TaskFocusView: View {
     @ViewBuilder private func content(_ t: Todo) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 8) {
-                Label(t.sourceLabel, systemImage: t.isEditable ? "checklist" : "lock.fill")
-                if let course = t.tags?.first, !course.isEmpty { Text("· \(course)") }
+                Label(t.sourceLabel, systemImage: t.isCanvas ? "lock.fill" : t.isPostit ? "note.text" : "checklist")
+                if let course = t.course { Text("· \(course)") }
                 if (t.priority ?? 0) > 0 { Text("· " + ["", "Low", "Medium", "High"][t.priority ?? 0] + " priority").foregroundStyle(priorityColor(t.priority ?? 0)) }
             }
             .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
@@ -45,6 +46,27 @@ struct TaskFocusView: View {
                 .strikethrough(t.isDone)
 
             if let d = t.deadlineDate { dueBlock(d, t) }
+
+            if t.needsWordingCheck {
+                Button { editing = true } label: {
+                    Label("You asked to fix this post-it's wording on the phone. Tap to edit.", systemImage: "pencil.and.scribble")
+                        .font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.bordered).tint(.orange)
+            }
+
+            if let items = t.checklist, !items.isEmpty {
+                Card(title: "Checklist", symbol: "checklist") {
+                    ForEach(items) { c in
+                        Button { model.tasks.toggleChecklist(t, c.id) } label: {
+                            Label(c.title, systemImage: c.done ? "checkmark.circle.fill" : "circle")
+                                .strikethrough(c.done).foregroundStyle(c.done ? .secondary : .primary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
 
             if let n = t.notes, !n.isEmpty {
                 Card(title: "Notes", symbol: "text.alignleft") { Text(n).font(.body) }

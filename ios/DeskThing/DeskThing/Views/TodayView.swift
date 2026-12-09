@@ -61,13 +61,13 @@ struct TodayView: View {
             Card(title: u.title, symbol: "list.bullet", trailing: model.tasks.items(.today).isEmpty ? "nothing due today" : nil) {
                 ForEach(u.items) { t in
                     Button { model.openTaskID = t.id } label: { HStack(spacing: 10) {
-                        Image(systemName: t.isEditable ? "circle" : "flag.fill").foregroundStyle(priorityColor(t.priority ?? 0))
+                        Image(systemName: t.isCanvas ? "flag.fill" : t.isPostit ? "note.text" : "circle").foregroundStyle(priorityColor(t.priority ?? 0))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title).font(.subheadline.weight(.medium))
                             HStack(spacing: 8) {
                                 if let d = t.deadlineDate { Text(dueWord(d)) }
                                 if let e = t.estimateMin { Text("\(e) min") }
-                                if !t.isEditable { Text(t.sourceLabel) }
+                                if t.isCanvas || t.isPostit { Text(t.sourceLabel) }
                             }
                             .font(.caption).foregroundStyle(.secondary)
                         }

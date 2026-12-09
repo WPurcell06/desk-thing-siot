@@ -28,6 +28,9 @@ targets:
       path: DeskThing/Info.plist
       properties:
         CFBundleDisplayName: Desk Thing
+        CFBundleURLTypes:
+          - CFBundleURLName: uk.wpurcell.deskthing
+            CFBundleURLSchemes: [deskthing]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}

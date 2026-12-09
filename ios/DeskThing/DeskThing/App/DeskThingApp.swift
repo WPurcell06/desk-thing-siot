@@ -50,8 +50,10 @@ struct RootView: View {
         Group { if tab == 5 { NavigationStack { SettingsView() } } else { tabs } }
             .onAppear { if let id = UserDefaults.standard.string(forKey: "openTask"), model.demoMode { model.openTaskID = id } }   // `-openTask m3` for screenshots
             .fullScreenCover(item: Binding(get: { m.openTaskID.map(OpenTask.init) }, set: { m.openTaskID = $0?.id })) {
-                TaskFocusView(taskID: $0.id).environment(model)
+                TaskFocusView(taskID: $0.id, editing: m.openTaskEditing).environment(model)
+                    .onDisappear { m.openTaskEditing = false }
             }
+            .onOpenURL { model.handle(url: $0) }
     }
 
     private var tabs: some View {

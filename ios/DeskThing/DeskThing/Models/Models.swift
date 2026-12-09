@@ -37,9 +37,10 @@ struct Todo: Codable, Identifiable, Equatable {
     var createdAt: Date?
     var completedAt: Date?
     var deleted: Bool?
+    var checklist: [ChecklistItem]?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, notes, tags, deadline, source, when, status, priority, order, deleted
+        case id, title, notes, tags, deadline, source, when, status, priority, order, deleted, checklist
         case sourceRef = "source_ref"
         case estimateMin = "estimate_min"
         case createdAt = "created_at"
@@ -50,13 +51,25 @@ struct Todo: Codable, Identifiable, Equatable {
     var due: String? { deadline.map { String($0.prefix(10)) } }
     var deadlineDate: Date? { due.flatMap(Day.date) }
     var isDone: Bool { status == "completed" }
-    /// Tasks made in this app are editable; deadlines from Canvas, post-its, Granola etc. are shown read-only.
-    var isEditable: Bool { (source ?? "app") == "app" }
+    /// Only Canvas deadlines are read-only (Canvas owns them). Everything else, post-its included, is yours to edit.
+    var isCanvas: Bool { sourceRef?.hasPrefix("canvas:") == true || source == "canvas" }
+    var isPostit: Bool { tags?.contains("post-it") == true || sourceRef?.hasPrefix("postit") == true || notes?.hasPrefix("From a post-it") == true }
+    /// The kiosk's "Fix on phone" adds this to the notes.
+    var needsWordingCheck: Bool { isPostit && notes?.contains("Check the wording.") == true }
+    var isEditable: Bool { !isCanvas }
+    /// Canvas's course name, from the notes the Canvas sync writes ("SIOT · due Thu 10 Dec 16:00").
+    var course: String? { isCanvas ? notes?.components(separatedBy: " · ").first : nil }
     var sourceLabel: String {
-        if let r = sourceRef, r.hasPrefix("canvas") { return "Canvas" }
-        if let r = sourceRef, r.hasPrefix("postit") { return "Post-it" }
+        if isCanvas { return "Canvas" }
+        if isPostit { return "Post-it" }
         return ["things": "Things", "granola": "Granola", "alexa": "Alexa", "app": "Desk Thing", "api": "Hub"][source ?? "app"] ?? (source ?? "")
     }
+}
+
+struct ChecklistItem: Codable, Equatable, Identifiable {
+    var id: String
+    var title: String
+    var done: Bool
 }
 
 struct Lamp: Codable, Equatable {
