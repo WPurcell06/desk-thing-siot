@@ -147,14 +147,16 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
     close();
     recent.set(cur0key, Date.now());
     if (i === 2) { ui.done(list.length > 1 ? `Discarded all ${list.length} · not saved` : "Discarded · not saved"); return; }
-    const ids: string[] = [];
+    const ids: string[] = [], today = isoLocal(new Date()).slice(0, 10);
     for (const t of list) {
       const id = await createTodo({
         title: t.title, deadline: t.due, tags: ["post-it"], ...(t.priority === "high" ? { priority: 2 } : {}),
         ...(t.srcId ? { source: "postit", source_ref: `postit:${t.srcId}` } : {}),
         notes: `From a post-it (${read.file}).${t.time ? ` At ${t.time}.` : ""}${t.project ? ` ${t.project}.` : ""}${i === 1 ? " Check the wording." : ""}`,
         checklist: t.checklist.map((title) => ({ id: crypto.randomUUID?.() ?? String(Math.random()), title, done: false })),
-        when: { kind: "date", date: isoLocal(new Date()).slice(0, 10), context: null },
+        // Today only if it's due today or earlier; a later due date stays unscheduled (the deadline puts it in Upcoming); undated -> Someday
+        when: t.due && t.due <= today ? { kind: "date", date: today, context: null } : { kind: t.due ? "none" : "someday", date: null, context: null },
+        ...(t.srcId ? { id: `postit-${t.srcId}`.slice(0, 64) } : {}),   // stable id: the Hub upserts by id, so a retry can't double-add
       } as never);
       if (id) ids.push(id);
     }
