@@ -151,7 +151,7 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
     for (const t of list) {
       const id = await createTodo({
         title: t.title, deadline: t.due, tags: ["post-it"], ...(t.priority === "high" ? { priority: 2 } : {}),
-        ...(t.srcId ? { source: "postit", source_ref: `postit:${t.srcId}` } : {}),
+        source: "postit", source_ref: `postit:${t.srcId ?? read.file.replace(/-postit\.jpg$|\.jpg$/, "")}`,   // Hub de-dupes on (source, source_ref)
         notes: `From a post-it (${read.file}).${t.time ? ` At ${t.time}.` : ""}${t.project ? ` ${t.project}.` : ""}${i === 1 ? " Check the wording." : ""}`,
         checklist: t.checklist.map((title) => ({ id: crypto.randomUUID?.() ?? String(Math.random()), title, done: false })),
         // Today only if it's due today or earlier; a later due date stays unscheduled (the deadline puts it in Upcoming); undated -> Someday
