@@ -5,7 +5,7 @@
 // everywhere (tap = press). In a browser: arrow keys turn, Enter presses, Escape holds, A = away, T = post-it demo.
 import "./v2.css";
 import { onEncoder, isTauri } from "../api";
-import { onChange as onGsd, state as gsd, hhmm } from "../gsd";
+import { onChange as onGsd, state as gsd, hhmm, reload as reloadGsd } from "../gsd";
 import { onHub, startHub } from "./hub";
 import { live, onLive, startLive, poke, mins, sleepNow, sleeping } from "./live";
 import { I, GREEN, AMBER, RED, GREY } from "./icons";
@@ -231,6 +231,8 @@ onLive(() => {
 onGsd(() => { if (live.power === "awake") renderViews(); capsule(); });
 onHub(() => { if (live.power === "awake") renderViews(); });
 startHub();
+// To-dos feel live: besides the Hub's event stream, re-fetch every 5 s while the screen is on
+setInterval(() => { if (!sleeping() && document.visibilityState !== "hidden" && live.present !== false) reloadGsd(["today"]); }, 5000);
 
 startLive();
 goTo(0);
