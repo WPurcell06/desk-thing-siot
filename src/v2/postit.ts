@@ -156,8 +156,8 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
         source: "postit", source_ref: `postit:${t.srcId ?? "tx-" + fnv(cur0key)}`,   // Hub de-dupes on (source, source_ref)
         notes: `From a post-it (${read.file}).${t.time ? ` At ${t.time}.` : ""}${t.project ? ` ${t.project}.` : ""}${i === 1 ? " Check the wording." : ""}`,
         checklist: t.checklist.map((title) => ({ id: crypto.randomUUID?.() ?? String(Math.random()), title, done: false })),
-        // Today only if it's due today or earlier; a later due date stays unscheduled (the deadline puts it in Upcoming); undated -> Someday
-        when: t.due && t.due <= today ? { kind: "date", date: today, context: null } : { kind: t.due ? "none" : "someday", date: null, context: null },
+        // Undated or due by today -> Today (shows straight away); a later due date stays unscheduled (the deadline puts it in Upcoming)
+        when: !t.due || t.due <= today ? { kind: "date", date: today, context: null } : { kind: "none", date: null, context: null },
         ...(t.srcId ? { id: `postit-${t.srcId}`.slice(0, 64) } : {}),   // stable id: the Hub upserts by id, so a retry can't double-add
       } as never);
       if (id) ids.push(id);
