@@ -32,6 +32,11 @@ NEAR_CM = 150
 
 def load_log(p):
     ev = [json.loads(l) for l in open(p) if l.strip()]
+    starts = [i for i, e in enumerate(ev) if e["event"] == "run_start"]
+    if starts:  # several runs in one log (an abort, then a retry): score the last run that has completed steps
+        for i in reversed(starts):
+            if any(e["event"] == "step_end" for e in ev[i:]):
+                ev = [e for e in ev[:i] if e["event"] == "clock"] + ev[i:]; break
     offs = [e["offset_s"] for e in ev if e["event"] == "clock"]
     steps, cur = [], {}
     for e in ev:
