@@ -52,8 +52,9 @@ def main():
                     labels=["recorder", "kiosk (cage/WebKit)", "whoop_hr", "other"], alpha=.85)
     ax[0].plot(t, df.cpu_pct, "k", lw=.8, label="total (all 4 cores)")
     ax[0].set_ylabel("Pi CPU %\n(of 4 cores)"); ax[0].legend(fontsize=7, ncol=5, loc="upper left"); ax[0].set_ylim(0, 100)
-    ax[1].plot(t, df.mem_avail_mb, label="Pi RAM available (MB)"); ax[1].plot(t, df.temp_c, label="Pi SoC temp (°C)")
-    ax[1].legend(fontsize=7); ax[1].set_ylabel("MB / °C")
+    ax[1].plot(t, df.mem_avail_mb, label="Pi RAM available (MB)"); ax[1].set_ylabel("RAM available (MB)"); ax[1].set_ylim(0, 905)
+    tw = ax[1].twinx(); tw.plot(t, df.temp_c, color="#d4762c", label="Pi SoC temp (°C)"); tw.set_ylabel("SoC °C"); tw.set_ylim(30, 85)
+    ax[1].legend(loc="lower left", fontsize=7); tw.legend(loc="lower right", fontsize=7)
     ax[2].plot(t, df.nas_mongod_rss_mb, label="NAS mongod RSS (MB)"); ax[2].plot(t, df.nas_mongo_insert_per_s * 10, label="Mongo inserts/s ×10")
     ax[2].legend(fontsize=7); ax[2].set_xlabel("minutes"); ax[2].set_ylabel("NAS")
     uv = df.uv_now.mean() * 100

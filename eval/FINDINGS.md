@@ -1,0 +1,160 @@
+# Eval fact pack: performance, sensing, security (9 Dec 2026, 02:35–03:30 UTC)
+
+Numbers and methods only. Branch `eval/perf-sensing` (worktree `~/dev/bench-eval`). Every script below runs from the Mac on the
+home LAN with `~/dev/bench/analysis/.venv/bin/python`. Secrets are read from git-ignored files and never printed or committed.
+
+## 1. Per-hop latency (`eval/latency.py`, n = 30 per hop, 9 Dec 02:37 UTC)
+
+Median with bootstrap 95 % CI of the median (5000 resamples), p95, min, max, in ms. Raw data: `latency_raw.csv`, summary: `latency_summary.json`, figure: `fig_latency.png`.
+
+| Hop | Metric | n | Median [95 % CI] | p95 | min | max |
+|---|---|---|---|---|---|---|
+| Mac→NAS | ICMP ping | 30 | 0.47 [0.42, 0.55] | 0.85 | 0.22 | 0.91 |
+| Mac→NAS | MongoDB `ping` command | 30 | 1.41 [1.35, 1.60] | 2.34 | 0.47 | 3.50 |
+| Mac→NAS | MongoDB `insert_one` (acknowledged, scratch DB, dropped after) | 30 | 1.94 [1.82, 2.15] | 2.60 | 1.33 | 50.89 |
+| Mac→NAS | Hub API `GET /api/health` (gsd-api :8787) | 30 | 5.60 [5.28, 5.79] | 8.48 | 4.11 | 10.24 |
+| Mac→Pi | ICMP ping (Pi on Wi-Fi) | 30 | 8.23 [5.68, 16.73] | 63.55 | 2.31 | 78.65 |
+| Mac→Pi | Recorder `GET /api/status` via SSH tunnel | 30 | 46.97 [38.64, 56.42] | 175.73 | 21.81 | 230.03 |
+| Pi local | Recorder `GET /api/status` on the Pi (no network) | 30 | 22.94 [19.19, 27.91] | 69.30 | 16.59 | 273.19 |
+| Pi→NAS | ICMP ping | 30 | 11.45 [8.41, 18.25] | 53.22 | 2.24 | 121.00 |
+| Pi→NAS | TCP connect :1883 (MQTT) | 30 | 9.04 [5.34, 27.72] | 72.18 | 2.51 | 87.15 |
+| Pi→NAS | TCP connect :27017 (Mongo) | 30 | 5.85 [4.47, 8.39] | 17.52 | 2.76 | 25.62 |
+| Pi→NAS | MQTT QoS 1 publish → PUBACK | 30 | 10.42 [7.13, 15.21] | 26.84 | 3.46 | 59.92 |
+| Pipeline | sensor frame → recorder → MQTT → ingest → Mongo (hop stamps, last 30 frames) | 30 | 7.97 [5.55, 12.28] | 95.74 | 3.50 | 99.73 |
+| Pipeline | same, every radar frame in the last 10 min | 5716 | 8.27 [8.01, 8.58] | 92.28 | 2.37 | 3868.36 |
+| Pipeline | recorder → ingest only (last 10 min) | 5716 | 8.07 [7.80, 8.35] | 91.95 | 2.22 | 3868.07 |
+| Kiosk | age of the newest radar value served by `/api/status` (sensor-to-kiosk data latency) | 30 | 27.48 [17.44, 42.01] | 66.70 | 4.69 | 78.79 |
+| External | HTTPS via Cloudflare tunnel to NAS Home Assistant (`ha.example.com/manifest.json`, full origin round trip, hairpin from home) | 30 | 115.70 [108.07, 120.36] | 130.55 | 76.38 | 131.57 |
+| External | HTTPS `gsd.example.com/api/health` without a service token (answered 403 by Cloudflare Access at the edge: edge only) | 30 | 133.41 [127.49, 146.07] | 180.85 | 110.79 | 182.35 |
+
+Methods and caveats
+- The recorder API binds 127.0.0.1 on the Pi, so Mac→Pi HTTP goes through an SSH local forward (adds encryption and a hop). "Pi local" is the same call on the Pi itself: the service takes about 23 ms because the Pi 3B is about 50 % busy (section 2).
+- Pipeline latency uses the hop timestamps each stored frame already carries (`ts_sensor` = recorder receive time on the Pi, `hops.ingest` = NAS ingest time). The two clocks are on different machines (both NTP-synced, offset not measured), so the absolute value includes any Pi–NAS clock offset. The 3.9 s max is a single burst (reconnect or batch).
+- Kiosk data age = Pi server `now` minus the newest radar sample time, both from the Pi clock. Radar frames arrive at about 10 Hz, so roughly 50 ms of the median is sampling interval.
+- Pi Wi-Fi hops have heavy tails (p95 is 5–8× the median). The NAS is wired.
+- The external path was measured from inside the home network: Mac → ISP → Cloudflare edge → tunnel → NAS and back.
+- Sensor-to-NAS end to end: about 8 ms median (stored hop stamps). Sensor-to-kiosk: about 27 ms median.
+
+## 2. Pi and NAS load (`eval/load_sampler.py`, `eval/load_summary.py`)
+
+40 min at 10 s (n = 236, 02:41–03:21 UTC, normal use: radar, light, camera off, kiosk on, a person at the desk; the port scan ran 02:41–02:44). Overnight logger: 60 s until 09:00 London → `load_overnight.csv` (still running, see "Still running"). Summary: `load_summary.json`. Figure: `fig_load.png`.
+
+Pi 3 Model B (4 × Cortex-A53, 905 MB RAM):
+
+| Metric | mean | median | p95 | max |
+|---|---|---|---|---|
+| CPU, all cores (%) | 48.9 | 48.9 | 54.8 | 68.2 |
+| load average (1 min) | 2.41 | 2.35 | 3.49 | 4.57 |
+| SoC temperature (°C) | 57.4 | 57.5 | 58.0 | 58.5 |
+| RAM available (MB of 905) | 453 | 452 | 472 | 480 (min 441) |
+| swap used (MB) | 51 | 54 | 55 | 56 |
+| under-voltage now (`vcgencmd get_throttled` bit 0) | 100 % of samples | | | |
+| throttled now (bit 2) | 100 % of samples | | | |
+
+Per process (CPU in % of ONE core; RSS summed over the group's processes, so shared pages count more than once):
+
+| Group | CPU mean | CPU p95 | RSS mean (MB) |
+|---|---|---|---|
+| kiosk (cage + WebKit + bench app) | 78.5 | 89.9 | 493 |
+| recorder (`hub/recorder.py`) | 44.5 | 53.6 | 90 |
+| whoop_hr | 0.27 | 0.39 | 20 |
+| everything else | 26.8 | 35.2 | 356 |
+
+- `get_throttled` = 0x50005: under-voltage and throttling now, and both seen since boot, in every sample. The Pi runs throttled all the time (the supply is the known cause). CPU headroom is therefore smaller than the 49 % suggests.
+- The kiosk browser is the largest consumer (≈ 0.8 core). The recorder takes ≈ 0.45 core for 10 Hz radar plus 10 Hz light plus MQTT publishing.
+
+NAS (Ugreen DXP2800; no SSH on the NAS, so only MongoDB internals are read through the database login):
+
+| Metric | mean | median | p95 | max |
+|---|---|---|---|---|
+| mongod resident memory (MB) | 378 | 337 | 900 | 936 |
+| WiredTiger cache (MB) | 335 | 264 | 851 | 855 |
+| inserts/s | 18.2 | 18.0 | 20.5 | 79.4 |
+
+The two steps in mongod memory (≈ 160 → 340 → 900 MB, at 02:56 and 03:14) line up with my own large reads (the first 48 h pull of the live predictor, then the 10-day count in storage.py). That is the WiredTiger cache filling, not ingest load.
+NAS host CPU and temperature were **not measured**. They are on the Beszel dashboard (:8090), which needs a login I don't have.
+
+Storage and scalability (`eval/storage.py`, `storage.json`):
+- MongoDB `deskhub.samples`: 1.72 M documents/day (median of 29 Nov–8 Dec: radar ≈ 0.84 M, light ≈ 0.86 M, Pi health 8.6 k, Mac 3–17 k, lamp < 1 k).
+- On disk (compressed time-series buckets): 1.144 GB after 22.1 days = **≈ 52 MB/day**. Over the 40-min window the growth rate measured 58 MB/day. Uncompressed BSON is ≈ 115 MB/day (2.54 GB data size).
+- Pi raw hourly JSONL: 0.74 GB/day (6, 7 and 8 Dec: 738, 740, 741 MB). The SD card has 99.9 GB free, so **≈ 135 days** until full without rotation. The nightly rsync to the Mac makes rotation possible.
+- Scaling per desk (one user = one Pi): NAS storage ≈ 19 GB/year per desk. The ingest rate is 20 docs/s per desk, against a measured insert capacity well above that (single-doc acknowledged insert ≈ 2 ms ⇒ hundreds/s on one connection). The binding limit per desk is the **Pi**, not the NAS: about 50 % CPU used while throttled, and 450 MB RAM free. Adding sensors or on-device processing on a Pi 3B leaves little room. A NAS disk-capacity figure needs the NAS volume size (not readable without NAS access).
+
+## 3. Network exposure and security (`eval/portscan.py`, `portscan.json`)
+
+Method: nmap is not installed and I don't install software on the Mac with brew, so this is a Python TCP connect() scan of **all 65 535 TCP ports** of the Pi (192.0.2.10) and the NAS (192.0.2.10) only, from the Mac on the LAN. Each open port got an unauthenticated banner/HTTP GET. No UDP, and no nmap-style version fingerprinting. The router (192.168.1.1) was asked for its UPnP IGD port-mapping table (read-only SOAP).
+
+Open TCP ports
+- **Pi**: 22 only (OpenSSH 10.0p2, key or password). `ss -ltnp` on the Pi shows the recorder API on 127.0.0.1:8765 (localhost only). The new derived-series API is on 127.0.0.1:8766 (localhost only).
+- **NAS**: 80, 139, 443, 445 (SMB), 1400 (aiohttp), 1883 (MQTT), 3000 (Grafana), 3001 (Uptime Kuma), 5001 (Dockge), 5055 (Change Detection), 5443, 5678 (n8n), 8080, 8081 (ntfy), 8090 (Beszel), 8123 (Home Assistant), 8787 (Hub/GSD API), 9443, 9999, 18555, 20241 (cloudflared metrics), 27017 (MongoDB). SSH (22) is closed.
+- **Router UPnP**: 4 mappings, all UDP, none to the Pi or the NAS (an Xbox at .161, devices at .20 and .79). No inbound port is forwarded to any Desk Thing host. The only public path is the outbound Cloudflare tunnel. Caveat: manually configured port forwards don't appear in UPnP. The router admin page was not checked.
+
+Auth checks (no credentials sent): MongoDB `listDatabases` refused (auth required). MQTT anonymous connect refused ("Not authorized"). Hub API `/api/desk` and `/api/todos` 401. Through the tunnel, `gsd.example.com/api/desk` 403 (Cloudflare Access). `ha.example.com/api/states` 401. Grafana `/api/search` 401. **cloudflared `:20241/metrics` answered 200 with no auth.**
+
+| Asset | Exposure | Auth | Risk | Mitigation |
+|---|---|---|---|---|
+| Radar/light/Mac/Whoop raw data (Pi files) | Pi disk; Pi SSH on LAN | SSH key (password also accepted) | LAN attacker with the password | Disable SSH password login; keys only |
+| Recorder API :8765, derived API :8766 (Pi) | 127.0.0.1 only | none (local) | Readable by any local process on the Pi; reachable off-Pi only through SSH | Keep bound to localhost |
+| MQTT broker :1883 (NAS) | LAN, plain TCP | username/password | Credentials and data in cleartext on the LAN (Wi-Fi Pi) | TLS on 8883, or keep LAN-only (as now) |
+| MongoDB :27017 (NAS) | LAN, plain TCP | SCRAM login | Same as MQTT; one shared project login | Bind to Docker network or LAN only; per-service users with least privilege; TLS |
+| Hub API :8787 (NAS) | LAN; public via tunnel at `gsd.example.com/api/` | bearer tokens (scoped); Cloudflare Access service token on the public route | Token theft from the app | Scoped tokens (exist); Access in front (exists) |
+| Home Assistant :8123 | LAN; whole HA public via tunnel `ha.example.com` | HA login + 2FA on admin + IP ban after 5 fails | Largest public surface | Route only the two Alexa paths (documented roll-back in docs/alexa.md) |
+| cloudflared metrics :20241 | LAN | **none** | Leaks tunnel stats and versions to the LAN | Bind metrics to 127.0.0.1 |
+| Grafana, Dockge, n8n, Uptime Kuma, ntfy, Beszel, Change Detection | LAN | own logins (pages load the login form) | Admin UIs on the LAN; Dockge controls every container | LAN-only (as now); strong passwords |
+| Camera stills (Pi) | Pi disk; metadata only on MQTT | — | Images of the desk/user | Stay on the Pi/Mac; never on MQTT or tunnel (as now) |
+| Whoop API tokens | Pi `~/.config/whoop-api.json` | file permissions | Token theft gives health data | 0600 permissions; refresh-token rotation (exists) |
+
+## 4. Whoop heart rate over Bluetooth (BLE 0x180D / 0x2A37)
+
+It was already working before this session, so I spent no time on BLE (no scans or connects). User service `whoop-hr` on the Pi (bleak, `~/whoop-hr/whoop_hr.py`, same file as `claude/whoop-hr` hub/whoop_hr.py) subscribes to the strap's Heart Rate Broadcast. At 02:36 it had logged seq 98 031 (≈ 1 Hz). WHOOP 5.0 broadcast gives bpm only: no RR intervals in most packets, no contact bit.
+New tonight: the HR is a live **series** through the derived service (`hr_bpm`, section 6). It is not in MongoDB: the hub's ingest only accepts the sources in `hub/envelope.py`, and redeploying ingest on the NAS needs Dockge (no SSH). The nightly WHOOP API pull stays as the HRV/sleep source.
+
+## 5. Radar calibration (guided page + analyser)
+
+- `tools/radar_cal.py` (page at http://127.0.0.1:8797, SSH tunnel to the recorder, spoken prompts plus beeps, **Sound** toggle or `?mute`). Steps: empty 60 s; seated 50, 80 and 120 cm, 60 s each; standing 60 s; each with a 10 s get-ready; then leave/return ×3 at 20 s each. Logs Mac time and Pi time (offset from the min-RTT of 5 `/api/status` calls, refreshed every 30 s) to `data/raw/radar_cal/radar-cal-*.jsonl`. `--fake` tested (11/11 steps logged), `--fast N` for tests.
+- `eval/radar_cal_analyse.py`: per hold step (first 5 s dropped), dist_cm mean, SD, bias and MAE against the tape truth (95 % CI by 5-s block bootstrap). Presence rate under the chip flag and under flag & 0 < dist ≤ 150 cm. Leave/return latency = prompt → first moment the state changes and holds 3 s (includes walking time, so it is an upper bound). `--selftest` passes (recovers a +7 cm bias and a 4.0 s latency on synthetic data). It scores the last completed run in a log.
+- Real session: started 03:12 for Will. Run 1 was aborted at 03:15:37 during the first get-ready (no steps). Results are added below when a run completes.
+
+## 6. Breathing rate as a live series (`hub/derived.py`, Pi user service `desk-derived`)
+
+Placement: the Pi (the brief allowed this as a fallback). The NAS has no SSH, so a NAS service would need a Dockge deploy. It runs beside the recorder without touching it: it tails the recorder's raw hourly files, so there was no recorder restart and the XIAO was not reopened.
+Method: identical to the 8 Dec calibration (MAE 1.7 /min on accepted windows). 60 s window every 10 s; moving energy of the gate at the user's distance resampled to 10 Hz; quadratic detrend; Hann window; peak 4–40 /min with the sub-harmonic check. Accepted if peak/band-mean ≥ 5, rate > 5 /min, presence ≥ 95 % of frames and the gate size didn't change.
+Endpoint (Pi, 127.0.0.1:8766, no auth, localhost only, the same model as the recorder API the kiosk already reads):
+- `GET /api/derived/latest` → `{"now": 1796784539.9, "version": "0.1.0", "hr": {"t": …, "bpm": 87}, "breath": {"rate_bpm": 4.03, "quality": 6.89, "accepted": false, "reason": "weak_peak", "gate": 3, "gate_m": 0.2, "presence_frac": 1.0, "n_frames": 443, "t_start": …, "t_end": …, "t": …}}`
+- `GET /api/derived/series?vars=breath_rate_bpm,breath_quality,breath_accepted,hr_bpm&seconds=600` → `{"now": …, "seconds": 600, "series": {"breath_rate_bpm": [[t, v], …], "breath_accepted": [[t, 0|1], …], …}}` (raw points, t = Unix s; seconds ≤ 86400)
+- `GET /api/derived/variables` → catalogue with label and unit.
+Also published retained on the NAS broker as `derived/breath` and `derived/hr` (envelope JSON; outside `desk/#`, so ingest doesn't reject them). A NAS consumer (gsd-api for the iOS app) can subscribe; that part is not built. Estimates are logged to `~/bench-data/week1/derived-YYYYMMDDHH.jsonl`.
+Tests: `hub/tests/test_derived.py` (4 tests: rates 6–30 /min recovered within 1 /min, rejects without presence, too few frames, end-to-end tail → estimate → HTTP endpoints). Live check 02:47–02:49: values appear, and 1 of 7 windows was accepted while the user was working at the desk (typing and moving). In the calibration, typing windows were 0/6 accepted, so rejection while working is expected.
+Roll back: `systemctl --user disable --now desk-derived` on the Pi.
+
+## 7. Label check: radar presence vs laptop engagement (`eval/label_check.py`, `label_check.json`, `fig_presence_agreement.png`)
+
+Source: the cleaned 1-min grid (16 Nov–6 Dec), minutes where both the radar and the Mac logger have data. Radar present = chip flag in ≥ 50 % of the minute's frames. Laptop engaged = keyboard/mouse input in the minute, or a meeting/video state, and not locked. CIs: day-block bootstrap (4000).
+
+| Set | minutes | days | agreement [95 % CI] | Cohen's κ [95 % CI] |
+|---|---|---|---|---|
+| Main: stuck-flag days excluded | 11 206 | 14 | 59.4 % [47.3, 70.0] | 0.19 [0.00, 0.39] |
+| Radar flag & dist ≤ 150 cm | 11 206 | 14 | 59.7 % [47.7, 70.4] | 0.20 [0.01, 0.39] |
+| All days incl. stuck-flag days | 14 227 | 18 | 55.7 % [45.7, 65.9] | 0.11 [−0.08, 0.31] |
+
+Confusion (main set): radar present & laptop engaged 2374 (21 %); radar present & laptop not engaged 1244 (11 %); radar absent & laptop engaged 3310 (30 %); both absent 4278 (38 %).
+Where they disagree:
+- **Laptop engaged, radar absent (3310 min, the larger error)**: laptop state "working" 2785, meeting 277, watching 225. The radar's mean distance in these minutes is ≈ 1 cm, i.e. nobody at the desk. The laptop is used away from the desk. Laptop activity is not a valid ground truth for desk presence.
+- **Radar present, laptop not engaged (1244 min)**: laptop "away" 911 and locked in 73 %. The median radar distance is 82 cm (a person at the desk). 27 % were unlocked with no input (reading or thinking without typing). 15 % had video/audio playing.
+- Daily agreement ranges from 8 % (29 Nov) to 99 % (16 Nov).
+
+## 8. Live prediction logging (`eval/live_predict.py`, `eval/live_eval.py`)
+
+- Models refit on the full cleaned history (16 Nov–6 Dec: 107 focus blocks; 1284 hazard slots, 98 positive; 14 286 next-activity rows) with the same features and hyper-parameters as `analysis/models/a3_focus.py` and `b_next_activity.py`. Stored in `data/derived/live_models/` (meta.json has counts and the training range).
+  - hazard15: RF classifier, P(focus block starts in this 15-min slot), predicted at each slot start while not in a block.
+  - next10: RF classifier, category 10 min ahead (10 classes), every 10 min.
+  - blocklen: RF regressor, focus block length, predicted once the block has run 10 min.
+- Runs every 5 min on the clock from a Mac launchd agent (`tools/launchd/uk.wpurcell.deskhub.predict.plist`, installed). It pulls 1-min aggregates from MongoDB (read-only on `samples`) and stops by itself after 23:59 on 10 Dec London. Each prediction is stored with prediction time, model version, inputs (JSON) plus SHA-1 inputs hash, the prediction (next10: top-1, top-3 and full probabilities), then the observed outcome and when it was resolved. Stored in `data/derived/live_predictions/log.jsonl` (source of truth), MongoDB `deskhub.predictions_log` (upsert, `_id` = model:key) and a daily `predictions-YYYY-MM-DD.csv`. Heartbeat per cycle: `heartbeat.jsonl`.
+- Scorer: `eval/live_eval.py` gives hazard AUC and Brier (vs the training base rate), next10 top-1/top-3/log-loss (vs persistence) and blocklen MAE and ±15-min hits (2-h block bootstrap CIs). Checked on a synthetic log. On 11 Dec, run `analysis/.venv/bin/python ~/dev/bench-eval/eval/live_eval.py`.
+- Caveat: it runs on the Mac, not the NAS (no NAS access), so cycles are skipped while the Mac sleeps or is off the home network. Each skipped cycle is a gap in the heartbeat, not a wrong prediction.
+
+## Still running / to do
+
+- Overnight load logger (Mac, 60 s, until 09:00 London) → `eval/load_overnight.csv`. Then re-run `eval/load_summary.py eval/load_30min.csv eval/load_overnight.csv`.
+- Live prediction agent until end of 10 Dec.
+- Radar calibration: waiting for a completed run.

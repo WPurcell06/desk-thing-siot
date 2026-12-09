@@ -1,0 +1,309 @@
+{
+ "load_30min.csv": {
+  "n": 236,
+  "start_utc": "2026-12-09T02:41:38+00:00",
+  "end_utc": "2026-12-09T03:21:31+00:00",
+  "interval_s": 10.2,
+  "cpu_pct": {
+   "mean": 48.86,
+   "median": 48.86,
+   "p95": 54.8,
+   "max": 68.17,
+   "min": 32.35
+  },
+  "load1": {
+   "mean": 2.41,
+   "median": 2.35,
+   "p95": 3.49,
+   "max": 4.57,
+   "min": 1.24
+  },
+  "temp_c": {
+   "mean": 57.36,
+   "median": 57.46,
+   "p95": 58.0,
+   "max": 58.53,
+   "min": 55.31
+  },
+  "mem_avail_mb": {
+   "mean": 452.74,
+   "median": 452.0,
+   "p95": 472.0,
+   "max": 480.0,
+   "min": 441.0
+  },
+  "swap_used_mb": {
+   "mean": 50.64,
+   "median": 54.0,
+   "p95": 55.0,
+   "max": 56.0,
+   "min": 12.0
+  },
+  "uv_now": {
+   "mean": 1.0,
+   "median": 1.0,
+   "p95": 1.0,
+   "max": 1.0,
+   "min": 1.0
+  },
+  "throttled_now": {
+   "mean": 1.0,
+   "median": 1.0,
+   "p95": 1.0,
+   "max": 1.0,
+   "min": 1.0
+  },
+  "cpu_recorder": {
+   "mean": 44.54,
+   "median": 44.17,
+   "p95": 53.58,
+   "max": 59.3,
+   "min": 27.05
+  },
+  "cpu_kiosk": {
+   "mean": 78.45,
+   "median": 78.34,
+   "p95": 89.94,
+   "max": 93.24,
+   "min": 60.35
+  },
+  "cpu_whoop_hr": {
+   "mean": 0.27,
+   "median": 0.29,
+   "p95": 0.39,
+   "max": 0.49,
+   "min": 0.19
+  },
+  "cpu_other": {
+   "mean": 26.79,
+   "median": 26.67,
+   "p95": 35.17,
+   "max": 57.62,
+   "min": 6.53
+  },
+  "rss_recorder_mb": {
+   "mean": 90.29,
+   "median": 89.9,
+   "p95": 94.4,
+   "max": 94.5,
+   "min": 88.9
+  },
+  "rss_kiosk_mb": {
+   "mean": 493.36,
+   "median": 491.3,
+   "p95": 509.85,
+   "max": 510.6,
+   "min": 488.2
+  },
+  "rss_whoop_hr_mb": {
+   "mean": 20.04,
+   "median": 19.8,
+   "p95": 22.4,
+   "max": 23.0,
+   "min": 19.8
+  },
+  "rss_other_mb": {
+   "mean": 355.63,
+   "median": 357.9,
+   "p95": 409.82,
+   "max": 411.5,
+   "min": 267.2
+  },
+  "nas_mongod_rss_mb": {
+   "mean": 377.9,
+   "median": 337.0,
+   "p95": 900.0,
+   "max": 936.0,
+   "min": 157.0
+  },
+  "nas_mongo_insert_per_s": {
+   "mean": 18.18,
+   "median": 17.96,
+   "p95": 20.5,
+   "max": 79.43,
+   "min": 0.59
+  },
+  "nas_wt_cache_mb": {
+   "mean": 335.15,
+   "median": 263.6,
+   "p95": 851.1,
+   "max": 854.7,
+   "min": 157.5
+  },
+  "nas_db_storage_mb": {
+   "mean": 1144.07,
+   "median": 1144.4,
+   "p95": 1144.62,
+   "max": 1144.7,
+   "min": 1142.8
+  },
+  "disk_used_gb": {
+   "mean": 25.37,
+   "median": 25.37,
+   "p95": 25.38,
+   "max": 25.38,
+   "min": 25.35
+  },
+  "nas_storage_growth_mb_per_day": 57.8,
+  "by_phase_cpu_pct": {
+   "load": {
+    "count": 17,
+    "mean": 43.85,
+    "max": 54.76
+   },
+   "normal": {
+    "count": 219,
+    "mean": 49.25,
+    "max": 68.17
+   }
+  }
+ },
+ "load_overnight.csv": {
+  "n": 43,
+  "start_utc": "2026-12-09T02:42:28+00:00",
+  "end_utc": "2026-12-09T03:24:37+00:00",
+  "interval_s": 60.2,
+  "cpu_pct": {
+   "mean": 49.62,
+   "median": 49.23,
+   "p95": 55.68,
+   "max": 66.96,
+   "min": 38.83
+  },
+  "load1": {
+   "mean": 2.53,
+   "median": 2.52,
+   "p95": 3.73,
+   "max": 4.33,
+   "min": 1.47
+  },
+  "temp_c": {
+   "mean": 57.61,
+   "median": 57.46,
+   "p95": 59.5,
+   "max": 60.15,
+   "min": 55.84
+  },
+  "mem_avail_mb": {
+   "mean": 453.19,
+   "median": 452.0,
+   "p95": 472.4,
+   "max": 480.0,
+   "min": 442.0
+  },
+  "swap_used_mb": {
+   "mean": 51.26,
+   "median": 54.0,
+   "p95": 55.0,
+   "max": 56.0,
+   "min": 17.0
+  },
+  "uv_now": {
+   "mean": 1.0,
+   "median": 1.0,
+   "p95": 1.0,
+   "max": 1.0,
+   "min": 1.0
+  },
+  "throttled_now": {
+   "mean": 1.0,
+   "median": 1.0,
+   "p95": 1.0,
+   "max": 1.0,
+   "min": 1.0
+  },
+  "cpu_recorder": {
+   "mean": 44.75,
+   "median": 44.83,
+   "p95": 49.21,
+   "max": 50.31,
+   "min": 34.28
+  },
+  "cpu_kiosk": {
+   "mean": 78.87,
+   "median": 78.67,
+   "p95": 86.08,
+   "max": 96.77,
+   "min": 71.35
+  },
+  "cpu_whoop_hr": {
+   "mean": 0.27,
+   "median": 0.27,
+   "p95": 0.3,
+   "max": 0.32,
+   "min": 0.23
+  },
+  "cpu_other": {
+   "mean": 26.53,
+   "median": 26.83,
+   "p95": 31.81,
+   "max": 33.08,
+   "min": 11.89
+  },
+  "rss_recorder_mb": {
+   "mean": 90.27,
+   "median": 89.9,
+   "p95": 93.47,
+   "max": 94.5,
+   "min": 89.0
+  },
+  "rss_kiosk_mb": {
+   "mean": 493.5,
+   "median": 491.7,
+   "p95": 509.35,
+   "max": 510.5,
+   "min": 488.2
+  },
+  "rss_whoop_hr_mb": {
+   "mean": 20.0,
+   "median": 19.8,
+   "p95": 22.21,
+   "max": 22.5,
+   "min": 19.8
+  },
+  "rss_other_mb": {
+   "mean": 356.96,
+   "median": 358.4,
+   "p95": 407.99,
+   "max": 411.4,
+   "min": 267.2
+  },
+  "nas_mongod_rss_mb": {
+   "mean": 423.65,
+   "median": 337.0,
+   "p95": 900.0,
+   "max": 928.0,
+   "min": 158.0
+  },
+  "nas_mongo_insert_per_s": {
+   "mean": 18.41,
+   "median": 17.98,
+   "p95": 19.98,
+   "max": 24.7,
+   "min": 17.18
+  },
+  "nas_wt_cache_mb": {
+   "mean": 380.2,
+   "median": 263.8,
+   "p95": 854.49,
+   "max": 854.7,
+   "min": 157.5
+  },
+  "nas_db_storage_mb": {
+   "mean": 1144.1,
+   "median": 1144.4,
+   "p95": 1144.59,
+   "max": 1144.7,
+   "min": 1142.8
+  },
+  "disk_used_gb": {
+   "mean": 25.37,
+   "median": 25.37,
+   "p95": 25.38,
+   "max": 25.38,
+   "min": 25.35
+  },
+  "nas_storage_growth_mb_per_day": 54.7,
+  "by_phase_cpu_pct": {}
+ }
+}
