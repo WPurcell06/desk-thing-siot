@@ -15,7 +15,7 @@ const params = new URLSearchParams(location.search);
 const BASE = params.get("api") || "http://127.0.0.1:8765";
 export const RECORDER_BASE = BASE;   // the recorder also serves the camera (POST /api/cam/snap etc.)
 export const forceMock = params.get("mock") === "1";
-export let usingMock = !isTauri;       // in a plain browser the default is mock data; ?api=http://pi:8765 uses a real recorder
+export let usingMock = !isTauri && !params.has("api");      // in a plain browser the default is mock data; ?api=http://pi:8765 uses a real recorder
 
 async function get<T>(path: string, ms = 1500): Promise<T> {
   const c = new AbortController();
