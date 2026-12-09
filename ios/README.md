@@ -17,3 +17,12 @@ SwiftUI, iOS 17+, no third-party packages. Project: `ios/DeskThing/DeskThing.xco
 ## Screenshots (sample data)
 
 `ios/screenshots/today.png`, `body.png`, `settings.png`. To make them again: build for a simulator, then `xcrun simctl launch <sim> uk.wpurcell.deskthing -demoMode YES -tab body`.
+
+## Live forecast (A3 models)
+
+`tools/forecast_live.py` fits the A3 random forests (hazard: block starts in the next 15 min; block length with a 10th–90th percentile range) on the cleaned analysis data. Every 5 min it rebuilds today's focus blocks from the Mac activity log and PUTs the result to the Hub (`PUT /api/forecast`, mac-agent token). The app reads `GET /api/forecast`; a forecast older than 30 min is served with the predictions blanked.
+
+- Runs as a launchd agent `uk.wpurcell.desk-forecaster` (plist next to the script). Log: `~/Library/Logs/desk-forecaster.log`.
+- Remove it: `launchctl bootout gui/$(id -u)/uk.wpurcell.desk-forecaster && rm ~/Library/LaunchAgents/uk.wpurcell.desk-forecaster.plist`
+- Retrain: `cd ~/dev/bench/analysis && DESK_REPO=~/dev/bench .venv/bin/python ~/dev/bench-ios/tools/forecast_live.py train`
+- The live block-length model drops two features the Mac log can't give at block start (desk-at-start, app category). Its test-week MAE is 41.0 min, against 43.7 for the median baseline; the report's full model scores 40.
