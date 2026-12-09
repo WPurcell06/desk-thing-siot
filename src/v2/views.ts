@@ -29,11 +29,20 @@ export function todayTodos(): Todo[] {
   const seen = new Set<string>();
   return g.flatMap((x) => x.items).filter((t) => t.status === "open" && !seen.has(t.id) && seen.add(t.id));
 }
-// The Now task: the one you picked on the kiosk (kept until it is done), else GSD's first "now" item, else the first of today.
+// The Now task, same rule as the app: the one you picked on the kiosk (kept until done), else highest priority, then
+// soonest due, among tasks that fit the forecast's longest likely block (block_length.hi_min). Canvas deadlines are read-only.
 let pinned = localStorage.getItem("dt.now") ?? "";
-const nowTodo = (): Todo | null => todayTodos().find((t) => t.id === pinned) ?? gsd.today?.groups.find((g) => g.key === "now")?.items[0] ?? todayTodos()[0] ?? null;
+const dueAt = (t: Todo) => (t.deadline ? Date.parse(t.deadline.length <= 10 ? t.deadline + "T23:59" : t.deadline) : Infinity);
+export const readOnly = (t: Todo) => (t.source_ref ?? "").startsWith("canvas:");
+function rankedTodos(): Todo[] {
+  const hi = hub.forecast?.block_length?.hi_min ?? Infinity;
+  const fits = (t: Todo) => !t.estimate_min || t.estimate_min <= hi;
+  return [...todayTodos()].filter((t) => !readOnly(t))
+    .sort((a, b) => Number(fits(b)) - Number(fits(a)) || (b.priority ?? 0) - (a.priority ?? 0) || dueAt(a) - dueAt(b));
+}
+const nowTodo = (): Todo | null => todayTodos().find((t) => t.id === pinned) ?? rankedTodos()[0] ?? null;
 /** Up to two other tasks you could switch to from the Now card. */
-const alternatives = (cur: Todo | null): Todo[] => todayTodos().filter((t) => t.id !== cur?.id).slice(0, 2);
+const alternatives = (cur: Todo | null): Todo[] => rankedTodos().filter((t) => t.id !== cur?.id).slice(0, 2);
 
 // ---------------------------------------------------------------- Now
 export function nowView(ctx: Ctx): View {
@@ -56,9 +65,9 @@ export function nowView(ctx: Ctx): View {
       const block = live.present ? Date.now() - live.since : 0, frac = clamp(block / (45 * 60000), 0.02, 1);
       const alts = alternatives(td);
       const steps = td.checklist.slice(0, 3).map((c) => `<div class="k-step${c.done ? " done" : ""}"><i></i>${esc(c.title)}</div>`).join("");
-      el.innerHTML = `<div class="k-head" style="color:var(--k-blue)">Now<i>${td.tags.includes("post-it") ? "from a post-it" : ""}</i></div>
+      el.innerHTML = `<div class="k-head" style="color:var(--k-blue)">Now<i>${td.tags.includes("post-it") ? "from a post-it" : "from Desk Thing"}</i></div>
         <h1 class="k-big">${esc(td.title)}</h1>
-        ${due ? `<div class="k-due${due.startsWith("Due ") && !/today|tomorrow|Overdue/.test(due) ? " calm" : ""}">● ${esc(due)}</div>` : ""}
+        <div class="k-meta">${td.estimate_min ? `<span>${td.estimate_min} min</span>` : ""}${due ? `<span class="k-due${due.startsWith("Due ") && !/today|tomorrow|Overdue/.test(due) ? " calm" : ""}">${esc(due)}</span>` : ""}${td.priority && td.priority >= 2 ? `<span class="hi">${td.priority >= 3 ? "Urgent" : "High priority"}</span>` : td.priority === 1 ? `<span>Low priority</span>` : ""}</div>
         <div class="k-steps">${steps}</div>
         <div class="k-prog"><div class="rail"><b style="width:${frac * 100}%"></b></div>
           <div class="lbls"><span>${live.present ? `Started ${hhmm(new Date(live.since))}` : "Not at the desk"}</span><span>${live.present ? `${ago(block)} into this block` : ""}</span></div></div>
@@ -132,7 +141,7 @@ export function todosView(ctx: Ctx): View {
       const first = open ? clamp(f - 2, 0, Math.max(0, all.length - 5)) : 0;
       const rows = all.slice(first, first + 5).map((t, k) => {
         const i = first + k, isNew = ctx.newIds.has(t.id), pi = t.tags.includes("post-it");
-        const sub = [t.priority ? "!".repeat(t.priority) : "", t.estimate_min ? `~${t.estimate_min} min` : "", pi ? "Post-it" : "", t.deadline ? duePhrase(t.deadline) : "", t.when.kind === "evening" ? "This evening" : ""].filter(Boolean).join(" · ") || (t.when.kind === "context" ? "At your desk" : "Today");
+        const sub = [readOnly(t) ? "Canvas" : "", t.priority && t.priority >= 2 ? (t.priority >= 3 ? "Urgent" : "High priority") : "", t.estimate_min ? `~${t.estimate_min} min` : "", pi ? "Post-it" : "", t.deadline ? duePhrase(t.deadline) : "", t.when.kind === "evening" ? "This evening" : ""].filter(Boolean).join(" · ") || (t.when.kind === "context" ? "At your desk" : "Today");
         return `<div class="k-row${open && i === f ? " k-foc" : ""}${isNew && !(open && i === f) ? " new" : ""}${ticked.has(t.id) ? " ticked" : ""}" data-i="${i}">
           <i class="c"></i><div class="t"><b>${esc(t.title)}</b><span class="${pi ? "pi" : ""}">${esc(sub)}</span></div>${isNew ? `<span class="k-badge">NEW</span>` : ""}</div>`;
       }).join("");
@@ -145,6 +154,7 @@ export function todosView(ctx: Ctx): View {
     async press() {
       const base = todayTodos(), t = [...base.filter((x) => ctx.newIds.has(x.id)), ...base.filter((x) => !ctx.newIds.has(x.id))][f];
       if (!t || ticked.has(t.id)) return;
+      if (readOnly(t)) { ctx.flash("Canvas deadline · tick it off in Canvas"); return; }
       ticked.add(t.id); v.render(true);
       const ok = await complete(t.id);
       setTimeout(() => { ticked.delete(t.id); v.render(open); }, 900);
@@ -240,12 +250,14 @@ export function lampView(): View {
 
 // ---------------------------------------------------------------- Focus (live forecast + today's sessions, as in the app)
 const hm = (m: number) => (m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}`);
-const scoreCol = (s: number | null) => (s == null ? "var(--k-dim)" : s >= 75 ? "var(--k-green)" : s >= 50 ? "var(--k-amber)" : "var(--k-red)");
+const scoreCol = (s: number | null) => (s == null ? "var(--k-dim)" : s >= 70 ? "var(--k-green)" : s >= 50 ? "var(--k-amber)" : "var(--k-red)");
+const ring = (sc: number | null) => { const c = 2 * Math.PI * 22, v = sc == null ? 0 : sc / 100;
+  return `<svg class="k-ring" viewBox="0 0 56 56"><circle cx="28" cy="28" r="22" stroke="#ffffff1a"/><circle cx="28" cy="28" r="22" stroke="${scoreCol(sc)}" stroke-dasharray="${c * v} ${c}" transform="rotate(-90 28 28)"/><text x="28" y="34" text-anchor="middle">${sc == null ? "–" : Math.round(sc)}</text></svg>`; };
 function sessionRow(s: DeskSession, foc: boolean) {
   const a = new Date(s.start), b = new Date(s.end), t = s.tasks_completed ?? [];
   return `<div class="k-row k-sess${foc ? " k-foc" : ""}"><span class="when">${hhmm(a)}–${hhmm(b)}</span>
-    <div class="t"><b>${hm(s.minutes)}${t.length ? ` · ${t.length} task${t.length > 1 ? "s" : ""} done` : ""}</b><span>${t.length ? esc(t.map((x) => x.title).join(" · ")) : s.tasks_completed == null ? "No task data for this session" : "No tasks finished"}</span></div>
-    <span class="k-score" style="color:${scoreCol(s.focus_score)}">${s.focus_score == null ? "–" : Math.round(s.focus_score)}</span></div>`;
+    <div class="t"><b>${hm(s.minutes)} · ${s.tasks_completed == null ? "no task data" : `${t.length} task${t.length === 1 ? "" : "s"} done`}${s.missing?.length ? ` · ${s.missing!.length} part missing` : ""}</b><span>${t.length ? esc(t.map((x) => x.title).join(" · ")) : s.tasks_completed == null ? "No task data for this session" : "No tasks finished"}</span></div>
+    ${ring(s.focus_score)}</div>`;
 }
 export function focusView(): View {
   const el = card("focus");
@@ -264,11 +276,11 @@ export function focusView(): View {
         return;
       }
       if (!fc?.available) { el.innerHTML = head + `<h1 class="k-big">Forecast warming up</h1><div class="k-note">It appears once the Mac has a few minutes of today's activity.</div>`; return; }
-      const bl = fc.block_length, scored = hub.sessions.filter((s) => s.focus_score != null);
+      const inBlock = !!fc.in_block && live.present, bl = fc.block_length, scored = hub.sessions.filter((s) => s.focus_score != null);
       const avg = scored.length ? Math.round(scored.reduce((a, s) => a + s.focus_score!, 0) / scored.length) : null;
-      el.innerHTML = head + `<h1 class="k-big">${fc.in_block ? "You're in a focus block" : "Between blocks"}</h1>
-        <div class="k-note">${bl ? `${fc.in_block ? "Blocks like this one" : "Your next block will"} usually last <b>${Math.round(bl.median_min)} min</b> (${Math.round(bl.lo_min)}–${Math.round(bl.hi_min)}).` : ""}
-        ${fc.hazard_15m != null ? ` ${Math.round(fc.hazard_15m * 100)}% chance you stop in the next 15 min.` : ""}</div>
+      el.innerHTML = head + `<h1 class="k-big">${inBlock ? "You're in a focus block" : live.present ? "Between blocks" : "Away from the desk"}</h1>
+        <div class="k-note">${bl ? `${inBlock ? "This block" : "Next block"} likely <b>${Math.round(bl.median_min)} min</b> (${Math.round(bl.lo_min)}–${Math.round(bl.hi_min)}).` : ""}
+        ${fc.hazard_15m != null ? ` ${Math.round(fc.hazard_15m * 100)}% chance ${inBlock ? "it ends" : "a focus block starts"} in the next 15 min.` : ""}</div>
         ${bl ? `<div class="k-range"><i style="left:${(bl.lo_min / 120) * 100}%;width:${((Math.min(bl.hi_min, 120) - bl.lo_min) / 120) * 100}%"></i><b style="left:${(Math.min(bl.median_min, 120) / 120) * 100}%"></b><span>0</span><span>1 h</span><span>2 h</span></div>` : ""}
         <div class="k-stats">
           <div><b>${fc.deep_work_minutes_today != null ? hm(fc.deep_work_minutes_today) : "–"}</b><span>deep work today</span></div>
@@ -285,28 +297,37 @@ export function focusView(): View {
 export function deskView(): View {
   const el = card("desk");
   return {
-    id: "desk", label: "Desk time", colour: "var(--k-purple)", el,
+    id: "desk", label: "Desk time", colour: "var(--k-blue)", el,
     render() {
+      // Same chart as the app's Insights: at desk (light) with focused inside (dark), 7-day average line, grey = no data.
       const days = hub.days.filter((d) => d.source === "radar" && d.present_minutes != null);
-      const last = days.slice(-35), W = 800, H = 210, bw = W / Math.max(last.length, 1);
-      const max = Math.max(360, ...last.map((d) => d.present_minutes!));
-      const bars = last.map((d, i) => {
-        const p = d.present_minutes!, fm = d.focused_minutes ?? 0, x = i * bw + 2, w = Math.max(2, bw - 4);
-        const hp = (p / max) * H, hf = (Math.min(fm, p) / max) * H, today = i === last.length - 1;
-        return `<rect x="${x}" y="${H - hp}" width="${w}" height="${hp}" rx="3" fill="${today ? "#bf5af2" : "#3a3a3c"}"/>` +
-          (hf ? `<rect x="${x}" y="${H - hf}" width="${w}" height="${hf}" rx="3" fill="${today ? "#e0b0ff" : "#8e5bb0"}"/>` : "");
+      const byDate = new Map(hub.days.map((d) => [d.date, d]));
+      const N = 35, W = 800, H = 200, bw = W / N, cal: { date: string; d?: typeof hub.days[0] }[] = [];
+      for (let i = N - 1; i >= 0; i--) { const dt = new Date(Date.now() - i * 864e5); const k = isoLocal(dt).slice(0, 10); cal.push({ date: k, d: byDate.get(k) }); }
+      const ok = (x?: typeof hub.days[0]) => x && x.source === "radar" && x.present_minutes != null;
+      const max = Math.max(360, ...cal.filter((c) => ok(c.d)).map((c) => c.d!.present_minutes!));
+      const y = (m: number) => H - (m / max) * H;
+      const bars = cal.map((c, i) => {
+        const x = i * bw + 2, w = Math.max(2, bw - 4);
+        if (!ok(c.d)) return c.d ? `<rect x="${x}" y="${H - 6}" width="${w}" height="6" rx="2" fill="#3a3a3c"/>` : "";
+        const p = c.d!.present_minutes!, fm = Math.min(c.d!.focused_minutes ?? 0, p);
+        return `<rect x="${x}" y="${y(p)}" width="${w}" height="${H - y(p)}" rx="3" fill="#0a84ff55"/>` + (fm ? `<rect x="${x}" y="${y(fm)}" width="${w}" height="${H - y(fm)}" rx="3" fill="#0a84ff"/>` : "");
       }).join("");
-      const grid = [2, 4, 6].filter((h) => h * 60 <= max).map((h) => `<line x1="0" x2="${W}" y1="${H - (h * 60 / max) * H}" y2="${H - (h * 60 / max) * H}" stroke="#ffffff14"/><text x="${W}" y="${H - (h * 60 / max) * H - 4}" text-anchor="end" fill="#8e8e93" font-size="13">${h} h</text>`).join("");
+      const avgPts = cal.map((c, i) => {
+        const win = cal.slice(Math.max(0, i - 6), i + 1).filter((z) => ok(z.d));
+        return win.length >= 3 ? `${(i + 0.5) * bw},${y(win.reduce((a, z) => a + z.d!.present_minutes!, 0) / win.length).toFixed(1)}` : null;
+      }).filter(Boolean).join(" ");
+      const grid = [0, 5, 10].filter((h) => h * 60 <= max).map((h) => `<line x1="0" x2="${W}" y1="${y(h * 60)}" y2="${y(h * 60)}" stroke="#ffffff14"/><text x="${W - 2}" y="${y(h * 60) - 4}" text-anchor="end" fill="#8e8e93" font-size="13">${h} h</text>`).join("");
+      const lbls = cal.map((c, i) => (i % 7 === 0 ? `<text x="${i * bw + 2}" y="${H + 20}" fill="#8e8e93" font-size="13">${+c.date.slice(8)} ${MONTHS[+c.date.slice(5, 7) - 1].slice(0, 3)}</text>` : "")).join("");
       const today = days[days.length - 1], wk = days.slice(-7), avg = wk.length ? wk.reduce((a, d) => a + d.present_minutes!, 0) / wk.length : 0;
       const total = days.reduce((a, d) => a + d.present_minutes!, 0);
-      const first = days[0] ? new Date(days[0].date) : null;
-      el.innerHTML = `<div class="k-head" style="color:var(--k-purple)">Desk time<i>${first ? `radar · since ${first.getDate()} ${MONTHS[first.getMonth()].slice(0, 3)}` : ""}</i></div>
-        ${days.length ? `<svg class="k-chart" viewBox="0 0 ${W} ${H + 4}">${grid}${bars}</svg>
-        <div class="k-legend"><span><i style="background:#3a3a3c"></i>at the desk</span><span><i style="background:#8e5bb0"></i>focused (Mac in use)</span></div>
+      el.innerHTML = `<div class="k-head" style="color:var(--k-blue)">Time at desk<i>${days.length ? `avg ${hm(avg)} a day` : ""}</i></div>
+        ${days.length ? `<svg class="k-chart" viewBox="0 0 ${W} ${H + 26}">${grid}${bars}${avgPts ? `<polyline points="${avgPts}" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>` : ""}${lbls}</svg>
+        <div class="k-legend"><span><i style="background:#0a84ff55"></i>at desk</span><span><i style="background:#0a84ff"></i>focused</span><span><i style="background:#fff;height:3px;vertical-align:3px"></i>7-day avg</span><span><i style="background:#3a3a3c"></i>no data</span></div>
         <div class="k-stats">
-          <div><b>${today ? hm(today.present_minutes!) : "–"}</b><span>today</span></div>
-          <div><b>${hm(avg)}</b><span>a day, last 7 days</span></div>
-          <div><b>${Math.round(total / 60)} h</b><span>in ${days.length} days</span></div></div>`
+          <div><b>${today && today.date === isoLocal(new Date()).slice(0, 10) ? hm(today.present_minutes!) : "–"}</b><span>today</span></div>
+          <div><b>${Math.round(total / 60)} h</b><span>in ${days.length} days</span></div>
+          <div><b>${hm(days.reduce((a, d) => a + (d.focused_minutes ?? 0), 0) / Math.max(1, days.length))}</b><span>focused a day</span></div></div>`
         : `<h1 class="k-big">${hub.at ? "No history yet" : "Loading…"}</h1><div class="k-note">Time at the desk appears here once the Mac has sent it to the Hub.</div>`}`;
     },
   };

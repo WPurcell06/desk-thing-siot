@@ -23,7 +23,7 @@ export interface When { kind: "none" | "date" | "evening" | "someday" | "context
 export interface Todo {
   id: string; title: string; notes: string; checklist: ChecklistItem[]; tags: string[]; when: When; deadline: string | null;
   status: "open" | "completed" | "cancelled"; order: number;
-  priority?: number | null; estimate_min?: number | null;      // Desk Thing task fields (0-3; minutes)
+  priority?: number | null; estimate_min?: number | null; source?: string; source_ref?: string | null; completed_at?: string | null;
 }
 export interface Desk { state: "present" | "away" | "unknown"; since: string; last_frame_at: string | null; distance_cm: number | null }
 export interface Group { key: "now" | "today" | "evening" | "at_desk" | string; title: string; items: Todo[] }

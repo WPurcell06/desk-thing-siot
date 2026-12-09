@@ -9,7 +9,7 @@ export interface Forecast {
 }
 export interface DeskDay { date: string; present_minutes: number | null; focused_minutes: number | null; source: string; sessions: number | null }
 export interface DeskSession {
-  start: string; end: string; minutes: number; focus_score: number | null; components: Record<string, number | null>;
+  start: string; end: string; minutes: number; focus_score: number | null; components: Record<string, number | null>; missing?: string[];
   tasks_completed: { title: string; completed_at: string; source?: string }[] | null;
 }
 export const hub = { forecast: null as Forecast | null, days: [] as DeskDay[], sessions: [] as DeskSession[], at: 0 };
