@@ -145,6 +145,40 @@ New tonight: the HR is a live **series** through the derived service (`hr_bpm`, 
 - Empty desk: the chip flag was set for 7.5 % of frames. The first absent frame came 7.8 s into the step, i.e. about 18 s after the "leave the room" prompt at the start of the 10 s get-ready. That is the time to walk out plus the firmware/chip absence hold.
 - Leave/return ×3: **no absence was detected in any 20 s leave window** (presence 100 % of frames in all three; median distance 85, 34 and 97 cm), so return latency can't be measured either (the flag never dropped). The analyser's "return detected after 0.1 s" only means presence was already set. With the dist ≤ 150 cm rule, one leave was detected, at 16.7 s. Combined with the empty step (absence about 18 s after the prompt), the leave windows were shorter than the absence hold. For a leave/return latency measurement, leave windows need to be ≥ 45 s. The tool's step durations are in `STEPS` in tools/radar_cal.py.
 
+### 5b. Distance correction and presence tuning, tested (9 Dec late; `eval/table6.py`, `table6.json`)
+
+No distance correction had been applied anywhere after run 2 (checked git in bench, bench-eval, gsd and the Pi's config). The one presence change was in the kiosk (bench `bead1fe`, 04:32): waking from away now needs 3 consecutive present polls at 2 s (≈ 6 s) instead of one. The hub's rule (present after 120 s within 180 cm) did not change.
+
+**Empty-desk false presence, replayed** (run 2's empty step, 55 s after a 5 s settle; block-bootstrap 95 % CI):
+
+| Logic | n | false presence |
+|---|---|---|
+| chip flag, per frame | 412 frames | 7.5 % [0, 18] |
+| old kiosk (single 2-s poll) | 28 polls | 7.1 % [0, 24]; 1 false wake |
+| new kiosk (3 polls in a row) | 28 polls | 0 % [0, 0]; 0 false wakes |
+| overnight 03:45–08:00, *assumed* empty (asleep): old / new | 7,650 polls | 4.2 % [3, 5] / 3.9 % [3, 5]; 12 / 12 false wakes |
+
+The overnight blips last longer than 6 s, so the debounce removes the short flickers but not those.
+
+**Linear correction** fitted on run 2's seated means: true = −48.41 + 1.2946 × raw.
+Run-2 cross-checks (MAE, cm): in-sample 1.3 / 5.8 / 5.1 at 50 / 80 / 120. Leave-one-distance-out 5.1 / 6.1 / 8.1 (at 50 and 120 cm this is extrapolation). Half split 2.0 / 5.6 / 8.6.
+
+**New-data test** (short run 23:29–23:32 UTC, `radar-cal-20261209-231618.jsonl`). Will sat at 70, 95 and 120 cm, by tape, during the steps labelled 50, 80 and 120. Each step was 45 s, scored after a 5 s settle with the run-2 coefficients fixed:
+
+| truth | n | raw bias / MAE | corrected bias | corrected MAE [95 % CI] | corrected SD |
+|---|---|---|---|---|---|
+| 70 cm | 311 | +8.0 / 8.0 | −17.4 | 17.4 [17.4, 17.4] | 0.0 |
+| 95 cm (whole step) | 395 | −10.7 / 27.0 | −34.2 | 36.8 [15.1, 70.5] | 43.4 |
+| 95 cm (after the first 15 s) | 263 | +12.2 / 12.3 | −4.6 | 8.4 [5.1, 14.8] | 9.7 |
+| 120 cm | 355 | +6.0 / 6.0 | −5.3 | 5.3 [5.3, 5.3] | 0.0 |
+| all three | 1061 | MAE 14.4 | −19.6 | 20.6 [10.7, 35.9] | |
+| all three (95 cm after 15 s) | 929 | MAE 8.5 | −9.2 | 10.2 [7.5, 13.2] | |
+
+- At 70 and 120 cm the radar output one constant value for the whole step (78 and 126 cm), so the SD is 0 and the CI collapses.
+- At 95 cm the radar locked onto something at 35 cm for the first ~15 s (the run was paused for 4 s within the step), then read 95–114 cm.
+- **The run-2 correction does not carry over to tonight.** The raw bias tonight (+8 at 70, +6 at 120) is much smaller than this morning's (+27 at 50 reading 77, +11 at 120). Applying the morning fit therefore over-corrects, and corrected MAE (10.2) is worse than raw (8.5).
+- The error is dominated by between-session offset, plus the radar's tendency to hold one value, not by a stable linear scale error. A fixed per-device correction is not supported by these data. Report the raw error with session-to-session spread instead, and keep the hub's ≤ 150–180 cm presence threshold, which tolerates errors of this size.
+
 ## 6. Breathing rate as a live series (`hub/derived.py`, Pi user service `desk-derived`)
 
 Placement: the Pi (the brief allowed this as a fallback). The NAS has no SSH, so a NAS service would need a Dockge deploy. It runs beside the recorder without touching it: it tails the recorder's raw hourly files, so there was no recorder restart and the XIAO was not reopened.

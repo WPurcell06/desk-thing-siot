@@ -68,7 +68,7 @@ def empty_replay(F, t0, t1):
 def seated(steps, F):
     out = {}
     for s in steps:
-        if s["kind"] == "hold" and s.get("truth_cm") in TRUTHS:
+        if s["kind"] == "hold" and s.get("truth_cm"):
             m = (F[:, 0] >= s["start"] + SETTLE_S) & (F[:, 0] < s["end"]) & (F[:, 2] > 0)
             out[s["truth_cm"]] = F[m, 2]
     return out
@@ -117,6 +117,7 @@ def main():
     ap.add_argument("--short", help="log of the post-correction short run")
     ap.add_argument("--overnight", default="2026-12-09T03:45:00+00:00,2026-12-09T08:00:00+00:00",
                     help="extra window assumed unoccupied (asleep); empty string to skip")
+    ap.add_argument("--truth-map", default="", help="relabel short-run truths, e.g. 50:70,80:95,120:120")
     ap.add_argument("--out", default=str(Path(__file__).parent / "table6.json"))
     a = ap.parse_args()
     from datetime import datetime
@@ -133,6 +134,10 @@ def main():
     out["distance_run2"], (fa, fb) = distance_eval(D)
     if a.short:
         _, s_steps, _ = load_log(a.short)
+        tm = {int(k): int(v) for k, v in (x.split(":") for x in a.truth_map.split(",") if x)}
+        for s in s_steps:
+            if s.get("truth_cm") in tm:
+                s["truth_cm"] = tm[s["truth_cm"]]
         sess = [json.loads(l) for l in open(a.short) if '"session_start"' in l]
         corr = (sess[-1].get("correction") if sess else None) or {"a": fa, "b": fb}
         SF = frames_from_mongo(min(s["start"] for s in s_steps), max(s["end"] for s in s_steps))
