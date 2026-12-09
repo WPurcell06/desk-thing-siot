@@ -6,7 +6,6 @@ import { RECORDER_BASE, usingMock } from "../dataapi";
 import { live } from "./live";
 
 const STEPS_PER_DEG = 1023 / 300;                         // SC09: 1024 steps over 300°
-const OFFSETS: Record<string, number> = { down: 0, forward: 270, hidden: -51 };   // from "down", in servo steps
 const SLOTS = ["down", "forward", "hidden"];
 const deg = (p: number) => (p / STEPS_PER_DEG).toFixed(0);
 
@@ -17,7 +16,7 @@ export function startAim(host: HTMLElement, onClose: () => void, flash: (t: stri
   let open = false, target = 512, frameT = 0, lastUrl = "", jogBusy = false, jogAgain = false, f = 0;
   const sv = (): Servo | null => live.snap?.servo ?? null;
   const clampT = (p: number) => Math.round(Math.max(sv()?.min_pos ?? 0, Math.min(sv()?.max_pos ?? 1023, p)));
-  const posOf = (n: string) => { const d = sv()?.presets?.down; return d == null ? null : clampT(d + OFFSETS[n]); };
+  const posOf = (n: string) => { const p = sv()?.presets?.[n]; return p == null ? null : clampT(p); };
   const BTNS = ["Snap test photo", ...SLOTS.map((s) => s[0].toUpperCase() + s.slice(1)), "Set as down", "Done"];
 
   async function prepare() {
@@ -36,7 +35,15 @@ export function startAim(host: HTMLElement, onClose: () => void, flash: (t: stri
   async function frame() {
     if (!open) return;
     if (!usingMock) {
-      try { const r = await rec("/api/cam/frame.jpg"); if (r.status === 200) { const u = URL.createObjectURL(await r.blob()); if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = u; (el.querySelector(".pv") as HTMLElement).style.backgroundImage = `url(${u})`; } } catch { /* recorder busy */ }
+      try {                                                   // decode off-screen first, then swap: no blank flashes between frames
+        const r = await rec("/api/cam/frame.jpg");
+        if (r.status === 200) {
+          const u = URL.createObjectURL(await r.blob()), img = new Image(); img.src = u; await img.decode();
+          const pv = el.querySelector(".pv") as HTMLElement | null;
+          if (pv) pv.style.backgroundImage = `url(${u})`;
+          if (lastUrl) setTimeout(((o) => () => URL.revokeObjectURL(o))(lastUrl), 1000); lastUrl = u;
+        }
+      } catch { /* recorder busy or a torn frame: keep the last good one */ }
     }
     frameT = window.setTimeout(frame, 300);
   }
@@ -55,8 +62,8 @@ export function startAim(host: HTMLElement, onClose: () => void, flash: (t: stri
     if (b === "Done") return close();
     if (b.startsWith("Snap")) return snap();
     if (b === "Set as down") {
-      const down = clampT(sv()?.present ? sv()!.pos : target);
-      for (const n of SLOTS) await servoCall("servo_preset", { name: n, pos: clampT(down + OFFSETS[n]) });
+      const down = clampT(sv()?.present ? sv()!.pos : target), old = sv()?.presets?.down ?? down;
+      for (const n of SLOTS) { const p = sv()?.presets?.[n]; if (p != null) await servoCall("servo_preset", { name: n, pos: clampT(p + down - old) }); }  // keep the others where they were relative to down
       return flash(`Down saved at ${deg(down)}°`);
     }
     const p = posOf(b.toLowerCase());
@@ -65,9 +72,9 @@ export function startAim(host: HTMLElement, onClose: () => void, flash: (t: stri
   }
   function render() {
     const s = sv();
-    el.innerHTML = `<div class="pv">${usingMock ? "<span>camera preview</span>" : ""}<i class="live">● LIVE</i></div>
+    el.innerHTML = `<div class="pv"${lastUrl ? ` style="background-image:url(${lastUrl})"` : ""}>${usingMock ? "<span>camera preview</span>" : ""}<i class="live">● LIVE</i></div>
       <div class="side"><div class="k-head" style="color:var(--k-amber)">Camera aim<i></i></div>
-        <div class="ang"><b>${s?.present ? deg(s.pos) : deg(target)}°</b><span>${s?.present ? (s.armed ? "servo on" : "servo off") : "servo not found"}</span></div>
+        <div class="ang"><b>${s?.present ? deg(s.pos) : deg(target)}°</b><span>${!s?.present ? "servo not found" : s.load > 300 && Math.abs(s.pos - target) > 8 ? "blocked, can't go further this way" : s.armed ? "servo on" : "servo off"}${live.snap?.servo && (live.snap.servo.volts ?? 5) < 4.5 ? " · low power" : ""}</span></div>
         <div class="k-note">Turn the dial to aim, 1° a click. Press to take a test photo. Hold to go back.</div>
         <div class="grid">${BTNS.map((b, i) => `<span class="k-btn${i === 0 ? " pri" : ""}${i === f ? " k-foc" : ""}${posOf(b.toLowerCase()) != null && s && Math.abs(s.pos - posOf(b.toLowerCase())!) <= 6 ? " on" : ""}" data-i="${i}">${b}</span>`).join("")}</div></div>`;
     el.querySelectorAll<HTMLElement>("[data-i]").forEach((x) => (x.onclick = () => { f = +x.dataset.i!; act(f); render(); }));

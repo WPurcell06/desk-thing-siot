@@ -461,6 +461,10 @@ pub fn spawn(cfg: ServoCfg) -> ServoHandle {
                                     slog(&format!("hold goal {g} pos {pos} err {err} -> cmd {cmd} (trim {trim}, try {tries})"));
                                 } else {
                                     slog(&format!("gave up goal {g} pos {pos} err {err} trim {trim} load {load}"));
+                                    // Blocked (end stop or a cable): hold where it actually is instead of pushing on. A stalled
+                                    // servo draws its stall current, browns out the Pi and glitches the camera.
+                                    bus.write(id, 0x2A, &[(pos >> 8) as u8, pos as u8, 0, 0, (gspeed >> 8) as u8, gspeed as u8]);
+                                    slog(&format!("blocked: holding at {pos}"));
                                     goal = None;
                                 }
                             }
