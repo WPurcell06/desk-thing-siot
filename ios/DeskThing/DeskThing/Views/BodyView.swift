@@ -45,7 +45,7 @@ struct BodyView: View {
                 EmptyNote(symbol: "lungs", text: "Breathing rate appears here once the desk sensor syncs.")
             } else {
                 if let b = model.vitals?.breath, b.accepted, let r = b.rateBpm {
-                    Readout(value: String(format: "%.1f", r), unit: "br/min", caption: "desk radar, quality \(Int((b.quality ?? 0) * 100))%")
+                    Readout(value: String(format: "%.1f", r), unit: "br/min", caption: "desk radar, quality \(String(format: "%.1f", b.quality ?? 0))")
                 } else {
                     Text("Settling… \(model.vitals?.breath?.reason?.replacingOccurrences(of: "_", with: " ") ?? "")")
                         .font(.subheadline).foregroundStyle(.secondary)
