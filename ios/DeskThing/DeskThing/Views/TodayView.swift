@@ -48,7 +48,7 @@ struct TodayView: View {
             if let r = model.forecast?.blockLength {
                 HStack(spacing: 8) {
                     Image(systemName: "timer").foregroundStyle(Theme.accent)
-                    (Text(model.forecast?.inBlock == true ? "This block likely " : "Next block likely ")
+                    (Text(model.inBlockNow ? "This block likely " : "Next block likely ")
                         + Text("\(Int(r.median)) min").bold()).font(.subheadline)
                     Text("(\(Int(r.lo))–\(Int(r.hi)))").font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -68,7 +68,7 @@ struct TodayView: View {
     // MARK: Desk + likelihood
 
     private var deskState: (String, String, Color) {
-        if model.forecast?.inBlock == true && model.now?.desk.state == "present" { return ("Working", "laptopcomputer", Theme.accent) }
+        if model.inBlockNow { return ("Working", "laptopcomputer", Theme.accent) }
         switch model.now?.desk.state {
         case "present": return ("Present", "person.fill", .green)
         case "away": return ("Away", "figure.walk", .secondary)
@@ -97,8 +97,8 @@ struct TodayView: View {
                 .gaugeStyle(.accessoryCircularCapacity).tint(Theme.accent)
                 Text("chance a focus block starts").font(.caption).foregroundStyle(.secondary)
             } else {
-                Text(model.forecast?.inBlock == true ? "In a block" : "—").font(.title3.weight(.semibold))
-                Text(model.forecast?.inBlock == true ? "asked again when this block ends" : "no forecast yet")
+                Text(model.inBlockNow ? "In a block" : "—").font(.title3.weight(.semibold))
+                Text(model.inBlockNow ? "asked again when this block ends" : "no forecast yet")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

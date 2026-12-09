@@ -14,6 +14,7 @@ Models (same as a3_focus.py, fitted on all 17 Nov - 5 Dec data instead of the tr
   analysis split is stored in the model file and printed by `train`. The range is the 10th-90th percentile of the
   per-tree predictions.
 Focus block = Mac auto_state "working" (minute mode, >= 6 rows) runs >= 15 min, gaps <= 2 min merged. Day = 04:00-04:00.
+Live (today) a working minute also needs desk-radar presence, so automation on the Mac with nobody at the desk is not a block.
 
 Hub address and token: HUB_URL (default http://nas.local:8787, the LAN; no Cloudflare headers needed) and
 ~/.config/gsd/tokens/mac-agent. The token is never printed.
@@ -160,10 +161,44 @@ def mac_minutes(since, now):
     return grid
 
 
+def radar_present_minutes(since, now):
+    """Minutes since `since` in which the desk radar saw someone (presence in >= 50% of frames, >= 400 frames).
+    Read-only aggregation in MongoDB. Returns a set of minute timestamps, or None if the radar can't be read."""
+    try:
+        import urllib.parse as up
+        import pymongo
+        env = {}
+        for line in open(os.path.join(REPO, "hub/deploy/.env.local")):
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.strip().split("=", 1)
+                env[k] = v.strip().strip('"').strip("'")
+        c = pymongo.MongoClient(f"mongodb://{up.quote_plus(env['MONGO_USER'])}:{up.quote_plus(env['MONGO_PASSWORD'])}"
+                                "@nas.local:27017/?authSource=admin", serverSelectionTimeoutMS=8000).deskhub.samples
+        a = datetime.fromtimestamp(since, timezone.utc).replace(tzinfo=None)
+        rows = c.aggregate([{"$match": {"ts": {"$gte": a}, "source": "radar"}},
+                            {"$group": {"_id": {"$dateTrunc": {"date": "$ts", "unit": "minute"}}, "n": {"$sum": 1},
+                                        "p": {"$avg": {"$cond": ["$value.presence", 1, 0]}}}}])
+        return {int(r["_id"].replace(tzinfo=timezone.utc).timestamp()) for r in rows if r["n"] >= 400 and r["p"] >= 0.5}
+    except Exception as e:
+        print("radar unavailable:", repr(e), file=sys.stderr, flush=True)
+        return None
+
+
 def compute(models, now=None):
     now = now or time.time()
     dl = deadlines()
     grid = mac_minutes(now - 8 * 86400, now)
+    # Today's minutes count as work only when the desk radar also saw someone. Mac activity alone can come from
+    # automation (agents, builds, caffeinate holding a display assertion) while nobody is at the desk.
+    # Earlier days keep the Mac-only definition the models were trained on (they only feed lag features).
+    day_start = now - ((local(now) - pd.Timedelta(hours=4)).hour * 3600 + local(now).minute * 60 + local(now).second)
+    present = radar_present_minutes(day_start, now)
+    if not grid.empty:
+        today_rows = grid.index >= day_start
+        if present is None:
+            grid.loc[today_rows, "working"] = False      # no radar: claim no block rather than a false one
+        else:
+            grid.loc[today_rows, "working"] = grid.loc[today_rows, "working"] & grid.index[today_rows].isin(present)
     if grid.empty or not grid.working.any():
         blocks = []
     else:

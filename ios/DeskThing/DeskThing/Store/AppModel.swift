@@ -4,6 +4,10 @@ import Observation
 /// Everything the screens show. Loads from the Hub, from HealthKit, or from sample data in demo mode.
 @MainActor @Observable
 final class AppModel {
+    /// A block counts as in progress only when the desk radar says someone is there:
+    /// Mac activity alone (agents, builds) must never show "In a block".
+    var inBlockNow: Bool { forecast?.inBlock == true && now?.desk.state == "present" }
+
     // connection
     var config: HubConfig? = Keychain.loadConfig()
     var demoMode: Bool = UserDefaults.standard.bool(forKey: "demoMode") {
