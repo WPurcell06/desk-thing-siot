@@ -91,7 +91,7 @@ body.dev,body.dev *{cursor:default}
 .k-strip span{position:relative;transition:color .25s}
 .k-strip span.on{color:#fff;font-weight:600}
 .k-strip span.on::after{content:"";position:absolute;left:50%;top:30px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:#fff}
-.k-tip{position:absolute;left:24px;top:666px;font:500 14px "Inter",sans-serif;color:var(--k-dim2);transition:opacity .6s}
+.k-tip{position:absolute;left:24px;top:666px;max-width:320px;white-space:nowrap;overflow:hidden;font:500 13px "Inter",sans-serif;color:var(--k-dim2);transition:opacity .6s}
 
 /* ---- control panel ---- */
 .k-scrim{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .35s;z-index:20}

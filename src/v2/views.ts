@@ -66,7 +66,7 @@ export function nowView(ctx: Ctx): View {
         const ev = upcomingEvents().find((e) => !e.all_day);
         const dl = [...todayTodos(), ...upcomingTodos()].filter((t) => t.deadline).sort((a, b) => dueAt(a) - dueAt(b))[0];
         el.innerHTML = `<div class="k-head" style="color:var(--k-blue)">Now</div><h1 class="k-big">${gsd.loadedAt ? "Nothing for the desk right now" : "Loading your day…"}</h1>
-          <div class="k-note">${ev ? `Next: ${esc(ev.title)} at ${hhmm(new Date(ev.start))}` : "Write a post-it and double-tap the desk to add one."}</div>
+          <div class="k-note">${ev ? `Next: ${esc(ev.title)}${new Date(ev.start).toDateString() === new Date().toDateString() ? "" : " tomorrow"} at ${hhmm(new Date(ev.start))}` : "Write a post-it and double-tap the desk to add one."}</div>
           ${dl ? `<div class="k-next"><span>Next deadline</span><b>${esc(dl.title)}</b><i>${esc(duePhrase(dl.deadline!))}${readOnly(dl) ? " · Canvas" : ""}</i></div>` : ""}`;
         return;
       }

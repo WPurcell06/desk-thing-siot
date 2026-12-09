@@ -18,7 +18,7 @@ root.id = "dt";
 document.body.append(root);
 root.innerHTML = `
   <div class="k-track"></div>
-  <div class="k-strip"></div><div class="k-tip">Turn or swipe to switch · Press to open · Hold or swipe down to go back</div>
+  <div class="k-strip"></div><div class="k-tip">Turn or swipe · press to open · hold to go back</div>
   <div class="k-clock"><b></b><span></span></div>
   <div class="k-scrim"></div>
   <div class="k-cap"></div>
@@ -216,7 +216,9 @@ function tick() {
 }
 function gsdNext(): string | null {
   const now = Date.now(), e = gsd.events.find((x) => !x.all_day && Date.parse(x.start) > now);
-  return e ? `Next: ${e.title} at ${hhmm(new Date(e.start))}` : null;
+  if (!e) return null;
+  const s = new Date(e.start), day = s.toDateString() === new Date().toDateString() ? "" : s.toDateString() === new Date(Date.now() + 864e5).toDateString() ? " tomorrow" : ` ${s.toLocaleDateString("en-GB", { weekday: "short" })}`;
+  return `Next: ${e.title}${day} at ${hhmm(s)}`;
 }
 let lastPower = live.power;
 onLive(() => {
