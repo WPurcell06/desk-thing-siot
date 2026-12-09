@@ -18,7 +18,9 @@ export const live = {
   recorderOk: false,
   power: "awake" as Power,
   snap: null as Snapshot | null,
-  breath: null as number | null,   // breaths/min, when the breathing series is available
+  breath: null as number | null,   // breaths/min from the last accepted window (hub/derived.py), null if none in 5 min
+  breathAt: 0,                     // ms time of that window
+  hr: null as number | null,       // live heart rate (Whoop broadcast via the Pi), null when stale
   last: {} as Record<string, { t: number; v: number }>,   // the recorder's latest value of every variable
 };
 
@@ -86,8 +88,6 @@ async function checkPresence() {
       const p = st.last?.presence, d = st.last?.dist_cm;
       live.radarOk = !!p && st.now - p.t < 10;
       if (live.radarOk) { here = p!.v > 0; live.dist = here && d ? Math.round(d.v) : null; }
-      const br = st.last?.breath_bpm ?? st.last?.breathing_rate ?? st.last?.resp_rate;
-      live.breath = br && st.now - br.t < 120 ? br.v : null;
     } catch { live.recorderOk = false; live.radarOk = false; }
     if (here === null) {                                   // recorder down: the app's own radar link, if it has one
       const r = live.snap?.xiao.radar;
@@ -107,7 +107,23 @@ async function checkPresence() {
   emit();
 }
 
+// Breathing + heart rate: the desk-derived service on the Pi (127.0.0.1:8766). Breathing counts only when the window was
+// accepted (calibrated MAE 1.7 /min); the last accepted value is kept for 5 min so it doesn't flicker while you type.
+const DERIVED = new URLSearchParams(location.search).get("derived") || "http://127.0.0.1:8766";
+async function checkDerived() {
+  if (usingMock) { live.breath = live.present ? 14.8 : null; live.breathAt = Date.now(); live.hr = live.present ? 72 : null; return; }
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 2500);
+  try {
+    const d = await (await fetch(DERIVED + "/api/derived/latest", { signal: c.signal })).json() as
+      { now: number; hr?: { t: number; bpm: number }; breath?: { t: number; rate_bpm: number; accepted: boolean } };
+    live.hr = d.hr && d.now - d.hr.t < 30 ? d.hr.bpm : null;
+    if (d.breath?.accepted) { live.breath = d.breath.rate_bpm; live.breathAt = d.breath.t * 1000; }
+  } catch { live.hr = null; } finally { clearTimeout(t); }
+  if (live.breath != null && Date.now() - live.breathAt > 5 * 60000) live.breath = null;
+}
+
 export function startLive() {
+  every(checkDerived, 10000);
   subscribe((s) => { live.snap = s; });
   setInterval(checkPresence, 2000);
   checkPresence();

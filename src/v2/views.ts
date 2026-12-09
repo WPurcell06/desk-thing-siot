@@ -88,16 +88,16 @@ export function bodyView(): View {
   return {
     id: "body", label: "Body", colour: "var(--k-cyan)", el,
     render() {
-      const b = live.breath, lux = live.last.lux?.v;
+      const b = live.breath, age = b == null ? 0 : mins(Date.now() - live.breathAt);
       const note = b == null ? (live.present ? "Sit still for a minute and the radar measures your breathing." : "Measured by the radar while you sit at the desk.")
-        : b < 12 ? "Slow and steady." : b > 20 ? "Quick. Maybe stand up and stretch for a minute." : "Steady.";
+        : `${b < 12 ? "Slow and steady." : b > 20 ? "Quick. Maybe stand up and stretch for a minute." : "Steady."} ${age < 1 ? "Measured just now." : `Measured ${age} min ago.`}`;
       el.innerHTML = `<div class="k-head" style="color:var(--k-cyan)">Body<i>radar · live while you sit still</i></div>
         <div class="k-bnum"><b>${b == null ? "–" : b.toFixed(1)}</b><span>breaths / min</span></div>${wave(b)}
         <div class="k-note">${note}</div>
         <div class="k-stats">
+          <div><b>${live.hr != null ? Math.round(live.hr) : "–"}</b><span>heart rate · Whoop</span></div>
           <div><b>${live.dist != null ? `${live.dist} cm` : "–"}</b><span>from the radar</span></div>
-          <div><b>${live.present ? ago(Date.now() - live.since) : "–"}</b><span>at the desk</span></div>
-          <div><b>${lux != null ? Math.round(lux) : "–"}</b><span>lux on the desk</span></div></div>`;
+          <div><b>${live.present ? ago(Date.now() - live.since) : "–"}</b><span>at the desk</span></div></div>`;
     },
   };
 }
