@@ -35,6 +35,8 @@ export function draft(o: Out): Draft | null {
   const due = open.map((i) => i.due_iso).find(Boolean) ?? o.for_date ?? null;
   return { title: clean(top.text), checklist, due: due ? due.slice(0, 10) : null, project: top.project ?? open.find((i) => i.project)?.project ?? null };
 }
+/** 64-bit FNV-1a of a string as hex: the same writing always gives the same key, whichever photo it came from. */
+function fnv(str: string) { let h = 0xcbf29ce484222325n; for (const c of new TextEncoder().encode(str)) h = BigInt.asUintN(64, (h ^ BigInt(c)) * 0x100000001b3n); return h.toString(16).padStart(16, "0"); }
 const shortDate = (iso: string) => { const d = new Date(iso + "T12:00:00"); return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }); };
 
 export interface PostitUI {
@@ -151,7 +153,7 @@ export function startPostits(host: HTMLElement, ui: PostitUI) {
     for (const t of list) {
       const id = await createTodo({
         title: t.title, deadline: t.due, tags: ["post-it"], ...(t.priority === "high" ? { priority: 2 } : {}),
-        source: "postit", source_ref: `postit:${t.srcId ?? read.file.replace(/-postit\.jpg$|\.jpg$/, "")}`,   // Hub de-dupes on (source, source_ref)
+        source: "postit", source_ref: `postit:${t.srcId ?? "tx-" + fnv(cur0key)}`,   // Hub de-dupes on (source, source_ref)
         notes: `From a post-it (${read.file}).${t.time ? ` At ${t.time}.` : ""}${t.project ? ` ${t.project}.` : ""}${i === 1 ? " Check the wording." : ""}`,
         checklist: t.checklist.map((title) => ({ id: crypto.randomUUID?.() ?? String(Math.random()), title, done: false })),
         // Today only if it's due today or earlier; a later due date stays unscheduled (the deadline puts it in Upcoming); undated -> Someday
