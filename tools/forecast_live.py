@@ -2,9 +2,9 @@
 Mac activity log, rebuild today's focus blocks with the same rule as the analysis, predict, and PUT the
 result to the Hub (PUT /api/forecast, agent-scope token). The Hub serves it to the phone at GET /api/forecast.
 
-    cd analysis && .venv/bin/python tools/forecast_live.py train          # fit on explore/out/*.parquet -> models/out/forecast_models.joblib
-    cd analysis && .venv/bin/python tools/forecast_live.py once --dry-run # compute and print, send nothing
-    cd analysis && .venv/bin/python tools/forecast_live.py loop           # every 5 min, PUT to the Hub
+    DESK_REPO=~/dev/bench ~/dev/bench/analysis/.venv/bin/python ~/dev/bench-ios/tools/forecast_live.py train          # fit on explore/out/*.parquet -> models/out/forecast_models.joblib
+    DESK_REPO=~/dev/bench ~/dev/bench/analysis/.venv/bin/python ~/dev/bench-ios/tools/forecast_live.py once --dry-run # compute and print, send nothing
+    DESK_REPO=~/dev/bench ~/dev/bench/analysis/.venv/bin/python ~/dev/bench-ios/tools/forecast_live.py loop           # every 5 min, PUT to the Hub
 
 Models (same as a3_focus.py, fitted on all 17 Nov - 5 Dec data instead of the train split):
 - hazard: RandomForestClassifier(500, min_samples_leaf=10) on hour, dow, since_last_h, worked_today, dtd;
