@@ -85,22 +85,28 @@ struct Vitals: Codable, Equatable {
 struct BreathSeries: Codable, Equatable { var points: [BreathReading] }
 struct HRSeries: Codable, Equatable { var points: [HRReading] }
 
-// MARK: Forecast (optional GET /api/forecast; not on the Hub yet, so a 404 just hides the numbers)
+// MARK: Forecast (GET /api/forecast; A3 random forests run on the Mac, pushed to the Hub every 5 min)
 
 struct Forecast: Codable, Equatable {
-    struct Range: Codable, Equatable { var median: Double; var lo: Double; var hi: Double }
-    var blockStartP15: Double?            // RF hazard: P(a focus block starts in the next 15 min)
-    var blockLengthMin: Range?            // RF block-length estimate for the current/next block
+    struct Range: Codable, Equatable {
+        var median: Double; var lo: Double; var hi: Double
+        enum CodingKeys: String, CodingKey { case median = "median_min", lo = "lo_min", hi = "hi_min" }
+    }
+    var available: Bool?
+    var stale: Bool?
+    var computedAt: Date?
+    var hazard15m: Double?               // P(a focus block starts in the next 15 min); null while in a block
+    var blockLength: Range?              // current block, or one starting now
     var deepWorkMinutesToday: Int?
     var inBlock: Bool?
-    var deadlines: [Deadline]?
 
     enum CodingKeys: String, CodingKey {
-        case blockStartP15 = "block_start_p15"
-        case blockLengthMin = "block_length_min"
+        case available, stale
+        case computedAt = "computed_at"
+        case hazard15m = "hazard_15m"
+        case blockLength = "block_length"
         case deepWorkMinutesToday = "deep_work_minutes_today"
         case inBlock = "in_block"
-        case deadlines
     }
 }
 

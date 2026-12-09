@@ -10,9 +10,8 @@ extension AppModel {
             now: [Todo(id: "t1", title: "Write the Software section of the report", notes: nil, tags: ["SIOT"],
                        deadline: nil, source: "things", when: When(kind: "context", date: nil))],
             lamp: Lamp(on: true, brightness: 70, available: true))
-        forecast = Forecast(blockStartP15: 0.34,
-                            blockLengthMin: .init(median: 40, lo: 25, hi: 62),
-                            deepWorkMinutesToday: 135, inBlock: true, deadlines: nil)
+        forecast = Forecast(available: true, stale: false, computedAt: n, hazard15m: 0.34,
+                            blockLength: .init(median: 40, lo: 25, hi: 62), deepWorkMinutesToday: 135, inBlock: false)
         forecastMissing = false
         deadlines = [
             Deadline(title: "SIOT coursework report", due: mins(60 * 20), course: "SIOT"),

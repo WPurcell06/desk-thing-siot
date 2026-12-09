@@ -57,14 +57,13 @@ final class AppModel {
             todayError = error.localizedDescription
         }
         do {
-            forecast = try await c.forecast()
-            forecastMissing = false
-        } catch let e as HubError where e.isNotFound {
-            forecast = nil; forecastMissing = true
+            let f = try await c.forecast()
+            forecast = f
+            forecastMissing = f.available != true
         } catch {
-            forecastMissing = true
+            forecast = nil; forecastMissing = true    // 404 (older Hub) or offline
         }
-        var found: [Deadline] = forecast?.deadlines ?? []
+        var found: [Deadline] = []
         let today = Calendar.current.startOfDay(for: Date())
         for view in ["today", "upcoming"] {
             if let groups = try? await c.todos(view: view).groups {

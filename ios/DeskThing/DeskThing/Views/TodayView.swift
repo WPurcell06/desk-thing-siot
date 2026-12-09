@@ -42,20 +42,21 @@ struct TodayView: View {
         Card(title: "Now", symbol: "scope", trailing: nowTask?.source.map { "from \(sourceName($0))" }) {
             if let t = nowTask {
                 Text(t.title).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                if let r = model.forecast?.blockLengthMin {
-                    HStack(spacing: 8) {
-                        Image(systemName: "timer").foregroundStyle(Theme.accent)
-                        Text("Block likely **\(Int(r.median)) min**").font(.subheadline)
-                        Text("(\(Int(r.lo))–\(Int(r.hi)))").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    BlockRangeBar(range: r).frame(height: 10)
-                    Text("Random-forest estimate of this block's length, with its likely range.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else if model.forecastMissing {
-                    Text("Block-length forecast isn't on the Hub yet.").font(.caption).foregroundStyle(.secondary)
-                }
             } else {
-                EmptyNote(symbol: "checkmark.circle", text: "Nothing in Now. Tasks tagged for the desk show up here when you sit down.")
+                EmptyNote(symbol: "checkmark.circle", text: "Nothing in Now. Add a task, or tag one for the desk, and it shows up here.")
+            }
+            if let r = model.forecast?.blockLength {
+                HStack(spacing: 8) {
+                    Image(systemName: "timer").foregroundStyle(Theme.accent)
+                    (Text(model.forecast?.inBlock == true ? "This block likely " : "Next block likely ")
+                        + Text("\(Int(r.median)) min").bold()).font(.subheadline)
+                    Text("(\(Int(r.lo))–\(Int(r.hi)))").font(.subheadline).foregroundStyle(.secondary)
+                }
+                BlockRangeBar(range: r).frame(height: 10)
+                Text("Random-forest estimate of the block's length, with its likely range.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if model.forecastMissing {
+                Text("No block-length forecast yet.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -89,15 +90,16 @@ struct TodayView: View {
 
     private var likelihoodCard: some View {
         Card(title: "Next 15 min", symbol: "chart.line.uptrend.xyaxis") {
-            if let p = model.forecast?.blockStartP15 {
+            if let p = model.forecast?.hazard15m {
                 Gauge(value: p) { EmptyView() } currentValueLabel: {
                     Text("\(Int((p * 100).rounded()))%").font(.headline.monospacedDigit())
                 }
                 .gaugeStyle(.accessoryCircularCapacity).tint(Theme.accent)
                 Text("chance a focus block starts").font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("—").font(.title3.weight(.semibold))
-                Text("hazard model not on the Hub yet").font(.caption).foregroundStyle(.secondary)
+                Text(model.forecast?.inBlock == true ? "In a block" : "—").font(.title3.weight(.semibold))
+                Text(model.forecast?.inBlock == true ? "asked again when this block ends" : "no forecast yet")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
