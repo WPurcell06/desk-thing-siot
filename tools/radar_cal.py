@@ -152,13 +152,13 @@ button:disabled{opacity:.35;cursor:default}button.sec{background:#30363d}#steps{
  <div id="phase">Ready</div><div id="title">Radar calibration · about 8 minutes</div><div id="count"></div>
  <div id="bar"><div id="fill"></div></div>
  <div id="live"><div><span>dist_cm</span><b id="dist">–</b></div><div><span>presence</span><b id="pres">–</b></div><div><span>move / still energy</span><b id="en">–</b></div><div><span>data age</span><b id="age">–</b></div></div>
- <div style="margin-top:28px"><button id="go">Start</button><button id="pause" class="sec" disabled>Pause</button><button id="abort" class="sec" disabled>Abort</button></div>
+ <div style="margin-top:28px"><button id="go">Start</button><button id="pause" class="sec" disabled>Pause</button><button id="abort" class="sec" disabled>Abort</button><button id="mute" class="sec">Sound: on</button></div>
  <div id="steps"></div>
 </main>
 <script>
 let STEPS=[],PREP=10,i=-1,paused=false,timer=null,aborted=false;
 const $=id=>document.getElementById(id);
-const MUTE=new URLSearchParams(location.search).has('mute');
+let MUTE=new URLSearchParams(location.search).has('mute');
 const say=t=>{if(MUTE)return;try{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}catch(e){}};
 const beep=(f=880,d=.15)=>{if(MUTE)return;try{const a=new AudioContext(),o=a.createOscillator();o.frequency.value=f;o.connect(a.destination);o.start();o.stop(a.currentTime+d)}catch(e){}};
 async function post(ev,extra={}){const r=await fetch('/event',{method:'POST',body:JSON.stringify(Object.assign({event:ev},extra))});return r.json()}
@@ -175,6 +175,8 @@ async function next(){i++;drawSteps();if(i>=STEPS.length){$('phase').textContent
   await post(s.kind=='hold'?'step_start':'prompt',{step:s.id,kind:s.kind,truth_cm:s.truth_cm,present:s.present,secs:s.secs});
   countdown(s.secs,'run',async()=>{await post('step_end',{step:s.id});next()})};
  if(prep){$('phase').textContent=`Step ${i+1}/${STEPS.length} · get ready`;$('title').textContent=s.title;say('Next: '+s.title);await post('prep_start',{step:s.id});countdown(prep,'prep',run)}else run()}
+const showMute=()=>{$('mute').textContent=MUTE?'Sound: off (muted)':'Sound: on'};showMute();
+$('mute').onclick=()=>{MUTE=!MUTE;if(MUTE)try{speechSynthesis.cancel()}catch(e){};showMute();post(MUTE?'mute':'unmute')};
 $('go').onclick=async()=>{$('go').disabled=true;$('pause').disabled=false;$('abort').disabled=false;await post('run_start');next()};
 $('pause').onclick=async()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause';await post(paused?'pause':'resume',{step:STEPS[i]&&STEPS[i].id})};
 $('abort').onclick=async()=>{aborted=true;clearTimeout(timer);await post('abort',{step:STEPS[i]&&STEPS[i].id});$('phase').textContent='Aborted';$('count').textContent=''};
