@@ -6,7 +6,7 @@
 import "./v2.css";
 import { onEncoder, isTauri } from "../api";
 import { onChange as onGsd, state as gsd, hhmm } from "../gsd";
-import { live, onLive, startLive, poke, mins } from "./live";
+import { live, onLive, startLive, poke, mins, sleepNow } from "./live";
 import { I, GREEN, AMBER, RED, GREY } from "./icons";
 import { View, Ctx, nowView, bodyView, todosView, comingView, lampView, lamp, lampToggle, syncLamp } from "./views";
 import { startPostits } from "./postit";
@@ -199,7 +199,6 @@ for (const g of ["gesturestart", "gesturechange", "gestureend", "contextmenu", "
 if (!isTauri) document.body.classList.add("dev");
 
 // ------------------------------------------------------------------ presence, power, clock
-function sleepNow() { live.lastSeen = Date.now() - 121000; }   // the presence loop turns the backlight off within 2 s
 function tick() {
   const d = new Date();
   $(".k-clock b").textContent = hhmm(d);
