@@ -56,6 +56,7 @@ class State:
         self.api = None               # recorder API base (through the tunnel) once the first sync has worked
         self.kick = threading.Event() # wakes the syncer straight after a snap
         self.failed = {}              # (file, arm) -> time of the last failed read: retried after RETRY_S, not in a loop
+        self.pushed = {r.get("file") for r in read_jsonl(RESULTS)}   # reads already shown (or too old) for the kiosk
 
     # ---- data
     def photos(self):
@@ -124,10 +125,23 @@ class State:
                     time.sleep(2)
                 else:
                     self.failed.pop((name, arm), None)
+                    self.push_to_kiosk(r)
             finally:
                 self.busy = None
                 with self.lock:
                     self.queued.discard((name, arm))
+
+    def push_to_kiosk(self, r):
+        """First good read of a new photo goes to the recorder on the Pi, where the kiosk picks it up (GET /api/postit/reads)."""
+        if r["file"] in self.pushed or not self.api:
+            return
+        self.pushed.add(r["file"])
+        body = json.dumps({k: r.get(k) for k in ("file", "out", "seconds", "model", "arm", "meta", "at")}).encode()
+        try:
+            req = urllib.request.Request(self.api + "/api/postit/read", body, {"Content-Type": "application/json"}, method="POST")
+            urllib.request.urlopen(req, timeout=5).read()
+        except Exception as e:  # noqa: BLE001  (old recorder without the endpoint, tunnel down): the kiosk just won't show it
+            print("kiosk push failed for %s: %s" % (r["file"], e), flush=True)
 
     # ---- sync from the Pi
     def syncer(self):

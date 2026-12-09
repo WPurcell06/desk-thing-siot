@@ -258,6 +258,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(404, {"error": "no such snapshot"})
                 with open(p, "rb") as fh:
                     return self._send_jpeg(fh.read())
+            if u.path == "/api/postit/reads":
+                # post-it reads pushed by the reader (postits/dashboard.py) for the kiosk; seq-ordered, newest last
+                since = int(q.get("since", ["0"])[0] or 0)
+                with srv.reads_lock:
+                    return self._send(200, {"seq": srv.reads_seq, "reads": [r for r in srv.reads if r["seq"] > since]})
             if u.path == "/api/series":
                 names = [n for n in (q.get("vars", [""])[0]).split(",") if n in CATALOGUE][:12]
                 seconds = int(float(q.get("seconds", ["300"])[0]))
@@ -271,6 +276,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             u = urlparse(self.path)
             q = parse_qs(u.query)
+            srv = self.server
+            if u.path == "/api/postit/read":
+                n = int(self.headers.get("Content-Length") or 0)
+                if n <= 0 or n > 64000:
+                    return self._send(400, {"error": "body must be 1..64000 bytes of JSON"})
+                body = json.loads(self.rfile.read(n))
+                with srv.reads_lock:
+                    srv.reads_seq += 1
+                    body["seq"], body["received"] = srv.reads_seq, time.time()
+                    srv.reads.append(body)
+                    del srv.reads[:-20]
+                return self._send(200, {"ok": True, "seq": srv.reads_seq})
             cam = self.server.camera
             if cam is None:
                 return self._send(503, {"error": "no camera in this recorder"})
@@ -303,6 +320,7 @@ class Server(ThreadingHTTPServer):
     def __init__(self, addr, agg, status_fn=None, camera=None):
         super().__init__(addr, Handler)
         self.agg, self.status_fn, self.camera = agg, status_fn, camera
+        self.reads, self.reads_seq, self.reads_lock = [], 0, threading.Lock()   # post-it reads for the kiosk (memory only)
 
 
 def start(agg, status_fn=None, bind="127.0.0.1", port=8765, camera=None):

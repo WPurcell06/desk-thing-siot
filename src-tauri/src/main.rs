@@ -133,6 +133,7 @@ fn main() {
                     let _ = match ev {
                         encoder::Ev::Turn(n) => eh.emit("bench://encoder", serde_json::json!({ "turn": n })),
                         encoder::Ev::Press => eh.emit("bench://encoder", serde_json::json!({ "press": true })),
+                        encoder::Ev::Release => eh.emit("bench://encoder", serde_json::json!({ "release": true })),
                     };
                 }
             });

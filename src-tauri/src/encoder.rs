@@ -25,7 +25,7 @@ fn pb() -> u32 { 6 }
 fn psw() -> u32 { 13 }
 
 #[derive(Clone, Copy, Debug)]
-pub enum Ev { Turn(i32), Press }
+pub enum Ev { Turn(i32), Press, Release }
 
 /// Quadrature step: +1 for A leading B (00 -> 10 -> 11 -> 01 -> 00), -1 the other way, 0 for no change or a skipped state.
 pub fn quad(prev: u8, new: u8) -> i32 {
@@ -67,7 +67,7 @@ fn run(cfg: &EncoderCfg, tx: &Sender<Ev>) -> Result<(), String> {
         let sw = read(cfg.sw)?;                           // switch to GND: 0 = pressed
         if sw != sw_prev && sw_t.elapsed() > Duration::from_millis(20) {
             sw_t = Instant::now();
-            if sw == 0 && tx.send(Ev::Press).is_err() { return Ok(()); }
+            if tx.send(if sw == 0 { Ev::Press } else { Ev::Release }).is_err() { return Ok(()); }   // release lets the UI tell a hold from a click
             sw_prev = sw;
         }
     }
