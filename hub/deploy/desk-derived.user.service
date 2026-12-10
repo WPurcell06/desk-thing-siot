@@ -1,0 +1,14 @@
+[Unit]
+Description=Desk Hub derived series (breathing rate from radar, Whoop HR) on 127.0.0.1:8766
+After=desk-recorder.service
+
+[Service]
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=%h/.config/desk-recorder.env
+ExecStart=%h/recorder-venv/bin/python %h/derived/derived.py --run-id ${RUN_ID} --mqtt-host nas.local
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,324 @@
+{
+ "95_full": {
+  "mean": {
+   "morning_reading": {
+    "50": 77.0,
+    "80": 97.63084112149532,
+    "120": 130.7162471395881
+   },
+   "tonight_reading": {
+    "70": 78.0,
+    "95": 84.34177215189874,
+    "120": 126.0
+   },
+   "existing_fit_on_tonight": {
+    "70": {
+     "raw_err": 8.0,
+     "corr_err": -17.4
+    },
+    "95": {
+     "raw_err": -10.7,
+     "corr_err": -34.2
+    },
+    "120": {
+     "raw_err": 6.0,
+     "corr_err": -5.3
+    }
+   },
+   "leave_one_run_out": {
+    "fit_morning_test_tonight": {
+     "raw_mae": 8.2,
+     "linear_mae": 16.8,
+     "linear": [
+      -38.0,
+      1.209
+     ],
+     "offset_mae": 13.1,
+     "offset": -14.2
+    },
+    "fit_tonight_test_morning": {
+     "raw_mae": 14.2,
+     "linear_mae": 10.9,
+     "linear": [
+      10.2,
+      0.882
+     ],
+     "offset_mae": 13.1,
+     "offset": -1.1
+    }
+   },
+   "combined_offset": -6.3,
+   "combined_linear": [
+    0.9,
+    8.431
+   ]
+  },
+  "median": {
+   "morning_reading": {
+    "50": 77.0,
+    "80": 95.0,
+    "120": 127.0
+   },
+   "tonight_reading": {
+    "70": 78.0,
+    "95": 104.0,
+    "120": 126.0
+   },
+   "existing_fit_on_tonight": {
+    "70": {
+     "raw_err": 8.0,
+     "corr_err": -17.4
+    },
+    "95": {
+     "raw_err": 9.0,
+     "corr_err": -8.8
+    },
+    "120": {
+     "raw_err": 6.0,
+     "corr_err": -5.3
+    }
+   },
+   "leave_one_run_out": {
+    "fit_morning_test_tonight": {
+     "raw_mae": 7.7,
+     "linear_mae": 5.4,
+     "linear": [
+      -38.8,
+      1.25
+     ],
+     "offset_mae": 3.3,
+     "offset": -11.0
+    },
+    "fit_tonight_test_morning": {
+     "raw_mae": 11.0,
+     "linear_mae": 3.7,
+     "linear": [
+      -11.7,
+      1.039
+     ],
+     "offset_mae": 4.0,
+     "offset": -7.7
+    }
+   },
+   "combined_offset": -9.0,
+   "combined_linear": [
+    1.1,
+    -17.48
+   ]
+  },
+  "mode": {
+   "morning_reading": {
+    "50": 77.0,
+    "80": 94.0,
+    "120": 127.0
+   },
+   "tonight_reading": {
+    "70": 78.0,
+    "95": 35.0,
+    "120": 126.0
+   },
+   "existing_fit_on_tonight": {
+    "70": {
+     "raw_err": 8.0,
+     "corr_err": -17.4
+    },
+    "95": {
+     "raw_err": -60.0,
+     "corr_err": -98.1
+    },
+    "120": {
+     "raw_err": 6.0,
+     "corr_err": -5.3
+    }
+   },
+   "leave_one_run_out": {
+    "fit_morning_test_tonight": {
+     "raw_mae": 24.7,
+     "linear_mae": 32.4,
+     "linear": [
+      -33.9,
+      1.212
+     ],
+     "offset_mae": 25.8,
+     "offset": -10.5
+    },
+    "fit_tonight_test_morning": {
+     "raw_mae": 10.5,
+     "linear_mae": 15.2,
+     "linear": [
+      71.9,
+      0.29
+     ],
+     "offset_mae": 25.8,
+     "offset": 15.3
+    }
+   },
+   "combined_offset": 5.0,
+   "combined_linear": [
+    0.4,
+    64.729
+   ]
+  }
+ },
+ "95_after15s": {
+  "mean": {
+   "morning_reading": {
+    "50": 77.0,
+    "80": 97.63084112149532,
+    "120": 130.7162471395881
+   },
+   "tonight_reading": {
+    "70": 78.0,
+    "95": 96.5673076923077,
+    "120": 126.0
+   },
+   "existing_fit_on_tonight": {
+    "70": {
+     "raw_err": 8.0,
+     "corr_err": -17.4
+    },
+    "95": {
+     "raw_err": 1.6,
+     "corr_err": -18.4
+    },
+    "120": {
+     "raw_err": 6.0,
+     "corr_err": -5.3
+    }
+   },
+   "leave_one_run_out": {
+    "fit_morning_test_tonight": {
+     "raw_mae": 5.2,
+     "linear_mae": 11.9,
+     "linear": [
+      -38.0,
+      1.209
+     ],
+     "offset_mae": 9.0,
+     "offset": -14.2
+    },
+    "fit_tonight_test_morning": {
+     "raw_mae": 14.2,
+     "linear_mae": 9.3,
+     "linear": [
+      -7.6,
+      1.024
+     ],
+     "offset_mae": 9.0,
+     "offset": -5.2
+    }
+   },
+   "combined_offset": -8.8,
+   "combined_linear": [
+    1.0,
+    -8.346
+   ]
+  },
+  "median": {
+   "morning_reading": {
+    "50": 77.0,
+    "80": 95.0,
+    "120": 127.0
+   },
+   "tonight_reading": {
+    "70": 78.0,
+    "95": 105.0,
+    "120": 126.0
+   },
+   "existing_fit_on_tonight": {
+    "70": {
+     "raw_err": 8.0,
+     "corr_err": -17.4
+    },
+    "95": {
+     "raw_err": 10.0,
+     "corr_err": -7.5
+    },
+    "120": {
+     "raw_err": 6.0,
+     "corr_err": -5.3
+    }
+   },
+   "leave_one_run_out": {
+    "fit_morning_test_tonight": {
+     "raw_mae": 8.0,
+     "linear_mae": 5.0,
+     "linear": [
+      -38.8,
+      1.25
+     ],
+     "offset_mae": 3.0,
+     "offset": -11.0
+    },
+    "fit_tonight_test_morning": {
+     "raw_mae": 11.0,
+     "linear_mae": 3.4,
+     "linear": [
+      -11.7,
+      1.036
+     ],
+     "offset_mae": 4.0,
+     "offset": -8.0
+    }
+   },
+   "combined_offset": -9.2,
+   "combined_linear": [
+    1.1,
+    -17.785
+   ]
+  },
+  "mode": {
+   "morning_reading": {
+    "50": 77.0,
+    "80": 94.0,
+    "120": 127.0
+   },
+   "tonight_reading": {
+    "70": 78.0,
+    "95": 114.0,
+    "120": 126.0
+   },
+   "existing_fit_on_tonight": {
+    "70": {
+     "raw_err": 8.0,
+     "corr_err": -17.4
+    },
+    "95": {
+     "raw_err": 19.0,
+     "corr_err": 4.2
+    },
+    "120": {
+     "raw_err": 6.0,
+     "corr_err": -5.3
+    }
+   },
+   "leave_one_run_out": {
+    "fit_morning_test_tonight": {
+     "raw_mae": 11.0,
+     "linear_mae": 6.6,
+     "linear": [
+      -33.9,
+      1.212
+     ],
+     "offset_mae": 5.2,
+     "offset": -10.5
+    },
+    "fit_tonight_test_morning": {
+     "raw_mae": 10.5,
+     "linear_mae": 4.1,
+     "linear": [
+      -6.9,
+      0.962
+     ],
+     "offset_mae": 3.5,
+     "offset": -11.0
+    }
+   },
+   "combined_offset": -10.8,
+   "combined_linear": [
+    1.0,
+    -14.965
+   ]
+  }
+ }
+}
