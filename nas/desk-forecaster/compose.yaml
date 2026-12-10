@@ -1,0 +1,29 @@
+# Desk forecaster (Dockge stack "desk-forecaster"). Source: ~/dev/bench-ios/nas/desk-forecaster on the Mac; this folder is a copy.
+# Every 5 min: the A3 forecast + deep-work split -> PUT /api/forecast. Every hour: desk history and sessions -> Hub.
+# Reads MongoDB (deskhub.samples: radar + the Mac logger's activity) read-only; secrets in .env here, never in git.
+services:
+  desk-forecaster:
+    build: .
+    image: desk-forecaster:local
+    pull_policy: build    # Edit -> Deploy rebuilds from this folder
+    container_name: desk-forecaster
+    restart: unless-stopped
+    network_mode: host    # MongoDB on localhost:27017, the Hub on localhost:8787, like the gsd stack
+    env_file: .env
+    environment:
+      MAC_SOURCE: mongo
+      FORECAST_HOST: nas
+      HUB_URL: http://127.0.0.1:8787
+      MODEL_PATH: /seed/forecast_models.joblib
+      DEADLINES_CSV: /seed/canvas_deadlines.csv
+      DESK_GRID: /seed/grid_1min.parquet
+      DESK_CACHE: /data/cache
+      DESK_OUT: /data/out
+    volumes:
+      - ./data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+networks: {}

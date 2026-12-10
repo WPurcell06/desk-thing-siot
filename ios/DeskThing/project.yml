@@ -1,0 +1,92 @@
+name: DeskThing
+options:
+  bundleIdPrefix: uk.wpurcell
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: en-GB
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  DeskThing:
+    type: application
+    platform: iOS
+    sources:
+      - DeskThing
+    entitlements:
+      path: DeskThing/DeskThing.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+    info:
+      path: DeskThing/Info.plist
+      properties:
+        CFBundleDisplayName: Desk Thing
+        CFBundleURLTypes:
+          - CFBundleURLName: uk.wpurcell.deskthing
+            CFBundleURLSchemes: [deskthing]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSHealthShareUsageDescription: Desk Thing reads your heart rate, HRV, resting heart rate, breathing rate, sleep and steps to chart them, and sends them to your own Desk Hub when you tap Sync health now.
+        NSHealthUpdateUsageDescription: Desk Thing does not write to Health.
+        NSCalendarsFullAccessUsageDescription: Desk Thing shows your calendar next to your tasks and deadlines, and sends today's and this week's event titles and times to your own Desk Hub for the desk display.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - uk.wpurcell.deskthing.calendar
+        NSLocalNetworkUsageDescription: Desk Thing talks to your Desk Hub on your home network.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: uk.wpurcell.deskthing
+        PRODUCT_NAME: DeskThing
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        # Same team as the GSD app (APPTRAK LTD); change it in Signing & Capabilities if you want another.
+        DEVELOPMENT_TEAM: W56LF758WF
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"   # the seed script reads ~/.config/gsd
+    postCompileScripts:
+      - name: Seed Hub credentials (Debug iPhone builds only)
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+        script: |
+          # Copies the Hub address, the iphone (app-scope) token and the Cloudflare Access service token from
+          # ~/.config/gsd into the app as hub-seed.plist, so a fresh install needs no typing. Same files as the
+          # GSD app. Debug builds for a real iPhone only; simulator and Release builds never get it. Never printed.
+          OUT="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/hub-seed.plist"
+          rm -f "$OUT"
+          [ "$CONFIGURATION" = "Debug" ] && [ "$PLATFORM_NAME" = "iphoneos" ] || exit 0
+          CFG="$HOME/.config/gsd"
+          if [ ! -r "$CFG/tokens/iphone" ] || [ ! -r "$CFG/cf-access.env" ]; then
+            echo "warning: Hub credentials not found in ~/.config/gsd; enter them in Settings"
+            exit 0
+          fi
+          umask 077
+          plutil -create xml1 "$OUT"
+          plutil -insert baseURL -string "${HUB_PUBLIC_URL:-https://gsd.example.com}" "$OUT"
+          plutil -insert token -string "$(tr -d '\n' < "$CFG/tokens/iphone")" "$OUT"
+          plutil -insert accessClientId -string "$(sed -n 's/^CF_ACCESS_CLIENT_ID=//p' "$CFG/cf-access.env")" "$OUT"
+          plutil -insert accessClientSecret -string "$(sed -n 's/^CF_ACCESS_CLIENT_SECRET=//p' "$CFG/cf-access.env")" "$OUT"
+          echo "Hub credentials seeded into the app bundle"
+
+schemes:
+  DeskThing:
+    build:
+      targets:
+        DeskThing: all
+    run:
+      config: Debug

@@ -1,0 +1,477 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		00EF7817A19FFE77224B7EC0 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F776C07B066D7F2D104CC69 /* CalendarView.swift */; };
+		3017AFE6BADA38AB87DDB688 /* WeekGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED31F2EB2D87400FD5C818B1 /* WeekGrid.swift */; };
+		36CD67B2AC4CF942E11882FF /* InsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D5E2007B7595BA4BD72FB4A /* InsightsView.swift */; };
+		3A8244E9464DF027D46DCB01 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EEFE38C719DB4AFA80993B9 /* Models.swift */; };
+		492EA02049330D4EEDD25E85 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05C41C69F9C394D7A1CEBDD5 /* AppModel.swift */; };
+		49C889D95DBBBB5F4D25023C /* HubClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1729894825AD0C8850BF70EB /* HubClient.swift */; };
+		572CC92247E96BDBC88F7205 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0848358B3FA0C280C9AE26 /* Components.swift */; };
+		6375724310A61C2F6106A2F2 /* Dates.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA51D0463F35DCC70D2563B2 /* Dates.swift */; };
+		6ADA00A199AE22ECDAB80368 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36046503787B464BD6D9AF2D /* SettingsView.swift */; };
+		6C9769EAD919A87D1F3D8189 /* BodyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B3B2860C03953C9666242C9 /* BodyView.swift */; };
+		7B824A3E6F2EDDDC14B9FD6D /* CalendarService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F7F78738D93D58A6D6E2DBE /* CalendarService.swift */; };
+		91E048BB81C534A6EA075910 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 333BBCDD0250AD53DDE1B7B7 /* TodayView.swift */; };
+		976BB7204F1BACE87D2F97DE /* DeskThingApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F27BC4F6FAC0012AA4BD3892 /* DeskThingApp.swift */; };
+		A222A4022AA3F64940EDBAF2 /* TaskStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E922A21CBB98676E2B5314 /* TaskStore.swift */; };
+		A2FB571041B1B84AFB940E5C /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F827D6CA96D01B989FDF64F7 /* Keychain.swift */; };
+		AAF2CDA3C9501057D08C11FA /* TaskFocusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 519F538E2725557C6AEB1019 /* TaskFocusView.swift */; };
+		B619BE65AA2A8D5B113DA8F2 /* TasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7477ABD69722BEA585BCD7A8 /* TasksView.swift */; };
+		DC7519ACC79364673C1D3EC2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 784E929BF90698871E9B3592 /* Assets.xcassets */; };
+		DE00613E4E4DF24FB65BFABF /* MockData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78268D3CADB7D02DBC66221C /* MockData.swift */; };
+		DE3AEB4DECB9179770ED8085 /* VitalsCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94D4E0ED5AEA6AC19241E32D /* VitalsCard.swift */; };
+		F4CCB22D450EBED23430601F /* HealthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 835D3E1C3DC301535DE77BEB /* HealthService.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		05C41C69F9C394D7A1CEBDD5 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		0B3B2860C03953C9666242C9 /* BodyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyView.swift; sourceTree = "<group>"; };
+		0FA6F5ABD86DEBDDC3C72951 /* DeskThing.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = DeskThing.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1729894825AD0C8850BF70EB /* HubClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubClient.swift; sourceTree = "<group>"; };
+		333BBCDD0250AD53DDE1B7B7 /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
+		36046503787B464BD6D9AF2D /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		3D615714922C3D158FD3C9E2 /* DeskThing.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DeskThing.entitlements; sourceTree = "<group>"; };
+		3EEFE38C719DB4AFA80993B9 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		519F538E2725557C6AEB1019 /* TaskFocusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskFocusView.swift; sourceTree = "<group>"; };
+		6F776C07B066D7F2D104CC69 /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
+		7477ABD69722BEA585BCD7A8 /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
+		78268D3CADB7D02DBC66221C /* MockData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockData.swift; sourceTree = "<group>"; };
+		784E929BF90698871E9B3592 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		835D3E1C3DC301535DE77BEB /* HealthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthService.swift; sourceTree = "<group>"; };
+		8F7F78738D93D58A6D6E2DBE /* CalendarService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarService.swift; sourceTree = "<group>"; };
+		94D4E0ED5AEA6AC19241E32D /* VitalsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VitalsCard.swift; sourceTree = "<group>"; };
+		9D5E2007B7595BA4BD72FB4A /* InsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsView.swift; sourceTree = "<group>"; };
+		AA51D0463F35DCC70D2563B2 /* Dates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dates.swift; sourceTree = "<group>"; };
+		CBAD9236A92527601F4309A0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		ED31F2EB2D87400FD5C818B1 /* WeekGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekGrid.swift; sourceTree = "<group>"; };
+		F27BC4F6FAC0012AA4BD3892 /* DeskThingApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeskThingApp.swift; sourceTree = "<group>"; };
+		F827D6CA96D01B989FDF64F7 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		F9E922A21CBB98676E2B5314 /* TaskStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskStore.swift; sourceTree = "<group>"; };
+		FC0848358B3FA0C280C9AE26 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		1D2FB0CEA08540D817A42565 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				0B3B2860C03953C9666242C9 /* BodyView.swift */,
+				6F776C07B066D7F2D104CC69 /* CalendarView.swift */,
+				FC0848358B3FA0C280C9AE26 /* Components.swift */,
+				9D5E2007B7595BA4BD72FB4A /* InsightsView.swift */,
+				36046503787B464BD6D9AF2D /* SettingsView.swift */,
+				519F538E2725557C6AEB1019 /* TaskFocusView.swift */,
+				7477ABD69722BEA585BCD7A8 /* TasksView.swift */,
+				333BBCDD0250AD53DDE1B7B7 /* TodayView.swift */,
+				94D4E0ED5AEA6AC19241E32D /* VitalsCard.swift */,
+				ED31F2EB2D87400FD5C818B1 /* WeekGrid.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		3F952F09481774CAF6D920B3 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				0FA6F5ABD86DEBDDC3C72951 /* DeskThing.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AF88D16C4D0687EAA6E760F1 /* Networking */ = {
+			isa = PBXGroup;
+			children = (
+				1729894825AD0C8850BF70EB /* HubClient.swift */,
+				F827D6CA96D01B989FDF64F7 /* Keychain.swift */,
+			);
+			path = Networking;
+			sourceTree = "<group>";
+		};
+		B0641A6EBDB184BF4B330B53 /* Health */ = {
+			isa = PBXGroup;
+			children = (
+				8F7F78738D93D58A6D6E2DBE /* CalendarService.swift */,
+				835D3E1C3DC301535DE77BEB /* HealthService.swift */,
+			);
+			path = Health;
+			sourceTree = "<group>";
+		};
+		E19D2B029893E2C311EC145A /* App */ = {
+			isa = PBXGroup;
+			children = (
+				F27BC4F6FAC0012AA4BD3892 /* DeskThingApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		E4EA7D18714CB3D33F1D8DB3 /* Store */ = {
+			isa = PBXGroup;
+			children = (
+				05C41C69F9C394D7A1CEBDD5 /* AppModel.swift */,
+				F9E922A21CBB98676E2B5314 /* TaskStore.swift */,
+			);
+			path = Store;
+			sourceTree = "<group>";
+		};
+		E7DB0B892911236D9F476ECF = {
+			isa = PBXGroup;
+			children = (
+				E9AC082DA4660DF98BC69638 /* DeskThing */,
+				3F952F09481774CAF6D920B3 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E9AC082DA4660DF98BC69638 /* DeskThing */ = {
+			isa = PBXGroup;
+			children = (
+				784E929BF90698871E9B3592 /* Assets.xcassets */,
+				3D615714922C3D158FD3C9E2 /* DeskThing.entitlements */,
+				CBAD9236A92527601F4309A0 /* Info.plist */,
+				E19D2B029893E2C311EC145A /* App */,
+				B0641A6EBDB184BF4B330B53 /* Health */,
+				F93B94291F7F23CD712FF1F5 /* Mock */,
+				F7D60E1676266CAA0F00491B /* Models */,
+				AF88D16C4D0687EAA6E760F1 /* Networking */,
+				E4EA7D18714CB3D33F1D8DB3 /* Store */,
+				1D2FB0CEA08540D817A42565 /* Views */,
+			);
+			path = DeskThing;
+			sourceTree = "<group>";
+		};
+		F7D60E1676266CAA0F00491B /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				AA51D0463F35DCC70D2563B2 /* Dates.swift */,
+				3EEFE38C719DB4AFA80993B9 /* Models.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		F93B94291F7F23CD712FF1F5 /* Mock */ = {
+			isa = PBXGroup;
+			children = (
+				78268D3CADB7D02DBC66221C /* MockData.swift */,
+			);
+			path = Mock;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		655E6218CC71DD902F4D949D /* DeskThing */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FE2C2D118E998CBB7F601779 /* Build configuration list for PBXNativeTarget "DeskThing" */;
+			buildPhases = (
+				F63F7FEB778D66F3DB084D20 /* Sources */,
+				ED22C9F87D2BE9A4026A5C04 /* Seed Hub credentials (Debug iPhone builds only) */,
+				50BEBDC8160829CC1DF1191F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DeskThing;
+			packageProductDependencies = (
+			);
+			productName = DeskThing;
+			productReference = 0FA6F5ABD86DEBDDC3C72951 /* DeskThing.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		ABD318024E41CC5816BABE65 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					655E6218CC71DD902F4D949D = {
+						DevelopmentTeam = W56LF758WF;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 02646A541840CF9EEA3A81BB /* Build configuration list for PBXProject "DeskThing" */;
+			developmentRegion = "en-GB";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				"en-GB",
+			);
+			mainGroup = E7DB0B892911236D9F476ECF;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 3F952F09481774CAF6D920B3 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				655E6218CC71DD902F4D949D /* DeskThing */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		50BEBDC8160829CC1DF1191F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DC7519ACC79364673C1D3EC2 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		ED22C9F87D2BE9A4026A5C04 /* Seed Hub credentials (Debug iPhone builds only) */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Seed Hub credentials (Debug iPhone builds only)";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Copies the Hub address, the iphone (app-scope) token and the Cloudflare Access service token from\n# ~/.config/gsd into the app as hub-seed.plist, so a fresh install needs no typing. Same files as the\n# GSD app. Debug builds for a real iPhone only; simulator and Release builds never get it. Never printed.\nOUT=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/hub-seed.plist\"\nrm -f \"$OUT\"\n[ \"$CONFIGURATION\" = \"Debug\" ] && [ \"$PLATFORM_NAME\" = \"iphoneos\" ] || exit 0\nCFG=\"$HOME/.config/gsd\"\nif [ ! -r \"$CFG/tokens/iphone\" ] || [ ! -r \"$CFG/cf-access.env\" ]; then\n  echo \"warning: Hub credentials not found in ~/.config/gsd; enter them in Settings\"\n  exit 0\nfi\numask 077\nplutil -create xml1 \"$OUT\"\nplutil -insert baseURL -string \"${HUB_PUBLIC_URL:-https://gsd.example.com}\" \"$OUT\"\nplutil -insert token -string \"$(tr -d '\\n' < \"$CFG/tokens/iphone\")\" \"$OUT\"\nplutil -insert accessClientId -string \"$(sed -n 's/^CF_ACCESS_CLIENT_ID=//p' \"$CFG/cf-access.env\")\" \"$OUT\"\nplutil -insert accessClientSecret -string \"$(sed -n 's/^CF_ACCESS_CLIENT_SECRET=//p' \"$CFG/cf-access.env\")\" \"$OUT\"\necho \"Hub credentials seeded into the app bundle\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F63F7FEB778D66F3DB084D20 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				492EA02049330D4EEDD25E85 /* AppModel.swift in Sources */,
+				6C9769EAD919A87D1F3D8189 /* BodyView.swift in Sources */,
+				7B824A3E6F2EDDDC14B9FD6D /* CalendarService.swift in Sources */,
+				00EF7817A19FFE77224B7EC0 /* CalendarView.swift in Sources */,
+				572CC92247E96BDBC88F7205 /* Components.swift in Sources */,
+				6375724310A61C2F6106A2F2 /* Dates.swift in Sources */,
+				976BB7204F1BACE87D2F97DE /* DeskThingApp.swift in Sources */,
+				F4CCB22D450EBED23430601F /* HealthService.swift in Sources */,
+				49C889D95DBBBB5F4D25023C /* HubClient.swift in Sources */,
+				36CD67B2AC4CF942E11882FF /* InsightsView.swift in Sources */,
+				A2FB571041B1B84AFB940E5C /* Keychain.swift in Sources */,
+				DE00613E4E4DF24FB65BFABF /* MockData.swift in Sources */,
+				3A8244E9464DF027D46DCB01 /* Models.swift in Sources */,
+				6ADA00A199AE22ECDAB80368 /* SettingsView.swift in Sources */,
+				AAF2CDA3C9501057D08C11FA /* TaskFocusView.swift in Sources */,
+				A222A4022AA3F64940EDBAF2 /* TaskStore.swift in Sources */,
+				B619BE65AA2A8D5B113DA8F2 /* TasksView.swift in Sources */,
+				91E048BB81C534A6EA075910 /* TodayView.swift in Sources */,
+				DE3AEB4DECB9179770ED8085 /* VitalsCard.swift in Sources */,
+				3017AFE6BADA38AB87DDB688 /* WeekGrid.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		2A44971394C18AD1B0ECCC0C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = DeskThing/DeskThing.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = W56LF758WF;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = DeskThing/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = uk.wpurcell.deskthing;
+				PRODUCT_NAME = DeskThing;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		560205DF0A312D612959D1E7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		5A42BB4FF2AEF5A26129D29C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A41A00926343525299770B35 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = DeskThing/DeskThing.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = W56LF758WF;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = DeskThing/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = uk.wpurcell.deskthing;
+				PRODUCT_NAME = DeskThing;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		02646A541840CF9EEA3A81BB /* Build configuration list for PBXProject "DeskThing" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				560205DF0A312D612959D1E7 /* Debug */,
+				5A42BB4FF2AEF5A26129D29C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		FE2C2D118E998CBB7F601779 /* Build configuration list for PBXNativeTarget "DeskThing" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2A44971394C18AD1B0ECCC0C /* Debug */,
+				A41A00926343525299770B35 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = ABD318024E41CC5816BABE65 /* Project object */;
+}
