@@ -230,6 +230,44 @@ Where they disagree:
 - Scorer: `eval/live_eval.py` gives hazard AUC and Brier (vs the training base rate), next10 top-1/top-3/log-loss (vs persistence) and blocklen MAE and ±15-min hits (2-h block bootstrap CIs). Checked on a synthetic log. On 11 Dec, run `analysis/.venv/bin/python ~/dev/bench-eval/eval/live_eval.py`.
 - Caveat: it runs on the Mac, not the NAS (no NAS access), so cycles are skipped while the Mac sleeps or is off the home network. Each skipped cycle is a gap in the heartbeat, not a wrong prediction.
 
+## 9. Lamp state from the light sensor (`eval/lamp_light.py`, `lamp_light.json`, `fig_lamp_light.png`)
+
+Question: can the OPT4048 tell what the desk lamp is doing? Existing data only, 16 Nov–10 Dec. Ground truth is the lamp state the Pi records (source `lamp`: on, brightness 0–255, color_temp, 11,545 records). Light is the OPT4048 at 10 Hz, reduced in MongoDB to 5-s medians (397,770 bins).
+- Lamp records are change-driven: dense on a few days, hours apart on others. Per-record rows would over-weight those few days, so the classifier uses **one row per minute** (n = 23,048 minutes over 25 days, lamp on 36.7 %). State is the last record, held up to 6 h; light is the median of the minute's bins. Minutes within 2 min of a state change are dropped.
+- Time split: train 16 Nov–3 Dec (17,797 min), test 4–10 Dec (5,251 min, 7 days). CIs: day-block bootstrap (2,000 reps).
+
+**Step changes at clean on/off transitions** (old state held ≥ 2 min and new state ≥ 2 min; light at −120…−30 s vs +10…+100 s):
+
+| transition | n | Δlux median [IQR] | Δlog10 lux | ΔCCT median [IQR] |
+|---|---|---|---|---|
+| off → on | 29 | +5.5 [4.6, 6.0] lx | +0.58 (×3.8) | −428 [−856, −188] K |
+| on → off | 29 | −5.6 [−5.9, −2.7] lx | −0.61 | +589 [241, 840] K |
+
+At a single poll pair (≤ 30 s apart) the median step is 0: records often land a poll before or after the physical switch, and several are rapid toggles with no light change. The wider windows are needed.
+
+**Lamp on/off from light alone** (held-out test days):
+
+| model | slice | n (min) | accuracy [95 % CI] | balanced acc. | κ [95 % CI] | TP / FN / FP / TN |
+|---|---|---|---|---|---|---|
+| log-lux threshold (> 5.58 lx) | all | 5,251 | 0.986 [0.970, 0.998] | 0.989 [0.967, 0.999] | 0.97 [0.94, 0.995] | 1886 / 0 / 74 / 3291 |
+| | night (17–07) | 3,451 | 0.982 [0.96, 1.0] | 0.984 | 0.96 [0.91, 1.0] | 1537 / 0 / 62 / 1852 |
+| | day (09–15) | 714 | 0.983 [0.97, 1.0] | 0.991 | 0.74 [0.0, 1.0] | 18 / 0 / 12 / 684 |
+| logistic (log lux, CCT, x, y, hour) | all | 5,251 | 0.901 [0.80, 0.99] | 0.866 | 0.77 [0.55, 0.96] | 1402 / 484 / 35 / 3330 |
+
+The single threshold beats the logistic model. The model's time-of-day term over-fits the training days and misses "on" minutes in the evening.
+
+**Colour preset and brightness** (lamp on):
+- The lamp logged only two colour-temperature settings, 4296 and 4448. While on, the sensor's CCT medians are 4216 K (IQR 209) and 3818 K (IQR 798): the opposite order, and spread wider than the 152-unit difference. A CCT threshold learned on the training days scores accuracy 0.894 but **balanced accuracy 0.50 and κ 0.00** on the test days (it predicts the majority preset). **The preset cannot be recovered.**
+- Brightness: at night with the lamp on, Spearman ρ(lux, brightness) = 0.24. A linear fit from lux gives held-out MAE 63 on the 0–255 scale. Brightness changes of ≥ 25 steps move log lux by a median of only 0.002.
+
+**Confounders and placement.**
+- The lamp adds only ≈ 5.5 lx at the sensor: lux is about 1.75 off and about 7.7 on, at night. So the sensor is outside the lamp's direct beam, and it sees the lamp mostly as diffuse light.
+- In daylight the off-state lux spreads up to ≈ 5 lx, close to the threshold. That makes daytime the risky slice: all 12 daytime false positives came from it, and day κ has a CI of [0, 1] with only 18 "on" minutes.
+- Room lights were not logged separately. Any minute with a room light on and the lamp off would also read as "on".
+- Sensor CCT mixes the lamp with ambient light, which is why the preset can't be read from it.
+
+**Result:** the OPT4048 detects lamp **on/off** reliably: κ 0.97 [0.94, 0.995] on held-out days, using a single 5.6 lx threshold, and κ 0.96 at night. It **cannot** tell the colour preset (κ 0.00) or the brightness (ρ 0.24). The lamp state should keep coming from the lamp's own state, with the light sensor used as an on/off cross-check.
+
 ## Still running / to do
 
 - Overnight load logger: done (9 Dec 09:00), summarised in §2.
