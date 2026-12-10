@@ -5,7 +5,7 @@ Code and data for **Desk Thing: Sensing Study Behaviour to Predict Focus Blocks 
 | | |
 |---|---|
 | Documentation (written for the marker) | https://w-purcell.mintlify.app |
-| Video (under 5 min) | [YouTube unlisted link] |
+| Video (under 5 min) | https://youtu.be/2-G0IIy5uMI |
 | Data | [`data/`](data/README.md): a derived sample of the recorded sensor data, with column definitions and the script that regenerates it |
 | Report source | [`report/`](report/) |
 
