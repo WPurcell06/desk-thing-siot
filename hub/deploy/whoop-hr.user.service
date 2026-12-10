@@ -1,0 +1,21 @@
+# Whoop heart-rate logger as a USER systemd service (linger is on, so it starts at boot; no sudo).
+# Independent of desk-recorder: it uses Bluetooth only, never the XIAO or the serial port.
+# Install (from the Mac):
+#   scp hub/whoop_hr.py pi@deskpi.local:whoop-hr/whoop_hr.py
+#   scp hub/deploy/whoop-hr.user.service pi@deskpi.local:.config/systemd/user/whoop-hr.service
+#   ssh pi@deskpi.local 'systemctl --user daemon-reload && systemctl --user enable --now whoop-hr'
+[Unit]
+Description=Whoop heart-rate broadcast logger (BLE 0x180D to ~/bench-data/<run>/whoop-*.jsonl)
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+Environment=RUN_ID=week1
+ExecStart=%h/recorder-venv/bin/python %h/whoop-hr/whoop_hr.py --run-id ${RUN_ID}
+Restart=always
+RestartSec=10
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

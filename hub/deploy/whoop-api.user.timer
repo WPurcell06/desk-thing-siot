@@ -1,0 +1,11 @@
+# Runs the pull at 10:00 and 22:00 (WHOOP scores the night's sleep and recovery after you wake).
+[Unit]
+Description=WHOOP API pull twice a day
+
+[Timer]
+OnCalendar=*-*-* 10,22:00:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
