@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guided probe of the Halo 2 control frames. THIS TRANSMITS on 2405 MHz at -20 dBm, one frame per Enter, and listens for the lamp's reply.
+"""Guided probe of the ScreenBar Halo control frames. THIS TRANSMITS on 2405 MHz at -20 dBm, one frame per Enter, and listens for the lamp's reply.
 
 For each candidate 2-byte frame it waits for you, sends it (the frame goes out 3 times, like the remote), prints any CRC-valid frame the
 lamp sends back (the reply payload carries the lamp's state), then asks what the lamp DID so the answer is logged next to the frame.

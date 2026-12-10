@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk Hub Live</title>
+<style>
+:root{
+  --bg:#f6f5f2;--panel:#ffffff;--ink:#1d1d1b;--muted:#6b6a66;--line:#e3e1dc;--grid:#eeece8;
+  --radar:#2f6fde;--light:#d08a12;--lamp:#8a4fd8;--pi:#1f9d6b;--mac:#d0466b;--nas:#4a5568;
+  --ok:#1f9d6b;--warn:#d08a12;--bad:#cf3a3a;--chip:#f0eee9;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#141413;--panel:#1d1d1b;--ink:#ecebe7;--muted:#9a988f;--line:#2e2d2a;--grid:#262523;
+  --radar:#6b9cf5;--light:#f0b04a;--lamp:#b48cf0;--pi:#45c08e;--mac:#f07a98;--nas:#a0aec0;--chip:#272623;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 24px;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0;font-weight:650;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:13px}
+.spacer{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--chip);font-size:12px;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block}
+.dot.ok{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 25%,transparent)}
+.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+.seg{display:inline-flex;background:var(--chip);border-radius:8px;padding:2px}
+.seg button{border:0;background:transparent;color:var(--muted);padding:5px 10px;border-radius:6px;font:inherit;font-size:12px;cursor:pointer}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;padding:20px 24px;max-width:1800px;margin:0 auto}
+@media (max-width:1100px){main{grid-template-columns:1fr}}
+@media (max-width:600px){main,header{padding-left:16px;padding-right:16px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+.card h2{font-size:13px;font-weight:600;margin:0 0 12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.col{display:flex;flex-direction:column;gap:20px;min-width:0}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media (max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi .v{font-size:26px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi .l{color:var(--muted);font-size:12px}
+.live{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:12px}
+@media (max-width:900px){.live{grid-template-columns:1fr 1fr}}
+.tile{border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
+.tile .t{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;justify-content:space-between}
+.tile .big{font-size:22px;font-weight:650;font-variant-numeric:tabular-nums;margin-top:4px}
+.tile .small{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.gates{display:flex;align-items:flex-end;gap:3px;height:56px;margin-top:8px}
+.gates div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:1px;height:100%}
+.gates span{display:block;border-radius:2px 2px 0 0;transition:height .4s}
+.swatch{width:100%;height:18px;border-radius:6px;margin-top:8px;border:1px solid var(--line)}
+.chart{position:relative}
+.chart svg{display:block;width:100%;overflow:visible}
+.chart .lg{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-bottom:4px;flex-wrap:wrap}
+.chart .lg i{display:inline-block;width:10px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:11px;padding:5px 8px;border-radius:6px;white-space:nowrap;opacity:0;transition:opacity .1s;z-index:2;font-variant-numeric:tabular-nums}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media (max-width:900px){.charts{grid-template-columns:1fr}}
+.ct{font-size:13px;font-weight:600;margin-bottom:2px}
+#diagram svg{width:100%;height:auto;display:block}
+#diagram .node rect{fill:var(--panel);stroke:var(--line);stroke-width:1.2}
+#diagram .node text{fill:var(--ink);font-size:12.5px;font-weight:600}
+#diagram .node text.s{fill:var(--muted);font-size:10.5px;font-weight:400}
+#diagram .grp{fill:none;stroke:var(--line);stroke-dasharray:4 4;stroke-width:1.2}
+#diagram .gl{fill:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+#diagram .edge{fill:none;stroke:var(--muted);stroke-width:1.4;opacity:.55}
+#diagram .edge.live{stroke-dasharray:5 5;animation:flow 1s linear infinite;opacity:.95}
+#diagram .el{fill:var(--muted);font-size:10px}
+@keyframes flow{to{stroke-dashoffset:-10}}
+@media (prefers-reduced-motion:reduce){#diagram .edge.live{animation:none}}
+.built{display:flex;flex-direction:column;gap:14px}
+.area h3{font-size:13px;margin:0 0 6px;display:flex;justify-content:space-between}
+.area h3 span{color:var(--muted);font-weight:400;font-size:12px}
+.item{display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:3px 0}
+.chip{flex:none;font-size:10.5px;padding:1px 7px;border-radius:999px;margin-top:2px;font-weight:600;min-width:58px;text-align:center}
+.r-Worked{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.r-Partly,.r-Open{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.r-Failed{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+.r-Notapplicable{background:var(--chip);color:var(--muted)}
+.item .d{color:var(--muted);font-size:11px;margin-left:auto;flex:none;font-variant-numeric:tabular-nums}
+.err{color:var(--bad);font-size:12px}
+.bands{font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Desk Hub · live data run</h1>
+    <div class="sub">Straight from MongoDB on the NAS · run <b>week1</b> · <span id="span">…</span></div>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill"><span class="dot" id="conn"></span><span id="connt">connecting…</span></span>
+  <div class="seg" id="win">
+    <button data-m="15">15 min</button><button data-m="60" class="on">1 h</button><button data-m="360">6 h</button><button data-m="1440">24 h</button>
+  </div>
+</header>
+<main>
+  <div class="col">
+    <div class="kpis card" style="padding:14px 16px">
+      <div class="kpi"><div class="v" id="k-total">…</div><div class="l">samples stored (whole run)</div></div>
+      <div class="kpi"><div class="v" id="k-rate">…</div><div class="l">samples / s arriving now</div></div>
+      <div class="kpi"><div class="v" id="k-lat">…</div><div class="l">sensor → MongoDB latency</div></div>
+      <div class="kpi"><div class="v" id="k-dur">…</div><div class="l">recording for</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Right now</h2>
+      <div class="live">
+        <div class="tile">
+          <div class="t"><span>24 GHz radar</span><span class="dot" id="d-radar"></span></div>
+          <div class="big" id="l-pres">…</div>
+          <div class="small" id="l-dist"></div>
+          <div class="gates" id="gates"></div>
+          <div class="small" style="display:flex;justify-content:space-between"><span>gate 0</span><span id="gate-m"></span><span>gate 8</span></div>
+        </div>
+        <div class="tile">
+          <div class="t"><span>Ambient light</span><span class="dot" id="d-light"></span></div>
+          <div class="big" id="l-lux">…</div>
+          <div class="small" id="l-cct"></div>
+          <div class="swatch" id="sw"></div>
+        </div>
+        <div class="tile">
+          <div class="t"><span>Desk lamp</span><span class="dot" id="d-lamp"></span></div>
+          <div class="big" id="l-lamp">…</div>
+          <div class="small" id="l-lamp2"></div>
+        </div>
+        <div class="tile">
+          <div class="t"><span>Pi 3B health</span><span class="dot" id="d-health"></span></div>
+          <div class="big" id="l-temp">…</div>
+          <div class="small" id="l-pi"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="display:flex;justify-content:space-between;align-items:center">Live feed · last 60 s
+        <span class="pill" style="text-transform:none;letter-spacing:0;font-weight:400"><span class="dot" id="sdot"></span><span id="stext">connecting…</span> · <span id="srate">0 msg/s</span></span></h2>
+      <div class="chart" id="c-strip"><div class="sub">waiting for the first MQTT packet…</div></div>
+      <div id="ticker" style="margin-top:10px;font:11px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);height:122px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis"></div>
+    </div>
+
+    <div class="card">
+      <h2>History <span id="hist-note" style="text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
+      <div class="charts">
+        <div><div class="ct">Presence and distance (radar)</div><div class="chart" id="c-radar"></div></div>
+        <div><div class="ct">Ambient light (OPT4048)</div><div class="chart" id="c-light"></div></div>
+        <div><div class="ct">Lamp brightness (radio read-back)</div><div class="chart" id="c-lamp"></div></div>
+        <div><div class="ct">Pi temperature and load</div><div class="chart" id="c-health"></div></div>
+      </div>
+      <div style="margin-top:18px"><div class="ct">Mac activity state</div><div class="chart" id="c-mac"></div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card" id="diagram">
+      <h2>Where the data comes from</h2>
+      <svg viewBox="0 0 560 600" role="img" aria-label="Data flow from desk sensors through the Pi and Mac to MongoDB on the NAS">
+        <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+
+        <rect class="grp" x="2" y="14" width="556" height="112" rx="10"/><text class="gl" x="14" y="30">On the desk</text>
+        <g class="node" id="n-radar"><rect x="12" y="40" width="168" height="74" rx="8" style="stroke:var(--radar)"/>
+          <circle cx="166" cy="54" r="5" class="ndot"/><text x="24" y="62">mmWave radar + camera</text>
+          <text class="s" x="24" y="80">XIAO ESP32S3 Sense</text><text class="s" x="24" y="95">USB serial · ~10 frames/s</text></g>
+        <g class="node" id="n-light"><rect x="196" y="40" width="168" height="74" rx="8" style="stroke:var(--light)"/>
+          <circle cx="350" cy="54" r="5" class="ndot"/><text x="208" y="62">Colour / light sensor</text>
+          <text class="s" x="208" y="80">OPT4048 · I²C 0x44</text><text class="s" x="208" y="95">lux, CCT, CIE x/y</text></g>
+        <g class="node" id="n-lamp"><rect x="380" y="40" width="168" height="74" rx="8" style="stroke:var(--lamp)"/>
+          <circle cx="534" cy="54" r="5" class="ndot"/><text x="392" y="62">BenQ ScreenBar Halo lamp</text>
+          <text class="s" x="392" y="80">CC2500 2.4 GHz (SPI)</text><text class="s" x="392" y="95">reverse-engineered protocol</text></g>
+
+        <g class="node" id="n-pi"><rect x="12" y="170" width="352" height="78" rx="8" style="stroke:var(--pi)"/>
+          <circle cx="350" cy="184" r="5" class="ndot"/><text x="24" y="192">Raspberry Pi 3B · desk-thing</text>
+          <text class="s" x="24" y="210">recorder.py: raw hourly JSONL on the SD card + publish</text>
+          <text class="s" x="24" y="225">kiosk app (Tauri): touchscreen, lamp radio, MQTT bridge</text></g>
+        <g class="node" id="n-mac"><rect x="380" y="170" width="168" height="78" rx="8" style="stroke:var(--mac)"/>
+          <circle cx="534" cy="184" r="5" class="ndot"/><text x="392" y="192">MacBook</text>
+          <text class="s" x="392" y="210">activity logger (5 s)</text><text class="s" x="392" y="225">labeller · calendar kinds</text></g>
+
+        <path class="edge" id="e-radar" d="M96 114 V170" marker-end="url(#ar)"/>
+        <path class="edge" id="e-light" d="M280 114 V170" marker-end="url(#ar)"/>
+        <path class="edge" id="e-lamp" d="M420 114 C420 145 330 140 330 170" marker-end="url(#ar)" marker-start="url(#ar)"/>
+        <text class="el" x="102" y="146">serial</text><text class="el" x="286" y="146">I²C</text><text class="el" x="398" y="146">radio</text>
+
+        <rect class="grp" x="2" y="290" width="556" height="112" rx="10"/><text class="gl" x="14" y="306">NAS · Docker · Tailscale only</text>
+        <g class="node" id="n-mqtt"><rect x="12" y="316" width="160" height="74" rx="8" style="stroke:var(--nas)"/>
+          <text x="24" y="338">MQTT broker</text><text class="s" x="24" y="356">Mosquitto, auth</text><text class="s" x="24" y="371">topics desk/#</text></g>
+        <g class="node" id="n-ingest"><rect x="200" y="316" width="160" height="74" rx="8" style="stroke:var(--nas)"/>
+          <text x="212" y="338">ingest.py</text><text class="s" x="212" y="356">validate envelope</text><text class="s" x="212" y="371">stamp hop, batch write</text></g>
+        <g class="node" id="n-mongo"><rect x="388" y="316" width="160" height="74" rx="8" style="stroke:var(--nas)"/>
+          <circle cx="534" cy="330" r="5" class="ndot"/><text x="400" y="338">MongoDB</text><text class="s" x="400" y="356">time-series "samples"</text><text class="s" x="400" y="371" id="mongo-n">…</text></g>
+
+        <path class="edge" id="e-pi" d="M96 248 V316" marker-end="url(#ar)"/>
+        <path class="edge" id="e-mac" d="M464 248 C464 280 140 280 140 316" marker-end="url(#ar)"/>
+        <path class="edge live" d="M172 353 H200" marker-end="url(#ar)" id="e-mi"/>
+        <path class="edge live" d="M360 353 H388" marker-end="url(#ar)" id="e-im"/>
+        <text class="el" x="102" y="290">MQTT</text>
+        <path class="edge" d="M364 222 H372 V222" />
+        <path class="edge" style="stroke-dasharray:2 4" d="M364 236 H372 C376 236 376 236 380 236" marker-end="url(#ar)"/>
+        <text class="el" x="296" y="264">nightly rsync of raw files → Mac → NAS</text>
+
+        <rect class="grp" x="2" y="444" width="556" height="150" rx="10"/><text class="gl" x="14" y="460">Uses of the data</text>
+        <g class="node"><rect x="12" y="470" width="168" height="62" rx="8" style="stroke:var(--radar)"/>
+          <text x="24" y="492">This dashboard</text><text class="s" x="24" y="510">Mac, read-only, localhost</text></g>
+        <g class="node"><rect x="196" y="470" width="168" height="62" rx="8"/>
+          <text x="208" y="492">Health check</text><text class="s" x="208" y="510">every 30 min + daily report</text></g>
+        <g class="node"><rect x="380" y="470" width="168" height="62" rx="8" style="stroke:var(--lamp)"/>
+          <text x="392" y="492">Home Assistant</text><text class="s" x="392" y="510">lamp entity ↔ MQTT</text></g>
+        <g class="node"><rect x="380" y="540" width="168" height="46" rx="8"/>
+          <text x="392" y="560">Alexa voice</text><text class="s" x="392" y="576">Cloudflare Tunnel, own skill</text></g>
+        <text class="s" x="14" y="560" style="fill:var(--muted);font-size:10.5px">Next: labelled week of data → presence /</text>
+        <text class="s" x="14" y="575" style="fill:var(--muted);font-size:10.5px">focus model → automatic lamp control</text>
+
+        <path class="edge" d="M440 390 V470" marker-end="url(#ar)"/>
+        <path class="edge" d="M410 390 C410 430 96 430 96 470" marker-end="url(#ar)"/>
+        <path class="edge" d="M400 390 C400 440 280 430 280 470" marker-end="url(#ar)"/>
+        <path class="edge" d="M60 390 C60 420 500 420 500 470" marker-start="url(#ar)" marker-end="url(#ar)"/>
+        <text class="el" x="452" y="432">lamp set / state</text>
+      </svg>
+      <div class="sub" style="margin-top:6px">Dots are live: green = data arrived in the last 30 s. Animated lines are flowing now.</div>
+    </div>
+
+    <div class="card">
+      <h2>Built so far</h2>
+      <div class="built" id="built"></div>
+    </div>
+  </div>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const $ = id => document.getElementById(id);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmt = (n, d=0) => n == null ? "–" : Number(n).toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
+let mins = 60, lastLive = null;
+
+function dur(ms){ const h = ms/3.6e6; return h < 48 ? fmt(h,1)+" h" : fmt(h/24,1)+" days"; }
+function ago(s){ return s < 90 ? fmt(s,0)+" s ago" : s < 5400 ? fmt(s/60,0)+" min ago" : fmt(s/3600,1)+" h ago"; }
+function freshness(src, age){ const lim = {radar:30,light:30,health:30,mac:60,lamp:1e9}[src] ?? 1e9; return age < lim ? "ok" : age < lim*10 ? "warn" : "bad"; }
+
+// CCT (K) to an approximate sRGB colour for the swatch.
+function cctRGB(k){ k = Math.max(1000, Math.min(40000, k))/100; let r,g,b;
+  r = k<=66 ? 255 : 329.7*Math.pow(k-60,-0.1332);
+  g = k<=66 ? 99.47*Math.log(k)-161.12 : 288.12*Math.pow(k-60,-0.0755);
+  b = k>=66 ? 255 : k<=19 ? 0 : 138.52*Math.log(k-10)-305.04;
+  const c = x => Math.round(Math.max(0,Math.min(255,x)));
+  return `rgb(${c(r)},${c(g)},${c(b)})`; }
+
+async function live(){
+  try{
+    const r = await fetch("/api/live"); const j = await r.json(); if(j.error) throw new Error(j.error);
+    lastLive = j; const S = j.sources;
+    $("conn").className = "dot ok"; $("connt").textContent = "live · MongoDB @ NAS";
+    const t = j.totals || {};
+    $("k-total").textContent = t.counts ? fmt(Object.values(t.counts).reduce((a,b)=>a+b,0)) : "counting…";
+    if (t.counts) $("mongo-n").textContent = fmt(Object.values(t.counts).reduce((a,b)=>a+b,0)) + " documents";
+    if (t.first){ $("k-dur").textContent = dur(j.now - t.first); $("span").textContent = "since " + new Date(t.first).toLocaleString([], {weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}); }
+    $("k-rate").textContent = fmt(Object.values(j.rate_hz).reduce((a,b)=>a+b,0),1);
+    const lats = ["radar","light"].map(s=>S[s]?.latency_ms).filter(x=>x!=null);
+    $("k-lat").textContent = lats.length ? fmt(lats.reduce((a,b)=>a+b,0)/lats.length,0)+" ms" : "–";
+
+    for (const s of ["radar","light","lamp","health","mac"]){
+      const st = S[s] ? freshness(s, S[s].age_s) : "bad";
+      const d = $("d-"+s); if (d) { d.className = "dot "+st; d.title = S[s] ? "last sample "+ago(S[s].age_s) : "no data"; }
+      const nd = document.querySelector(`#n-${s} .ndot`); if (nd) nd.setAttribute("fill", st==="ok"?css("--ok"):st==="warn"?css("--warn"):css("--bad"));
+      const e = $("e-"+s); if (e) e.classList.toggle("live", st==="ok");
+    }
+    const piOk = ["radar","light","health"].some(s=>S[s] && S[s].age_s<30);
+    document.querySelector("#n-pi .ndot").setAttribute("fill", piOk?css("--ok"):css("--bad")); $("e-pi").classList.toggle("live", piOk);
+    document.querySelector("#n-mongo .ndot").setAttribute("fill", css("--ok"));
+    const macSt = S.mac ? freshness("mac", S.mac.age_s) : "bad";
+    document.querySelector("#n-mac .ndot").setAttribute("fill", macSt==="ok"?css("--ok"):macSt==="warn"?css("--warn"):css("--bad"));
+    $("e-mac").classList.toggle("live", macSt==="ok");
+    $("d-mac") ;
+
+    for (const s of ["radar","light","lamp","health"]) if (S[s] && !(Date.now() - (seenAt[s]||0) < 5000)) tile(s, S[s].value, S[s].age_s);
+  }catch(e){ $("conn").className="dot bad"; $("connt").textContent = "MongoDB unreachable: "+String(e.message||e).slice(0,60); }
+}
+
+function tile(src, v, age){
+    if (src==="radar"){
+      $("l-pres").textContent = v.presence ? (v.state==="moving"?"Someone moving":"Someone still") : "Nobody";
+      $("l-dist").textContent = v.presence ? `at ${fmt(v.dist_cm)} cm · move ${v.energy_move} / still ${v.energy_still}` : "no target";
+      const g = $("gates"); if (!g.children.length) for (let i=0;i<9;i++){ const c=document.createElement("div"); c.innerHTML='<span style="background:var(--radar)"></span><span style="background:color-mix(in srgb,var(--radar) 40%,transparent)"></span>'; g.appendChild(c); }
+      (v.gate_move||[]).forEach((m,i)=>{ const c=g.children[i]; if(!c) return; c.children[0].style.height=Math.min(100,m)/2+"%"; c.children[1].style.height=Math.min(100,(v.gate_still||[])[i]||0)/2+"%"; });
+      $("gate-m").textContent = `${v.gate_m} m gates`;
+    }
+    if (src==="light"){
+      $("l-lux").textContent = fmt(v.lux, v.lux<10?1:0) + " lux";
+      $("l-cct").textContent = `${fmt(v.cct)} K · x ${fmt(v.x,3)} y ${fmt(v.y,3)}`;
+      $("sw").style.background = cctRGB(v.cct); }
+    if (src==="lamp"){
+      $("l-lamp").textContent = v.on ? `On · ${Math.round((v.brightness||0)/2.55)}%` : "Off";
+      $("l-lamp2").textContent = `${v.lights||"–"} lights · ${fmt(v.color_temp)} K · updated ${ago(age||0)}`; }
+    if (src==="health"){
+      $("l-temp").textContent = fmt(v.temp_c,1)+" °C";
+      $("l-pi").innerHTML = `load ${fmt(v.load1,2)} · ${fmt(v.mem_available_mb)} MB free<br>${fmt(v.disk_free_gb)} GB disk · XIAO frames ${fmt(v.xiao_pong?.frames)}, bad ${v.xiao_pong?.bad ?? "–"}` +
+        (v.throttled?.under_voltage_now ? `<br><span style="color:var(--warn)">under-voltage flag set</span>` : ""); }
+}
+
+// --- live MQTT stream (desk/# on the NAS broker, relayed by the local server as Server-Sent Events) ---
+const RING_MS = 60000, ring = {radar:[], light:[]};
+let lastMsg = 0, msgTimes = [], tickerRows = []; const seenAt = {};
+const streamFresh = () => Date.now() - lastMsg < 5000;
+function startStream(){
+  const es = new EventSource("/api/stream");
+  es.onmessage = ev => {
+    const m = JSON.parse(ev.data), now = Date.now(); lastMsg = now; msgTimes.push(now); seenAt[m.source] = now;
+    tile(m.source, m.value, 0);
+    const d = $("d-"+m.source); if (d) d.className = "dot ok";
+    if (m.source==="radar") ring.radar.push({t:now, dist: m.value.presence ? m.value.dist_cm : null, move:m.value.energy_move});
+    if (m.source==="light") ring.light.push({t:now, lux:m.value.lux});
+    pulse(m.source==="health" ? "pi" : m.source); if (m.source!=="mac") pulse("mqtt");
+    tickerRows.unshift(`<span style="color:var(--${{radar:"radar",light:"light",lamp:"lamp",health:"pi",mac:"mac"}[m.source]||"muted"})">desk/${m.source}/${m.signal}</span> ${JSON.stringify(m.value).slice(0,150)}`);
+    tickerRows.length = Math.min(tickerRows.length, 7);
+  };
+  es.addEventListener("status", ev => { const s = JSON.parse(ev.data);
+    $("sdot").className = "dot " + (s.mqtt ? (streamFresh() ? "ok" : "warn") : "bad");
+    $("stext").textContent = s.mqtt ? "MQTT desk/# connected" : "MQTT connecting…"; });
+  es.onerror = () => { $("sdot").className = "dot bad"; $("stext").textContent = "stream reconnecting…"; };
+}
+const pulsed = {};
+function pulse(src){ // flash the diagram node when a packet from that source arrives
+  const n = document.querySelector(`#n-${src} rect`); if (!n || pulsed[src]) return; pulsed[src] = 1;
+  n.style.transition = "none"; n.style.strokeWidth = 3.5;
+  requestAnimationFrame(()=>{ n.style.transition = "stroke-width .35s"; n.style.strokeWidth = 1.2; setTimeout(()=>pulsed[src]=0, 350); });
+}
+function drawStrip(){
+  const now = Date.now();
+  for (const k in ring) while (ring[k].length && ring[k][0].t < now-RING_MS) ring[k].shift();
+  msgTimes = msgTimes.filter(t=>t>now-2000);
+  $("srate").textContent = fmt(msgTimes.length/2,0) + " msg/s";
+  if ($("ticker")) $("ticker").innerHTML = tickerRows.join("<br>");
+  if (!streamFresh()) return;
+  chart($("c-strip"), {from:now-RING_MS, to:now, ymin:0, h:110, y2:{min:0}, series:[
+    {data:ring.radar,key:"dist",label:"radar distance cm",color:css("--radar"),gap:2},
+    {data:ring.radar,key:"move",label:"radar motion energy",color:css("--pi"),gap:2,w:1.1},
+    {data:ring.light,key:"lux",label:"lux",color:css("--light"),right:true,gap:2,fmt:v=>fmt(v,1)}]});
+}
+
+// --- charts ---
+function chart(el, {from,to,series,ymin,ymax,y2,h=150,step=false,unit="",unit2=""}){
+  const W = el.clientWidth || 500, H = h, L = 36, R = y2?38:8, T = 6, B = 20;
+  const xs = t => L + (t-from)/(to-from)*(W-L-R);
+  const ext = (ss) => { let a=Infinity,b=-Infinity; ss.forEach(s=>s.data.forEach(p=>{ const v=p[s.key]; if(v!=null){a=Math.min(a,v);b=Math.max(b,v);} })); if(a===Infinity){a=0;b=1;} if(a===b){b=a+1;} const pad=(b-a)*.08; return [a-pad,b+pad]; };
+  const s1 = series.filter(s=>!s.right), s2 = series.filter(s=>s.right);
+  let [a1,b1] = ext(s1); if(ymin!=null)a1=ymin; if(ymax!=null)b1=ymax;
+  let [a2,b2] = ext(s2); if(y2?.min!=null)a2=y2.min; if(y2?.max!=null)b2=y2.max;
+  const y1s = v => T + (1-(v-a1)/(b1-a1))*(H-T-B), y2s = v => T + (1-(v-a2)/(b2-a2))*(H-T-B);
+  let g = "";
+  for (let i=0;i<=3;i++){ const v=a1+(b1-a1)*i/3, y=y1s(v); g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--grid)"/><text x="${L-6}" y="${y+3}" text-anchor="end" font-size="10" fill="var(--muted)">${fmt(v, Math.abs(b1-a1)<5?1:0)}</text>`;
+    if (s2.length){ const v2=a2+(b2-a2)*i/3; g+=`<text x="${W-R+6}" y="${y+3}" font-size="10" fill="var(--muted)">${fmt(v2, Math.abs(b2-a2)<5?1:0)}</text>`; } }
+  const span = to-from, nt = 5;
+  for (let i=0;i<=nt;i++){ const t=from+span*i/nt; g+=`<text x="${xs(t)}" y="${H-4}" text-anchor="${i===0?"start":i===nt?"end":"middle"}" font-size="10" fill="var(--muted)">${new Date(t).toLocaleTimeString([], span>864e5?{weekday:"short",hour:"2-digit"}:{hour:"2-digit",minute:"2-digit"})}</text>`; }
+  for (const s of series){
+    const ys = s.right ? y2s : y1s; let d="", pen=false, prevT=null;
+    const gap = (s.gap || 3) * (span/240);
+    for (const p of s.data){ const v=p[s.key]; if(v==null){pen=false;continue;}
+      if (prevT!=null && p.t-prevT>gap*2 && !step) pen=false;
+      const x=xs(p.t), y=ys(v);
+      if (step && pen) d+=`H${x.toFixed(1)}V${y.toFixed(1)}`; else d+=(pen?"L":"M")+x.toFixed(1)+" "+y.toFixed(1);
+      pen=true; prevT=p.t; }
+    if (step && pen) d+=`H${xs(to).toFixed(1)}`;
+    if (s.area){ const base = ys(s.right? a2 : a1); g += `<path d="${d}V${base}H${L}Z" fill="${s.color}" opacity=".12" stroke="none"/>`.replace(/M/,"M").replace(/^(<path d=")M([\d.]+) ([\d.]+)/, (m,a,x,y)=>`${a}M${x} ${base}L${x} ${y}`); }
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.w||1.6}" stroke-linejoin="round" ${s.dash?'stroke-dasharray="3 3"':''}/>`;
+  }
+  g += `<line class="xh" x1="0" x2="0" y1="${T}" y2="${H-B}" stroke="var(--muted)" stroke-width="1" opacity="0"/>`;
+  el.innerHTML = `<div class="lg">${series.map(s=>`<span><i style="background:${s.color}"></i>${s.label}</span>`).join("")}</div><svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`;
+  const svg = el.querySelector("svg"), xh = svg.querySelector(".xh"), tip = $("tip");
+  svg.onmousemove = ev => { const r = svg.getBoundingClientRect(); const x = (ev.clientX-r.left)*W/r.width; if (x<L||x>W-R){tip.style.opacity=0;xh.setAttribute("opacity",0);return;}
+    const t = from + (x-L)/(W-L-R)*(to-from);
+    let rows = [new Date(t).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second: span<36e5?"2-digit":undefined})];
+    for (const s of series){ let best=null; for (const p of s.data){ if (p.t<=t) best=p; else break; } if (best && (step || t-best.t < (span/240)*3)) rows.push(`${s.label}: ${s.fmt?s.fmt(best[s.key]):fmt(best[s.key],1)}`); }
+    xh.setAttribute("x1",x); xh.setAttribute("x2",x); xh.setAttribute("opacity",.5);
+    tip.innerHTML = rows.join("<br>"); tip.style.opacity=1; tip.style.left=(ev.pageX+12)+"px"; tip.style.top=(ev.pageY-10)+"px"; };
+  svg.onmouseleave = () => { tip.style.opacity=0; xh.setAttribute("opacity",0); };
+}
+
+function band(el, {from,to,data,key,colors}){
+  const W = el.clientWidth||800, H=34, L=36, R=8;
+  const xs = t => L + (t-from)/(to-from)*(W-L-R); let g="";
+  const binw = (to-from)/240;
+  data.forEach((p,i)=>{ const nx = (data[i+1] && data[i+1].t - p.t < binw*3) ? data[i+1].t : p.t+binw; const c = colors[p[key]] || "var(--line)";
+    g += `<rect x="${xs(p.t)}" y="4" width="${Math.max(1,xs(nx)-xs(p.t)+.5)}" height="${H-12}" fill="${c}"><title>${p[key]} · ${p.cat||""}</title></rect>`; });
+  const seen = [...new Set(data.map(p=>p[key]))];
+  el.innerHTML = `<div class="lg">${seen.map(s=>`<span><i style="background:${colors[s]||"var(--line)"};height:10px;width:10px"></i>${s}</span>`).join("")||"<span>no Mac data in this window</span>"}</div><svg viewBox="0 0 ${W} ${H}" height="${H}"><rect x="${L}" y="4" width="${W-L-R}" height="${H-12}" fill="var(--grid)"/>${g}</svg>`;
+}
+
+let seriesBusy = false;
+async function series(){
+  if (seriesBusy) return; seriesBusy = true; $("hist-note").textContent = "· loading…";
+  try{
+    const t0 = performance.now();
+    const j = await (await fetch("/api/series?mins="+mins)).json(); if (j.error) throw new Error(j.error);
+    const C = n => css(n);
+    chart($("c-radar"), {from:j.from,to:j.to,ymin:0,y2:{min:0,max:1}, series:[
+      {data:j.radar,key:"dist",label:"distance cm",color:C("--radar")},
+      {data:j.radar,key:"presence",label:"presence (share of frames)",color:C("--ok"),right:true,area:true,w:1,fmt:v=>Math.round(v*100)+"%"}]});
+    chart($("c-light"), {from:j.from,to:j.to,ymin:0, series:[
+      {data:j.light,key:"lux",label:"lux",color:C("--light")},
+      {data:j.light,key:"cct",label:"CCT K",color:C("--muted"),right:true,dash:true,w:1.2,fmt:v=>fmt(v)+" K"}], y2:{}});
+    const lamp = j.lamp.map(p=>({t:p.t, pct: p.on ? Math.round((p.brightness||0)/2.55) : 0}));
+    chart($("c-lamp"), {from:j.from,to:j.to,ymin:0,ymax:100,step:true, series:[{data:lamp,key:"pct",label:"brightness % (0 = off)",color:C("--lamp"),fmt:v=>v+"%"}]});
+    chart($("c-health"), {from:j.from,to:j.to,ymin:30,ymax:70, series:[
+      {data:j.health,key:"temp",label:"CPU °C",color:C("--pi"),fmt:v=>fmt(v,1)+" °C"},
+      {data:j.health,key:"load",label:"load avg",color:C("--muted"),right:true,dash:true,w:1.2,fmt:v=>fmt(v,2)}], y2:{min:0}});
+    band($("c-mac"), {from:j.from,to:j.to,data:j.mac,key:"state",colors:{working:C("--pi"),watching:C("--lamp"),idle:C("--light"),away:"var(--line)",meeting:C("--radar")}});
+    const n = j.radar.reduce((a,b)=>a+(b.n||0),0)+j.light.reduce((a,b)=>a+(b.n||0),0);
+    $("hist-note").textContent = `· ${fmt(n)} radar + light samples aggregated in MongoDB in ${fmt((performance.now()-t0)/1000,1)} s`;
+  }catch(e){ $("hist-note").innerHTML = `<span class="err">${String(e.message||e).slice(0,120)}</span>`; }
+  seriesBusy = false;
+}
+
+async function built(){
+  const rows = await (await fetch("/api/built")).json();
+  const areas = {}; rows.forEach(r=>(areas[r.area] ||= []).push(r));
+  const order = ["Radar","Camera","Light sensor","Radio and lamp","Servo","Kiosk and Pi","MQTT and Home Assistant","Data run","Analysis scripts","CAD and case","Planning and design"];
+  const keys = Object.keys(areas).sort((a,b)=>(order.indexOf(a)+99)%99-(order.indexOf(b)+99)%99);
+  $("built").innerHTML = keys.map(a=>{ const it = areas[a]; const ok = it.filter(r=>r.result==="Worked").length;
+    return `<div class="area"><h3>${a}<span>${ok}/${it.length} worked</span></h3>${it.map(r=>`<div class="item" title="${(r.numbers||"").replace(/"/g,"&quot;")}"><span class="chip r-${r.result.replace(/\s/g,"")}">${r.result}</span><span>${r.entry}</span><span class="d">${r.date.slice(5)}</span></div>`).join("")}</div>`; }).join("");
+}
+
+$("win").onclick = e => { const b = e.target.closest("button"); if (!b) return; mins = +b.dataset.m;
+  [...$("win").children].forEach(x=>x.classList.toggle("on", x===b)); series(); };
+window.addEventListener("resize", () => { clearTimeout(window._rt); window._rt = setTimeout(series, 300); });
+live(); series(); built(); startStream();
+setInterval(live, 3000);
+setInterval(drawStrip, 250);
+setInterval(() => series(), 15000);
+</script>
+</body>
+</html>

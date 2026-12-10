@@ -1,0 +1,18 @@
+--- postits/dashboard.py.orig	2026-12-09 02:38:58
++++ postits/dashboard.py	2026-12-09 02:51:31
+@@ -312,6 +312,15 @@
+                                "arms": {a: (None if (n, a) not in res else ("ok" if res[(n, a)].get("ok") else "error")) for a in ARMS},
+                                "queued": [a for a in ARMS if (n, a) in st.queued] + ([st.busy[1]] if st.busy and st.busy[0] == n else [])})
+             photos.sort(key=lambda p: p["t"] or 0, reverse=True)
++            shown = getattr(st, "shown", None)                # e2e timing: first time a read is served to the page
++            if shown is None:
++                shown = st.shown = {(p["file"], a) for p in photos for a in ARMS if p["arms"].get(a) == "ok"}
++            now = time.time()
++            for p in photos:
++                for a in ARMS:
++                    if p["arms"].get(a) == "ok" and (p["file"], a) not in shown:
++                        shown.add((p["file"], a))
++                        append_jsonl(os.path.join(DATA, "e2e_shown.jsonl"), {"file": p["file"], "arm": a, "shown_at": now})
+             return self.send({"photos": photos, "sync": st.sync, "backend": st.backend, "busy": st.busy, "spend": spend(), "budget": BUDGET,
+                               "queue": st.q.qsize(), "progress": st.progress(), "todo": coverage(st.labels())})
+         if u.path == "/api/photo":

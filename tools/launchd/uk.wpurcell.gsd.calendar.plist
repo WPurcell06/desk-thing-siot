@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  GSD calendar push: every 5 minutes, send the Mac Calendar's titled events to the GSD API on the NAS
+  (PUT /api/calendar/events). Template only: nothing in the repo installs it. Modelled on com.deskhub.maclog.
+
+  Install:
+    1. Add a line GSD_AGENT_TOKEN=<agent scope token> to hub/deploy/.env.local (git-ignored), then test one push by hand:
+         .venv/bin/python tools/calendar_snapshot.py --gsd-url http://nas.local:8787 --env-file hub/deploy/.env.local
+    2. cp tools/launchd/uk.wpurcell.gsd.calendar.plist ~/Library/LaunchAgents/
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/uk.wpurcell.gsd.calendar.plist
+    3. Calendar access: under launchd the venv's python3.13 asks for itself (not Terminal). Click Allow on the
+       "python3.13 would like full access to your calendars" prompt. If logs/gsd-calendar.out says access was not granted
+       and no prompt appeared, switch python3.13 on in System Settings, Privacy and Security, Calendars, then
+       launchctl kickstart -k gui/$(id -u)/uk.wpurcell.gsd.calendar
+  Stop and remove:
+       launchctl bootout gui/$(id -u)/uk.wpurcell.gsd.calendar && rm ~/Library/LaunchAgents/uk.wpurcell.gsd.calendar.plist
+  Paths assume the repo at /Users/wpurcell/dev/bench; edit them if it moves.
+-->
+<plist version="1.0"><dict>
+  <key>Label</key><string>uk.wpurcell.gsd.calendar</string>
+  <key>ProgramArguments</key><array><string>/Users/wpurcell/dev/bench/.venv/bin/python</string><string>/Users/wpurcell/dev/bench/tools/calendar_snapshot.py</string><string>--gsd-url</string><string>http://nas.local:8787</string><string>--loop</string><string>300</string><string>--env-file</string><string>/Users/wpurcell/dev/bench/hub/deploy/.env.local</string></array>
+  <key>WorkingDirectory</key><string>/Users/wpurcell/dev/bench</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>/Users/wpurcell/dev/bench/logs/gsd-calendar.out</string>
+  <key>StandardErrorPath</key><string>/Users/wpurcell/dev/bench/logs/gsd-calendar.err</string>
+</dict></plist>

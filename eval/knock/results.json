@@ -1,0 +1,631 @@
+{
+ "data": {
+  "sessions": [
+   {
+    "name": "20261208-005224-single.jsonl",
+    "kind": "single",
+    "marks": 113,
+    "seconds": 46.2
+   },
+   {
+    "name": "20261208-005311-taps.jsonl",
+    "kind": "taps",
+    "marks": 52,
+    "seconds": 65.4
+   },
+   {
+    "name": "20261208-005417-talk.jsonl",
+    "kind": "talk",
+    "marks": 0,
+    "seconds": 25.2
+   },
+   {
+    "name": "20261208-005443-quiet.jsonl",
+    "kind": "quiet",
+    "marks": 0,
+    "seconds": 13.3
+   },
+   {
+    "name": "20261208-005456-typing.jsonl",
+    "kind": "typing",
+    "marks": 1,
+    "seconds": 21.1
+   },
+   {
+    "name": "20261208-005517-desk.jsonl",
+    "kind": "desk",
+    "marks": 0,
+    "seconds": 16.4
+   }
+  ],
+  "labelled_candidates": 491,
+  "positive_knocks": 225,
+  "negative_knocks": 266,
+  "marked_double_taps": 52,
+  "negative_session_hours": 0.0211,
+  "excluded": "postits/data/fingers/audio-space (earlier sessions, not used by tapmodel.py)"
+ },
+ "per_knock": {
+  "auc_gated": {
+   "auc": 0.7933834586466165,
+   "auc_ci95": [
+    0.7513939014202172,
+    0.8343778195488721
+   ]
+  },
+  "auc_p_only": {
+   "auc": 0.8291729323308271,
+   "auc_ci95": [
+    0.7884352548036759,
+    0.8652840434419381
+   ]
+  },
+  "operating_point": {
+   "threshold": 0.5,
+   "minpeak": 150,
+   "tp": 173,
+   "fp": 58,
+   "fn": 52,
+   "tn": 208,
+   "tpr": 0.7688888888888888,
+   "fpr": 0.21804511278195488,
+   "precision": 0.7489177489177489
+  },
+  "youden_optimal": {
+   "threshold": 0.5442790356958782,
+   "tpr": 0.7555555555555555,
+   "fpr": 0.17669172932330826
+  }
+ },
+ "per_double_tap": {
+  "current_threshold": {
+   "threshold": 0.5,
+   "tp": 42,
+   "fn": 10,
+   "fp": 63,
+   "fp_in_taps_session": 6,
+   "fp_negative_sessions": 17,
+   "fp_single_session": 40,
+   "precision": 0.4,
+   "precision_excl_single": 0.646,
+   "recall": 0.808,
+   "recall_ci95": [
+    0.692,
+    0.904
+   ],
+   "f1": 0.535,
+   "false_triggers_per_hour": 805.6,
+   "false_triggers_per_hour_all_nontap": 1209.2,
+   "fth_ci95_poisson_boot": [
+    472.7,
+    1232.1
+   ],
+   "f1_excl_single": 0.718
+  },
+  "best_f1": {
+   "threshold": 0.6,
+   "tp": 41,
+   "fn": 11,
+   "fp": 56,
+   "fp_in_taps_session": 6,
+   "fp_negative_sessions": 12,
+   "fp_single_session": 38,
+   "precision": 0.423,
+   "precision_excl_single": 0.695,
+   "recall": 0.788,
+   "recall_ci95": [
+    0.673,
+    0.885
+   ],
+   "f1": 0.55,
+   "false_triggers_per_hour": 568.7,
+   "false_triggers_per_hour_all_nontap": 1074.9,
+   "fth_ci95_poisson_boot": [
+    236.9,
+    900.4
+   ],
+   "f1_excl_single": 0.739
+  },
+  "best_f1_excl_single": {
+   "threshold": 0.6,
+   "tp": 41,
+   "fn": 11,
+   "fp": 56,
+   "fp_in_taps_session": 6,
+   "fp_negative_sessions": 12,
+   "fp_single_session": 38,
+   "precision": 0.423,
+   "precision_excl_single": 0.695,
+   "recall": 0.788,
+   "recall_ci95": [
+    0.673,
+    0.885
+   ],
+   "f1": 0.55,
+   "false_triggers_per_hour": 568.7,
+   "false_triggers_per_hour_all_nontap": 1074.9,
+   "fth_ci95_poisson_boot": [
+    236.9,
+    900.4
+   ],
+   "f1_excl_single": 0.739
+  },
+  "baseline_fw041_onset": {
+   "tp": 24,
+   "fn": 28,
+   "recall": 0.462,
+   "fp_in_taps_session": 3,
+   "fp_negative_sessions": 2,
+   "fp_single_session": 20,
+   "false_triggers_per_hour": 94.8
+  },
+  "baseline_tapmodel_counting": {
+   "hits": 44,
+   "missed": 28,
+   "false": 5
+  },
+  "sweep": [
+   {
+    "threshold": 0.05,
+    "tp": 45,
+    "fn": 7,
+    "fp": 93,
+    "fp_in_taps_session": 8,
+    "fp_negative_sessions": 39,
+    "fp_single_session": 46,
+    "precision": 0.326,
+    "precision_excl_single": 0.489,
+    "recall": 0.865,
+    "recall_ci95": [
+     0.769,
+     0.942
+    ],
+    "f1": 0.474,
+    "false_triggers_per_hour": 1848.2,
+    "false_triggers_per_hour_all_nontap": 1785.0,
+    "fth_ci95_poisson_boot": [
+     1279.5,
+     2464.3
+    ],
+    "f1_excl_single": 0.625
+   },
+   {
+    "threshold": 0.1,
+    "tp": 44,
+    "fn": 8,
+    "fp": 91,
+    "fp_in_taps_session": 8,
+    "fp_negative_sessions": 37,
+    "fp_single_session": 46,
+    "precision": 0.326,
+    "precision_excl_single": 0.494,
+    "recall": 0.846,
+    "recall_ci95": [
+     0.731,
+     0.942
+    ],
+    "f1": 0.471,
+    "false_triggers_per_hour": 1753.4,
+    "false_triggers_per_hour_all_nontap": 1746.6,
+    "fth_ci95_poisson_boot": [
+     1232.1,
+     2322.1
+    ],
+    "f1_excl_single": 0.624
+   },
+   {
+    "threshold": 0.15,
+    "tp": 44,
+    "fn": 8,
+    "fp": 86,
+    "fp_in_taps_session": 7,
+    "fp_negative_sessions": 33,
+    "fp_single_session": 46,
+    "precision": 0.338,
+    "precision_excl_single": 0.524,
+    "recall": 0.846,
+    "recall_ci95": [
+     0.731,
+     0.942
+    ],
+    "f1": 0.484,
+    "false_triggers_per_hour": 1563.9,
+    "false_triggers_per_hour_all_nontap": 1650.7,
+    "fth_ci95_poisson_boot": [
+     1042.6,
+     2085.1
+    ],
+    "f1_excl_single": 0.647
+   },
+   {
+    "threshold": 0.2,
+    "tp": 44,
+    "fn": 8,
+    "fp": 84,
+    "fp_in_taps_session": 7,
+    "fp_negative_sessions": 32,
+    "fp_single_session": 45,
+    "precision": 0.344,
+    "precision_excl_single": 0.53,
+    "recall": 0.846,
+    "recall_ci95": [
+     0.731,
+     0.942
+    ],
+    "f1": 0.489,
+    "false_triggers_per_hour": 1516.5,
+    "false_triggers_per_hour_all_nontap": 1612.3,
+    "fth_ci95_poisson_boot": [
+     1042.6,
+     2085.1
+    ],
+    "f1_excl_single": 0.652
+   },
+   {
+    "threshold": 0.25,
+    "tp": 44,
+    "fn": 8,
+    "fp": 79,
+    "fp_in_taps_session": 7,
+    "fp_negative_sessions": 27,
+    "fp_single_session": 45,
+    "precision": 0.358,
+    "precision_excl_single": 0.564,
+    "recall": 0.846,
+    "recall_ci95": [
+     0.731,
+     0.942
+    ],
+    "f1": 0.503,
+    "false_triggers_per_hour": 1279.5,
+    "false_triggers_per_hour_all_nontap": 1516.3,
+    "fth_ci95_poisson_boot": [
+     805.6,
+     1800.8
+    ],
+    "f1_excl_single": 0.677
+   },
+   {
+    "threshold": 0.3,
+    "tp": 44,
+    "fn": 8,
+    "fp": 76,
+    "fp_in_taps_session": 7,
+    "fp_negative_sessions": 24,
+    "fp_single_session": 45,
+    "precision": 0.367,
+    "precision_excl_single": 0.587,
+    "recall": 0.846,
+    "recall_ci95": [
+     0.75,
+     0.942
+    ],
+    "f1": 0.512,
+    "false_triggers_per_hour": 1137.4,
+    "false_triggers_per_hour_all_nontap": 1458.7,
+    "fth_ci95_poisson_boot": [
+     710.8,
+     1611.2
+    ],
+    "f1_excl_single": 0.693
+   },
+   {
+    "threshold": 0.35,
+    "tp": 44,
+    "fn": 8,
+    "fp": 74,
+    "fp_in_taps_session": 7,
+    "fp_negative_sessions": 22,
+    "fp_single_session": 45,
+    "precision": 0.373,
+    "precision_excl_single": 0.603,
+    "recall": 0.846,
+    "recall_ci95": [
+     0.75,
+     0.942
+    ],
+    "f1": 0.518,
+    "false_triggers_per_hour": 1042.6,
+    "false_triggers_per_hour_all_nontap": 1420.4,
+    "fth_ci95_poisson_boot": [
+     616.1,
+     1469.1
+    ],
+    "f1_excl_single": 0.704
+   },
+   {
+    "threshold": 0.4,
+    "tp": 44,
+    "fn": 8,
+    "fp": 72,
+    "fp_in_taps_session": 7,
+    "fp_negative_sessions": 21,
+    "fp_single_session": 44,
+    "precision": 0.379,
+    "precision_excl_single": 0.611,
+    "recall": 0.846,
+    "recall_ci95": [
+     0.731,
+     0.923
+    ],
+    "f1": 0.524,
+    "false_triggers_per_hour": 995.2,
+    "false_triggers_per_hour_all_nontap": 1382.0,
+    "fth_ci95_poisson_boot": [
+     568.7,
+     1469.1
+    ],
+    "f1_excl_single": 0.71
+   },
+   {
+    "threshold": 0.45,
+    "tp": 43,
+    "fn": 9,
+    "fp": 68,
+    "fp_in_taps_session": 7,
+    "fp_negative_sessions": 19,
+    "fp_single_session": 42,
+    "precision": 0.387,
+    "precision_excl_single": 0.623,
+    "recall": 0.827,
+    "recall_ci95": [
+     0.712,
+     0.923
+    ],
+    "f1": 0.528,
+    "false_triggers_per_hour": 900.4,
+    "false_triggers_per_hour_all_nontap": 1305.2,
+    "fth_ci95_poisson_boot": [
+     521.3,
+     1326.9
+    ],
+    "f1_excl_single": 0.711
+   },
+   {
+    "threshold": 0.5,
+    "tp": 42,
+    "fn": 10,
+    "fp": 63,
+    "fp_in_taps_session": 6,
+    "fp_negative_sessions": 17,
+    "fp_single_session": 40,
+    "precision": 0.4,
+    "precision_excl_single": 0.646,
+    "recall": 0.808,
+    "recall_ci95": [
+     0.692,
+     0.904
+    ],
+    "f1": 0.535,
+    "false_triggers_per_hour": 805.6,
+    "false_triggers_per_hour_all_nontap": 1209.2,
+    "fth_ci95_poisson_boot": [
+     472.7,
+     1232.1
+    ],
+    "f1_excl_single": 0.718
+   },
+   {
+    "threshold": 0.55,
+    "tp": 41,
+    "fn": 11,
+    "fp": 58,
+    "fp_in_taps_session": 6,
+    "fp_negative_sessions": 14,
+    "fp_single_session": 38,
+    "precision": 0.414,
+    "precision_excl_single": 0.672,
+    "recall": 0.788,
+    "recall_ci95": [
+     0.673,
+     0.885
+    ],
+    "f1": 0.543,
+    "false_triggers_per_hour": 663.5,
+    "false_triggers_per_hour_all_nontap": 1113.2,
+    "fth_ci95_poisson_boot": [
+     331.7,
+     995.2
+    ],
+    "f1_excl_single": 0.725
+   },
+   {
+    "threshold": 0.6,
+    "tp": 41,
+    "fn": 11,
+    "fp": 56,
+    "fp_in_taps_session": 6,
+    "fp_negative_sessions": 12,
+    "fp_single_session": 38,
+    "precision": 0.423,
+    "precision_excl_single": 0.695,
+    "recall": 0.788,
+    "recall_ci95": [
+     0.673,
+     0.885
+    ],
+    "f1": 0.55,
+    "false_triggers_per_hour": 568.7,
+    "false_triggers_per_hour_all_nontap": 1074.9,
+    "fth_ci95_poisson_boot": [
+     236.9,
+     900.4
+    ],
+    "f1_excl_single": 0.739
+   },
+   {
+    "threshold": 0.65,
+    "tp": 37,
+    "fn": 15,
+    "fp": 55,
+    "fp_in_taps_session": 6,
+    "fp_negative_sessions": 12,
+    "fp_single_session": 37,
+    "precision": 0.402,
+    "precision_excl_single": 0.673,
+    "recall": 0.712,
+    "recall_ci95": [
+     0.596,
+     0.827
+    ],
+    "f1": 0.514,
+    "false_triggers_per_hour": 568.7,
+    "false_triggers_per_hour_all_nontap": 1055.7,
+    "fth_ci95_poisson_boot": [
+     284.3,
+     900.4
+    ],
+    "f1_excl_single": 0.692
+   },
+   {
+    "threshold": 0.7,
+    "tp": 35,
+    "fn": 17,
+    "fp": 53,
+    "fp_in_taps_session": 6,
+    "fp_negative_sessions": 11,
+    "fp_single_session": 36,
+    "precision": 0.398,
+    "precision_excl_single": 0.673,
+    "recall": 0.673,
+    "recall_ci95": [
+     0.538,
+     0.808
+    ],
+    "f1": 0.5,
+    "false_triggers_per_hour": 521.3,
+    "false_triggers_per_hour_all_nontap": 1017.3,
+    "fth_ci95_poisson_boot": [
+     236.9,
+     853.0
+    ],
+    "f1_excl_single": 0.673
+   },
+   {
+    "threshold": 0.75,
+    "tp": 30,
+    "fn": 22,
+    "fp": 50,
+    "fp_in_taps_session": 6,
+    "fp_negative_sessions": 11,
+    "fp_single_session": 33,
+    "precision": 0.375,
+    "precision_excl_single": 0.638,
+    "recall": 0.577,
+    "recall_ci95": [
+     0.442,
+     0.712
+    ],
+    "f1": 0.455,
+    "false_triggers_per_hour": 521.3,
+    "false_triggers_per_hour_all_nontap": 959.7,
+    "fth_ci95_poisson_boot": [
+     236.9,
+     853.0
+    ],
+    "f1_excl_single": 0.606
+   },
+   {
+    "threshold": 0.8,
+    "tp": 24,
+    "fn": 28,
+    "fp": 36,
+    "fp_in_taps_session": 5,
+    "fp_negative_sessions": 10,
+    "fp_single_session": 21,
+    "precision": 0.4,
+    "precision_excl_single": 0.615,
+    "recall": 0.462,
+    "recall_ci95": [
+     0.327,
+     0.596
+    ],
+    "f1": 0.429,
+    "false_triggers_per_hour": 473.9,
+    "false_triggers_per_hour_all_nontap": 691.0,
+    "fth_ci95_poisson_boot": [
+     189.6,
+     805.6
+    ],
+    "f1_excl_single": 0.528
+   },
+   {
+    "threshold": 0.85,
+    "tp": 21,
+    "fn": 31,
+    "fp": 27,
+    "fp_in_taps_session": 5,
+    "fp_negative_sessions": 8,
+    "fp_single_session": 14,
+    "precision": 0.438,
+    "precision_excl_single": 0.618,
+    "recall": 0.404,
+    "recall_ci95": [
+     0.269,
+     0.538
+    ],
+    "f1": 0.42,
+    "false_triggers_per_hour": 379.1,
+    "false_triggers_per_hour_all_nontap": 518.2,
+    "fth_ci95_poisson_boot": [
+     142.2,
+     663.5
+    ],
+    "f1_excl_single": 0.489
+   },
+   {
+    "threshold": 0.9,
+    "tp": 13,
+    "fn": 39,
+    "fp": 14,
+    "fp_in_taps_session": 4,
+    "fp_negative_sessions": 3,
+    "fp_single_session": 7,
+    "precision": 0.481,
+    "precision_excl_single": 0.65,
+    "recall": 0.25,
+    "recall_ci95": [
+     0.135,
+     0.365
+    ],
+    "f1": 0.329,
+    "false_triggers_per_hour": 142.2,
+    "false_triggers_per_hour_all_nontap": 268.7,
+    "fth_ci95_poisson_boot": [
+     0.0,
+     331.7
+    ],
+    "f1_excl_single": 0.361
+   },
+   {
+    "threshold": 0.95,
+    "tp": 2,
+    "fn": 50,
+    "fp": 4,
+    "fp_in_taps_session": 2,
+    "fp_negative_sessions": 0,
+    "fp_single_session": 2,
+    "precision": 0.333,
+    "precision_excl_single": 0.5,
+    "recall": 0.038,
+    "recall_ci95": [
+     0.0,
+     0.096
+    ],
+    "f1": 0.069,
+    "false_triggers_per_hour": 0.0,
+    "false_triggers_per_hour_all_nontap": 76.8,
+    "fth_ci95_poisson_boot": [
+     0.0,
+     0.0
+    ],
+    "f1_excl_single": 0.071
+   }
+  ]
+ },
+ "notes": [
+  "Scores are leave-one-session-out (double-tap session scored by a model trained without it), as in tapmodel.py.",
+  "False triggers/hour rests on 1.3 min of negative audio; Poisson CI shown.",
+  "Bootstrap ignores session clustering (6 sessions); treat CIs as optimistic."
+ ]
+}

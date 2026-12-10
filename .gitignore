@@ -33,3 +33,27 @@ analysis/
 
 # post-it pipeline outputs (photos of handwriting, labels)
 postits/data/
+data/raw/breath/
+
+# kept out of git (2026-12-10): other projects, generated data, backups, large binaries
+render/
+data/derived/
+data/raw/radar_cal/
+*.blend1
+cad/case-v2/blender/meshes/pi3bplus.stl
+hub/backups/
+postits/backups/
+result.json
+eval/**/*.jsonl
+eval/**/*.csv
+eval/**/*.jpg
+eval/postits/**/*.json
+eval/postits/**/*.txt
+eval/e2e/out/
+eval/e2e/sessions/
+docs/figures/appendix/F05-crop-check.png
+docs/figures/appendix/F06-hand-check-sheet.jpg
+docs/figures/appendix/F08-postit-samples.png
+docs/figures/appendix/F11-tap-hand-gallery.png
+eval/postits/crop_check.png
+**/.last_deploy

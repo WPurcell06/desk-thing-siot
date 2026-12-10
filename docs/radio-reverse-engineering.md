@@ -1,6 +1,6 @@
-# Radio reverse engineering: the BenQ ScreenBar Halo 2
+# Radio reverse engineering: the BenQ ScreenBar Halo
 
-How a Raspberry Pi came to control a BenQ ScreenBar Halo 2 lamp over its own 2.4 GHz link. The method was to listen to the lamp's wireless controller, work out the packet format from what it sends, and then send the same kind of packets.
+How a Raspberry Pi came to control a BenQ ScreenBar Halo lamp over its own 2.4 GHz link. The method was to listen to the lamp's wireless controller, work out the packet format from what it sends, and then send the same kind of packets.
 
 Statements are labelled **Confirmed** (checked on the real lamp: it reacted, or a CRC passed, or the lamp reported the matching value), **Hypothesis** (fits the data, not tested directly) or **Unknown**. The precise reference is [Lamp protocol](lamp-protocol.md).
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Step 1 of the BenQ Halo 2 controller: does the radio HEAR your remote? RECEIVE ONLY, never transmits.
+"""Step 1 of the BenQ ScreenBar Halo controller: does the radio HEAR your remote? RECEIVE ONLY, never transmits.
 
-  --watch [CH]   live signal-strength readout on one channel (default 5 = 2405 MHz, the Halo 2's channel). Press and hold buttons on
+  --watch [CH]   live signal-strength readout on one channel (default 5 = 2405 MHz, the ScreenBar Halo's channel). Press and hold buttons on
                  the remote near the Pi and watch for spikes.
   --scan         sweep channels 0-100 (2400-2500 MHz), keep the peak strength per channel, list the loudest at the end. Press and HOLD
                  a remote button (brightness) for the whole sweep.

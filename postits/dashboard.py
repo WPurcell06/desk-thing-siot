@@ -43,6 +43,11 @@ TUNNELS = []                      # SSH tunnels to close on exit (Ctrl+C or kill
 RETRY_S = 120
 
 
+# POSTITS_BACKLOG=0 (the NAS): only read photos taken from 10 min before start on. Default 1 keeps the eval behaviour
+# of (re)reading every photo that has no good result for the current prompt version.
+BACKLOG_AFTER = "" if os.environ.get("POSTITS_BACKLOG", "1") != "0" else \
+    time.strftime("snap-%Y%m%d-%H%M%S", time.localtime(time.time() - 600))
+
 class State:
     def __init__(self, snaps, pi, effort):
         self.snaps, self.pi, self.effort = snaps, pi, effort
@@ -82,8 +87,10 @@ class State:
     def schedule_new(self):
         res = self.results()
         n_lab = len(self.labels())
-        for path, _ in self.photos():
+        for path, _ in sorted(self.photos(), key=lambda ps: os.path.basename(ps[0]), reverse=True):   # newest first
             n = os.path.basename(path)
+            if BACKLOG_AFTER and n[:20] < BACKLOG_AFTER:
+                continue    # POSTITS_BACKLOG=0: photos from before this reader started are not re-read (no catch-up bill)
             if not (res.get((n, "baseline")) or {}).get("ok"):
                 self.want(n, "baseline")
             if n_lab and not (res.get((n, "personal")) or {}).get("ok"):
@@ -136,7 +143,13 @@ class State:
         if r["file"] in self.pushed or not self.api:
             return
         self.pushed.add(r["file"])
-        body = json.dumps({k: r.get(k) for k in ("file", "out", "seconds", "model", "arm", "meta", "at")}).encode()
+        body = {k: r.get(k) for k in ("file", "out", "seconds", "model", "arm", "meta", "at")}
+        try:                                       # what to add, decided here (postits/todos.py), not on the kiosk
+            import todos
+            body["todos"] = todos.normalize(r)
+        except Exception as e:  # noqa: BLE001  (a bad reading still reaches the kiosk, without the to-do list)
+            print("todos failed for %s: %s" % (r["file"], e), flush=True)
+        body = json.dumps(body).encode()
         try:
             req = urllib.request.Request(self.api + "/api/postit/read", body, {"Content-Type": "application/json"}, method="POST")
             urllib.request.urlopen(req, timeout=5).read()

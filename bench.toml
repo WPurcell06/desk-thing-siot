@@ -22,7 +22,7 @@ max_pos = 990           # (was 800); 30-990 is the pot's reliable range
 presets = { desk = 300, user = 500, parked = 100 }
 
 [radio]
-enabled = true          # TI CC2500 breakout (247geek), wired 2026-10-29; controls a BenQ ScreenBar Halo 2
+enabled = true          # TI CC2500 breakout (247geek), wired 2026-10-29; controls a BenQ ScreenBar Halo
 spi_bus = 0
 cs = 0                  # CE0 = GPIO8 = pin 24 -> CSn
 # Board -> Pi header (4-wire SPI): GND 20, 3v3 17 (3V3 only), MOSI 19, MISO 21, SCL 23, CSn 24. GD02 / GD00 unused.

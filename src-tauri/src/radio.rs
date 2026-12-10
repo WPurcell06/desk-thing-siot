@@ -1,4 +1,4 @@
-// TI CC2500 2.4 GHz transceiver over Linux spidev (4-wire), used to control a BenQ ScreenBar Halo 2 lamp and read its state.
+// TI CC2500 2.4 GHz transceiver over Linux spidev (4-wire), used to control a BenQ ScreenBar Halo lamp and read its state.
 // The lamp's link is a Holtek BC5602 packet: preamble, 4-byte address, 9-bit PCF (length 6, PID 2, NO_ACK 1), payload, CRC-CCITT
 // (poly 0x1021, start FFFF, over address+PCF+payload; BC5602 datasheet Rev 1.20). The CC2500 has no 9-bit header, so frames are
 // built here as raw bits: for commands the first 16 bits (preamble + address byte 0) become the chip's sync word and the rest goes out

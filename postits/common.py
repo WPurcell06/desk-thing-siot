@@ -17,7 +17,8 @@ DEFAULT_SNAPS = os.environ.get("POSTITS_SNAPS", os.path.join(REPO, "data", "raw"
 RESULTS = os.path.join(DATA, "results.jsonl")
 LABELS = os.path.join(DATA, "labels.jsonl")
 PROFILE = os.path.join(DATA, "profile.json")
-PROMPT_VERSION = "p3"            # p2: what the note means (purpose, day, action); p3: dividers, headings, sub-item levels
+PROMPT_VERSION = os.environ.get("POSTITS_PROMPT", "p3")   # p2: meaning (purpose, day, action); p3: dividers, headings,
+#                                                         sub-item levels; p4: a lone short line is a to-do, not a heading
 
 
 # ---------------------------------------------------------------- schema returned by the model

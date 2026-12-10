@@ -1,0 +1,33 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "desk planner",
+      "intents": [
+        {
+          "name": "WhatsNextIntent",
+          "slots": [],
+          "samples": [
+            "what's next",
+            "what is next",
+            "what's up next",
+            "what's my next task",
+            "what should I do next",
+            "what should I do now",
+            "what should I work on",
+            "what should I work on next",
+            "what am I doing next",
+            "what do I do next",
+            "what now",
+            "next task"
+          ]
+        },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] }
+      ],
+      "types": []
+    }
+  }
+}

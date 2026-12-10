@@ -20,6 +20,11 @@ off unless one of these needs it, and switches itself off afterwards.
     GET  /api/cam/snaps?limit=50              newest saved stills (sidecars)
     GET  /api/cam/snaps/<file>.jpg            one saved still
 
+Dial (the kiosk reads the encoder on the Pi's GPIO; the mic hears its detent clicks as knocks):
+    POST /api/dial                            the kiosk reports a dial turn/press (rate-limited by the kiosk to 5/s)
+    GET  /api/cam/taps also returns "dials": dial event times from 10 s before `since`, so the watcher can drop taps
+                                              that were really the dial
+
 Bound to 127.0.0.1 by default. History is kept as one-second means (3 hours), so memory stays small on a Pi 3.
 Standard library only, Python 3.9 compatible.
 """
@@ -233,6 +238,9 @@ class Handler(BaseHTTPRequestHandler):
                 st["rates"] = {s: srv.agg.rate(s) for s in ("radar", "light", "health")}
                 st["last"] = srv.agg.latest()
                 return self._send(200, st)
+            if u.path == "/api/dial":
+                with srv.dial_lock:
+                    return self._send(200, {"now": time.time(), "dials": list(srv.dials)})
             cam = srv.camera
             if u.path.startswith("/api/cam/") and cam is None:
                 return self._send(503, {"error": "no camera in this recorder"})
@@ -245,8 +253,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(204, {})
                 return self._send_jpeg(bytes(f[3]))
             if u.path == "/api/cam/taps":
-                return self._send(200, {"now": time.time(), "mic": cam.mic,
-                                        "events": cam.taps_since(float(q.get("since", ["0"])[0]))})
+                since = float(q.get("since", ["0"])[0])
+                with srv.dial_lock:
+                    dials = [d for d in srv.dials if d >= min(since, time.time()) - 10]
+                return self._send(200, {"now": time.time(), "mic": cam.mic, "events": cam.taps_since(since),
+                                        "dials": dials})
             if u.path == "/api/cam/micstream":
                 return self._send(200, {"now": time.time(),
                                         "lines": cam.micstream_since(float(q.get("since", ["0"])[0]))})
@@ -288,6 +299,10 @@ class Handler(BaseHTTPRequestHandler):
                     srv.reads.append(body)
                     del srv.reads[:-20]
                 return self._send(200, {"ok": True, "seq": srv.reads_seq})
+            if u.path == "/api/dial":
+                with srv.dial_lock:
+                    srv.dials.append(time.time())
+                return self._send(200, {"ok": True})
             cam = self.server.camera
             if cam is None:
                 return self._send(503, {"error": "no camera in this recorder"})
@@ -321,6 +336,7 @@ class Server(ThreadingHTTPServer):
         super().__init__(addr, Handler)
         self.agg, self.status_fn, self.camera = agg, status_fn, camera
         self.reads, self.reads_seq, self.reads_lock = [], 0, threading.Lock()   # post-it reads for the kiosk (memory only)
+        self.dials, self.dial_lock = deque(maxlen=200), threading.Lock()         # dial event times from the kiosk
 
 
 def start(agg, status_fn=None, bind="127.0.0.1", port=8765, camera=None):

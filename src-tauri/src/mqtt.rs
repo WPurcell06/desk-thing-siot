@@ -78,7 +78,7 @@ pub fn frames_for_select(name: &str, r: &RadioState) -> Result<Vec<[u8; 2]>, Str
 /// Home Assistant discovery messages: (topic, payload). Retained, so HA finds the lamp whenever it starts.
 pub fn discovery(c: &MqttCfg) -> Vec<(String, Value)> {
     let b = &c.base;
-    let device = json!({ "identifiers": [format!("{}-lamp", c.client_id)], "name": c.name, "manufacturer": "BenQ", "model": "ScreenBar Halo 2 (via CC2500 gateway)" });
+    let device = json!({ "identifiers": [format!("{}-lamp", c.client_id)], "name": c.name, "manufacturer": "BenQ", "model": "ScreenBar Halo (via CC2500 gateway)" });
     let avail = json!([{ "topic": format!("{b}/status") }, { "topic": format!("{b}/lamp/available") }]);
     vec![
         (format!("{}/light/{}/config", c.discovery_prefix, c.client_id), json!({

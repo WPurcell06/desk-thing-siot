@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 2 of the BenQ Halo 2 controller, CC2500 version: listen to your remote and recover the lamp's address. RECEIVE ONLY, never transmits.
+"""Step 2 of the BenQ ScreenBar Halo controller, CC2500 version: listen to your remote and recover the lamp's address. RECEIVE ONLY, never transmits.
 
 Set the remote to BACK lamp brightness 10% and colour temperature 3925 K. The payload then contains the bytes 0A 0F 55; the CC2500's
 sync word is 16 bits, so it listens for the last two (0F 55) and keeps the next --len bytes. Those bytes run on into the following packet's

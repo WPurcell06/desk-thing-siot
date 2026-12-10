@@ -1,6 +1,6 @@
 # Lamp protocol reference
 
-What is known about the BenQ ScreenBar Halo 2's radio link, as worked out by listening to the controller and testing on the real lamp. How the findings were reached is in [Radio reverse engineering](radio-reverse-engineering.md).
+What is known about the BenQ ScreenBar Halo's radio link, as worked out by listening to the controller and testing on the real lamp. How the findings were reached is in [Radio reverse engineering](radio-reverse-engineering.md).
 
 Labels: **Confirmed** = checked on the real lamp (visible effect, valid CRC, or the lamp reported the matching value). **Hypothesis** = fits the data, not tested directly. **Unknown** = not determined. This is reverse engineered from one lamp and one controller; nothing here comes from BenQ.
 

@@ -1,6 +1,6 @@
 # Desk Hub Bench documentation
 
-These pages explain how the bench was built, how each device was brought up and tested, and how the BenQ ScreenBar Halo 2 lamp was reverse engineered. They are written for someone learning embedded work who wants to repeat the steps. The dated decision log with every measured number is `DECISIONS.md` in the repository root.
+These pages explain how the bench was built, how each device was brought up and tested, and how the BenQ ScreenBar Halo lamp was reverse engineered. They are written for someone learning embedded work who wants to repeat the steps. The dated decision log with every measured number is `DECISIONS.md` in the repository root.
 
 ## Reading order
 

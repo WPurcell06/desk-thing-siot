@@ -1,0 +1,29 @@
+--- postits/watch.py
++++ postits/watch.py
+@@ -1024,6 +1024,8 @@
+     ap.add_argument("--tap-min-gap", type=int, default=130,
+                     help="ignore double taps whose two knocks are closer than this, in ms (the dial's clicks: 93-109 ms; "
+                          "real double taps: 161 ms and up in the 8 Dec labels, 1 of 72 accepted live taps below 130)")
++    ap.add_argument("--dial-quiet", type=int, default=600,
++                    help="ignore taps within this many ms of a dial event the kiosk reported to the recorder (0: off)")
+     ap.add_argument("--dry-run", action="store_true", help="detect only, never take a photo")
+     ap.add_argument("--debug-dir", help="save each preview with the detected outline here")
+     ap.add_argument("--collect", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fingers"),
+@@ -1177,7 +1179,17 @@
+                         ta = e["at"] + (now - tj["now"])
+                         view.audio.append({"t": ta, "type": e.get("type"), "max": e.get("max"), "bg": e.get("bg"),
+                                            "peak": e.get("peak")})
++                dials = tj.get("dials") if evs else None        # only recorders with POST /api/dial send this
+                 for e in evs:
++                    if e.get("type") == "tap" and dials and a.dial_quiet and any(
++                            abs(e["at"] - d) * 1000 <= a.dial_quiet for d in dials):
++                        line = "ignored: dial turned within %d ms  gap %s ms" % (a.dial_quiet, e.get("gap_ms"))
++                        print("  " + line)
++                        if view:
++                            view.note(line)
++                            view.trial.event("ignored_dial", "")
++                        last_knock = e["at"] + (now - tj["now"])
++                        continue
+                     if e.get("type") == "tap" and (e.get("gap_ms") or 1e9) < a.tap_min_gap:
+                         line = "ignored: gap %s ms (dial?)  peak %s" % (e.get("gap_ms"), e.get("peak"))
+                         print("  " + line)                  # the dial's detent clicks pair up faster than a finger

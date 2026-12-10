@@ -1,0 +1,166 @@
+{
+ "X_F": -4.0,
+ "FRONT_T": 1.7,
+ "Y_D": -69.3,
+ "X_B": 38.4,
+ "X_P": 40.8,
+ "Y0": -112.5,
+ "ZH": 45.8,
+ "R": 5.0,
+ "RI": 2.0,
+ "W": 3.0,
+ "CAM_DX": -0.9,
+ "DRUM_X": 13.4,
+ "DRUM_Z": -27.5,
+ "DRUM_BORE_R": 21.44,
+ "DRUM_R": 18.14,
+ "CORNER_R": 18.3,
+ "DRUM_Y0": -109.5,
+ "DRUM_Y1": -82.8,
+ "DRUM_LEN": 25.0,
+ "DRUM_C": -96.4,
+ "AXLE_R": 2.5,
+ "AXLE_L": 3.0,
+ "CAM_BLOCK": 8.3,
+ "CAM_DEPTH": 5.9,
+ "CAM_LIP": 0.8,
+ "BOARD": [
+  22.4,
+  21.4
+ ],
+ "BOARD_Z": -24.0,
+ "BOARD_X0": 7.1,
+ "DISPLAY_BOSS_Z": 25.5,
+ "SERVO_DY": -9.9,
+ "HORN_R": 17.0,
+ "HORN_L": 3.5,
+ "STACK_DEPTH": 20.21,
+ "KEEP_GAP": 0.35,
+ "STACK_Y": -96.4,
+ "STACK_Z": 4.25,
+ "STACK_W": 19.0,
+ "STACK_L": 23.0,
+ "STACK_T": 23.0,
+ "SKIN": 1.2,
+ "DUAL_X0": 3.25,
+ "DUAL_X1": 29.25,
+ "DUAL_DEPTH": 1.6,
+ "DUAL_Y": [
+  [
+   -88.0,
+   -45.0
+  ],
+  [
+   43.0,
+   70.0
+  ]
+ ],
+ "PORT": [
+  8.5,
+  21.5,
+  27.0,
+  39.0
+ ],
+ "GROOVE_Y": [
+  28.0,
+  38.0
+ ],
+ "GROOVE_DEPTH": 2.0,
+ "OPT_X": 22.0,
+ "OPT_Y": 50.0,
+ "ENC_Y": -78.0,
+ "ENC_Z": 13.0,
+ "ENC_HOLE": 7.3,
+ "ENC_BODY": [
+  12.5,
+  13.4,
+  6.5
+ ],
+ "ENC_SETBACK": 6.0,
+ "ENC_NUT_D": 14.0,
+ "ENC_TUBE_T": 1.7,
+ "EYE_WIN": {
+  "y0": -105.4,
+  "y1": -87.4,
+  "z_top": -18.5,
+  "r": 4.5
+ },
+ "FACE_T": 0.9,
+ "BTN_Y": [
+  -30.0,
+  -13.5,
+  3.0,
+  19.5
+ ],
+ "BTN_X": 12.3,
+ "BTN_POCKET": [
+  15.2,
+  11.2
+ ],
+ "MEMB_T": 1.0,
+ "MEMB_RECESS": 1.15,
+ "MEMB_LIP": 0.45,
+ "MEMB_W": 12.6,
+ "MEMB_END": 10.25,
+ "MEMB_RELIEF": [
+  11.0,
+  0.6
+ ],
+ "MEMB_FLANGE": 0.65,
+ "MEMB_GROOVE": 0.9,
+ "MEMB_SYM": [
+  1.0,
+  0.5
+ ],
+ "SW_GAP": 0.15,
+ "SW_BODY": [
+  8.0,
+  6.4
+ ],
+ "SW_H": 4.3,
+ "SW_ROOF": 1.2,
+ "RAIL_Y": [
+  -49.4,
+  54.3
+ ],
+ "RAIL_TOP": 5.5,
+ "BOSS_Z": 40.0,
+ "COLS_TOP": [
+  -106.0,
+  -40.0,
+  20.0,
+  68.5
+ ],
+ "COLS_BOT": [
+  -42.0,
+  30.5,
+  68.5
+ ],
+ "PILOT": 2.1,
+ "CLEAR": 2.4,
+ "PILOT_M2": 2.1,
+ "DISPLAY_CLEAR": 3.0,
+ "CSK_R": 2.0,
+ "SERVO_EARS": [
+  [
+   13.4,
+   -7.55
+  ],
+  [
+   13.4,
+   -36.05
+  ]
+ ],
+ "KNOB": {
+  "d": 58.0,
+  "l": 7.0,
+  "gap": 0.5,
+  "bore": 6.3,
+  "flat": 4.7,
+  "ribs": 0,
+  "chamfer": 1.2,
+  "pocket_d": 13.5,
+  "pocket_depth": 0.0,
+  "skin": 0.7
+ }
+}

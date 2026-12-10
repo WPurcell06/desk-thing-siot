@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lamp-to-light-sensor identification for the Halo 2 lamp and the OPT4048. THIS TRANSMITS on 2405 MHz at -20 dBm: it changes your lamp's brightness and colour.
+"""Lamp-to-light-sensor identification for the ScreenBar Halo lamp and the OPT4048. THIS TRANSMITS on 2405 MHz at -20 dBm: it changes your lamp's brightness and colour.
 
 The sensor sees lamp light + ambient light (room lights, windows) + noise. This script measures the lamp's part of that, in two steps:
   calibrate   sets the lamp to a grid of brightness and colour codes, waits for it to settle, averages the sensor, and also measures the sensor with the lamp OFF

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 2 of the BenQ Halo 2 controller: listen for your remote and capture packets. RECEIVE ONLY, never transmits.
+"""Step 2 of the BenQ ScreenBar Halo controller: listen for your remote and capture packets. RECEIVE ONLY, never transmits.
 
 Before you start, set the remote to: BACK lamp brightness 10% and colour temperature 3925 K (the BenQ project's address-finding
 recipe: the radio's sync word is a known stretch of that payload). Then run this and keep pressing buttons on the remote.

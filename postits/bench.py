@@ -200,10 +200,14 @@ def main():
     ap.add_argument("readers", nargs="*")
     ap.add_argument("--snaps", default=DEFAULT_SNAPS)
     ap.add_argument("--redo", action="store_true")
+    ap.add_argument("--notes", help="only these notes: a file with one snap file name per line (# comments allowed)")
     ap.add_argument("--table", action="store_true", help="only print the table")
     a = ap.parse_args()
     if a.readers and not a.table:
         labels = {k for k, v in latest_by(read_jsonl(LABELS), lambda r: r["file"]).items() if not v.get("dup_of")}
+        if a.notes:
+            only = {l.strip() for l in open(a.notes) if l.strip() and not l.startswith("#")}
+            labels &= only
         photos = [(p, s) for p, s in find_snaps(a.snaps, "postit") if os.path.basename(p) in labels]
         done = {(r["file"], r["reader"]) for r in read_jsonl(BENCH) if r.get("ok") and r.get("prompt") == PROMPT_VERSION}
         client = None

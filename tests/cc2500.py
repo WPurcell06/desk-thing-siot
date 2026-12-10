@@ -99,7 +99,7 @@ def longest_alternation(data):
     return best
 
 
-# ---- BC5602 packet frames (the Halo 2 link): preamble(8) address(32) PCF(9 = length 6, PID 2, NO_ACK 1) payload CRC(16)
+# ---- BC5602 packet frames (the ScreenBar Halo link): preamble(8) address(32) PCF(9 = length 6, PID 2, NO_ACK 1) payload CRC(16)
 # CRC-CCITT, polynomial 0x1021, start value 0xFFFF, over address + PCF + payload bits (BC5602 datasheet Rev 1.20; confirmed on 27 of 28 captured frames).
 
 def crc16_ccitt(bits, init=0xFFFF):

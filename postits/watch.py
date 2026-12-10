@@ -129,9 +129,10 @@ class NoteCoverReveal:
     A cover that lasts longer than max_cover_s, or a note that moves while 'seen', starts over."""
 
     def __init__(self, remember_s=0.6, cover_s=0.25, cover_frac=0.55, reveal_frac=0.8, same_iou=0.6, settle_s=0.4,
-                 max_cover_s=8.0, min_area=0.03):
+                 max_cover_s=8.0, min_area=0.03, relearn_s=0.8):
         self.remember_s, self.cover_s, self.cover_frac, self.reveal_frac = remember_s, cover_s, cover_frac, reveal_frac
         self.same_iou, self.settle_s, self.max_cover_s, self.min_area = same_iou, settle_s, max_cover_s, min_area
+        self.relearn_s, self.off_since = relearn_s, None    # a finger on the note bends its outline for a moment
         self.state, self.t, self.mem, self.hue, self.base = "idle", 0.0, None, None, 1.0
         self.cand, self.prev, self.still_since, self.info = None, None, None, {}
 
@@ -185,9 +186,13 @@ class NoteCoverReveal:
             if cov < self.cover_frac:
                 self.state, self.t = "covering", now
             elif ok and same < self.same_iou and moved < 4:                     # the note was moved: learn it again
-                self.state, self.cand, self.mem, self.t = "seen", det["corners"], None, now
+                self.off_since = self.off_since or now                          # ...once it stays moved (not a tap)
+                if now - self.off_since >= self.relearn_s:
+                    self.state, self.cand, self.mem, self.t, self.off_since = "seen", det["corners"], None, now, None
             elif not ok and cov < 0.2:
                 self.state, self.mem = "idle", None
+            else:
+                self.off_since = None
         elif st == "covering":                                                   # must stay covered for cover_s
             if cov >= self.cover_frac:
                 self.state = "ready"
@@ -225,11 +230,12 @@ class TapGesture:
               0 -> 0.6 -> 0 cleanly across a tap.
     Then the photo is taken once the hand has gone (colour back, picture still), at most wait_s later."""
 
-    def __init__(self, window_s=None, pre_s=0.5, post_s=1.2, settle_s=0.3, wait_s=5.0, over_frac=0.03, shape_frac=0.10):
+    def __init__(self, window_s=None, pre_s=0.5, post_s=1.2, settle_s=0.3, wait_s=5.0, over_frac=0.03, shape_frac=0.10,
+                 stall_s=3.0, mem_s=8.0):
         if window_s is not None:                            # old symmetric form (tests)
             pre_s = post_s = window_s
         self.pre_s, self.post_s, self.settle_s, self.wait_s, self.over_frac = pre_s, post_s, settle_s, wait_s, over_frac
-        self.shape_frac = shape_frac
+        self.shape_frac, self.stall_s, self.mem_s = shape_frac, stall_s, mem_s
         self.window_s = post_s
         self.hist = collections.deque(maxlen=160)         # (t, finger, hand, fg_over): ~25 s at ~6 frames/s
         self.cand, self.pending, self.still_since, self.msg, self.evidence = None, None, None, "", None
@@ -241,11 +247,19 @@ class TapGesture:
             self.hist.append((now, finger, hand, fg_over))
         if self.cand is not None and now >= self.cand + self.post_s:
             t = self.cand
-            self.cand = None
-            if ncr.mem is None:
+            # hist only holds frames with a remembered note: a note remembered shortly before the tap counts even if
+            # the finger on it has just made the detector lose it
+            if not any(t - self.mem_s <= h[0] <= t + self.post_s for h in self.hist):
+                self.cand = None
                 self.msg = "tap heard, but no note in view: ignored"
                 return "rejected"
             near = [h for h in self.hist if t - self.pre_s <= h[0] <= t + self.post_s]
+            if len(near) < 2:                       # preview stalled around the tap: judge on the next frames instead
+                late = [h for h in self.hist if h[0] >= t - self.pre_s][:4]
+                if len(late) < 2 and now < t + self.post_s + self.stall_s:
+                    return "waiting"
+                near = late if len(late) >= 2 else near
+            self.cand = None
             before = [h for h in self.hist if t - 8.0 <= h[0] < t - 0.2]     # the hand often hovers a few s first
             ev = None
             if any(h[1] for h in near):
@@ -352,7 +366,8 @@ class Presence:
             age = st.get("now", 0) - ((last.get("dist_cm") or {}).get("t") or 0)
             self.present, self.why = self.decide(v("dist_cm"), v("energy_move"), v("energy_still"), age)
         except Exception as e:  # noqa: BLE001
-            self.present, self.why = False, "radar status unavailable (%s)" % type(e).__name__
+            # fail open: a slow tunnel or recorder must not block photos while someone is plainly tapping the note
+            self.present, self.why = True, "radar status unavailable (%s): assuming present" % type(e).__name__
         return self.present
 
     def decide(self, dist, move, still, age):
@@ -902,17 +917,104 @@ def http(url, method="GET", timeout=40):
         return r.status, r.read()
 
 
+class Tunnel:
+    """SSH port forward to the Pi's recorder (it only listens on the Pi's 127.0.0.1), kept alive. ssh drops a dead link
+    within ~10 s (ServerAlive); the main loop reports each failed request, and after 2 in a row, or as soon as ssh itself
+    exits, the forward is reopened with backoff (2 s doubling to 30 s). Before this a dropped link left the watcher
+    running but deaf (9 Dec: down from ~11:00 until noticed at 21:12)."""
+
+    def __init__(self, host, local_port):
+        self.host, self.port = host, local_port
+        self.p = None
+        self.fails = 0
+        self.down_since = None
+        self.next_try = 0.0
+        self.backoff = 2.0
+        self.attempts = 0
+        self.reconnected = False                            # set once per recovery; main() re-arms the camera on it
+
+    def cmd(self):
+        key = os.path.expanduser("~/.ssh/id_ed25519_bench")
+        c = ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+             "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", "-o", "ConnectTimeout=8",
+             "-L", "%d:127.0.0.1:8765" % self.port, self.host]
+        if os.path.exists(key):
+            c[1:1] = ["-i", key]
+        return c
+
+    def probe(self, timeout=3):
+        try:
+            http("http://127.0.0.1:%d/api/cam/status" % self.port, timeout=timeout)
+            return True
+        except (urllib.error.URLError, OSError):
+            return False
+
+    def _spawn(self):
+        self.p = subprocess.Popen(self.cmd())
+        for _ in range(16):                                 # up to ~8 s for ssh to connect and the forward to answer
+            time.sleep(0.5)
+            if self.p.poll() is not None:
+                return False
+            if self.probe(timeout=2):
+                return True
+        return False
+
+    def open(self):
+        if self.probe():                                    # a tunnel left by an earlier watcher still works: reuse it
+            print("reusing the SSH tunnel already on port %d" % self.port)
+            return
+        if not self._spawn():
+            self.kill()
+            sys.exit("SSH tunnel to %s failed" % self.host)
+
+    def kill(self):
+        if self.p is not None and self.p.poll() is None:
+            self.p.terminate()
+            try:
+                self.p.wait(3)
+            except subprocess.TimeoutExpired:
+                self.p.kill()
+        self.p = None
+
+    def dead(self):
+        """The ssh we started has exited (network drop, Pi reboot, Mac sleep)."""
+        return self.p is not None and self.p.poll() is not None
+
+    def ok(self):
+        if self.down_since is not None:
+            print("tunnel reconnected after %.0f s (%d attempt%s)" % (time.time() - self.down_since, self.attempts,
+                                                                      "" if self.attempts == 1 else "s"))
+            self.reconnected = True
+        self.fails, self.down_since, self.backoff, self.attempts = 0, None, 2.0, 0
+
+    def failed(self, why=""):
+        """One failed request through the tunnel. Returns a line for the live view when it acts, else None."""
+        self.fails += 1
+        if self.fails < 2 and not self.dead():
+            return None
+        now = time.time()
+        if self.down_since is None:
+            self.down_since = now
+            print("tunnel down%s: reconnecting" % (" (%s)" % why if why else ""))
+        if now < self.next_try:
+            return None
+        self.attempts += 1
+        self.kill()                                         # also replaces a reused tunnel from an earlier watcher
+        up = self._spawn()
+        self.next_try = time.time() + (0 if up else self.backoff)
+        if not up:
+            print("tunnel still down (attempt %d), next try in %.0f s" % (self.attempts, self.backoff))
+            self.backoff = min(self.backoff * 2, 30.0)
+            return "tunnel down: attempt %d failed" % self.attempts
+        return "tunnel reopened (attempt %d)" % self.attempts
+
+
 def tunnel(host, local_port):
-    key = os.path.expanduser("~/.ssh/id_ed25519_bench")
-    cmd = ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-L",
-           "%d:127.0.0.1:8765" % local_port, host]
-    if os.path.exists(key):
-        cmd[1:1] = ["-i", key]
-    p = subprocess.Popen(cmd)
-    time.sleep(2.0)
-    if p.poll() is not None:
-        sys.exit("SSH tunnel to %s failed" % host)
-    return p
+    """Old one-shot API, still used by postits/dashboard.py's sync: opens (or reuses) the forward and returns the ssh
+    process, or None when an earlier tunnel on that port was reused. The watcher itself uses Tunnel, which reconnects."""
+    t = Tunnel(host, local_port)
+    t.open()
+    return t.p
 
 
 def main():
@@ -927,6 +1029,11 @@ def main():
     ap.add_argument("--view", type=int, default=8793, help="port of the live debug page (0: off)")
     ap.add_argument("--mic-thr", type=int, default=800, help="knock peak floor sent to the device at start (0: leave it)")
     ap.add_argument("--mic-ratio", type=int, default=50, help="knock must be ratio/10 x the background")
+    ap.add_argument("--tap-min-gap", type=int, default=130,
+                    help="ignore double taps whose two knocks are closer than this, in ms (the dial's clicks: 93-109 ms; "
+                         "real double taps: 161 ms and up in the 8 Dec labels, 1 of 72 accepted live taps below 130)")
+    ap.add_argument("--dial-quiet", type=int, default=600,
+                    help="ignore taps within this many ms of a dial event the kiosk reported to the recorder (0: off)")
     ap.add_argument("--dry-run", action="store_true", help="detect only, never take a photo")
     ap.add_argument("--debug-dir", help="save each preview with the detected outline here")
     ap.add_argument("--collect", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fingers"),
@@ -936,7 +1043,8 @@ def main():
 
     tun = None
     if a.pi:
-        tun = tunnel(a.pi, 18765)
+        tun = Tunnel(a.pi, 18765)
+        tun.open()
         api = a.api or "http://127.0.0.1:18765"
     else:
         api = a.api or "http://127.0.0.1:8765"
@@ -968,21 +1076,43 @@ def main():
     last_knock = 0.0
     stale_since = None
     try:
-        http(api + "/api/cam/preview?on=1", "POST", 5)
-        if use_tap and a.mic_thr:
-            try:                                            # the knock threshold lives on the device; set ours each start
-                http(api + "/api/cam/mic?" + urllib.parse.urlencode({"cmd": "thr %d %d" % (a.mic_thr, a.mic_ratio)}), "POST", 5)
-                http(api + "/api/cam/mic?" + urllib.parse.urlencode({"cmd": "debug on"}), "POST", 5)   # knock + level lines
-                print("mic knock threshold %d, %.1fx background" % (a.mic_thr, a.mic_ratio / 10))
-            except (urllib.error.URLError, OSError) as e:
-                print("could not set the mic threshold: %s" % e)
+        def arm():                                          # camera preview + our knock threshold; again after a reconnect
+            http(api + "/api/cam/preview?on=1", "POST", 5)
+            if use_tap and a.mic_thr:
+                try:                                        # the knock threshold lives on the device; set ours each start
+                    http(api + "/api/cam/mic?" + urllib.parse.urlencode({"cmd": "thr %d %d" % (a.mic_thr, a.mic_ratio)}), "POST", 5)
+                    http(api + "/api/cam/mic?" + urllib.parse.urlencode({"cmd": "debug on"}), "POST", 5)   # knock + level lines
+                    print("mic knock threshold %d, %.1fx background" % (a.mic_thr, a.mic_ratio / 10))
+                except (urllib.error.URLError, OSError) as e:
+                    print("could not set the mic threshold: %s" % e)
+
+        arm()
         while True:
+            if tun and tun.dead():                          # ssh exited: reopen now, do not wait for a request to time out
+                line = tun.failed("ssh exited")
+                if line and view:
+                    view.note(line)
             try:
                 code, body = http(api + "/api/cam/frame.jpg", timeout=5)
             except (urllib.error.URLError, OSError) as e:
                 print("recorder not reachable: %s" % e)
+                if tun:
+                    line = tun.failed(str(e))
+                    if line and view:
+                        view.note(line)
                 time.sleep(2)
                 continue
+            if tun:
+                tun.ok()
+                if tun.reconnected:
+                    tun.reconnected = False
+                    if view:
+                        view.note("tunnel reconnected: camera re-armed")
+                    try:
+                        arm()
+                    except (urllib.error.URLError, OSError) as e:
+                        print("could not re-arm the camera: %s" % e)
+                    tap_since = None                        # taps heard while down are stale: start from now
             if code != 200 or not body:
                 stale_since = stale_since or time.time()
                 if time.time() - stale_since > 4:        # the stream sometimes stops after a still: restart the preview
@@ -1057,7 +1187,25 @@ def main():
                         ta = e["at"] + (now - tj["now"])
                         view.audio.append({"t": ta, "type": e.get("type"), "max": e.get("max"), "bg": e.get("bg"),
                                            "peak": e.get("peak")})
+                dials = tj.get("dials") if evs else None        # only recorders with POST /api/dial send this
                 for e in evs:
+                    if e.get("type") == "tap" and dials and a.dial_quiet and any(
+                            abs(e["at"] - d) * 1000 <= a.dial_quiet for d in dials):
+                        line = "ignored: dial turned within %d ms  gap %s ms" % (a.dial_quiet, e.get("gap_ms"))
+                        print("  " + line)
+                        if view:
+                            view.note(line)
+                            view.trial.event("ignored_dial", "")
+                        last_knock = e["at"] + (now - tj["now"])
+                        continue
+                    if e.get("type") == "tap" and (e.get("gap_ms") or 1e9) < a.tap_min_gap:
+                        line = "ignored: gap %s ms (dial?)  peak %s" % (e.get("gap_ms"), e.get("peak"))
+                        print("  " + line)                  # the dial's detent clicks pair up faster than a finger
+                        if view:
+                            view.note(line)
+                            view.trial.event("ignored_gap", "gap %s ms" % e.get("gap_ms"))
+                        last_knock = e["at"] + (now - tj["now"])
+                        continue
                     if e.get("type") == "tap":
                         t_tap = e["at"] + (now - tj["now"])        # Pi clock -> this machine's clock
                         tg.tap(t_tap)
@@ -1173,7 +1321,7 @@ def main():
         except Exception:  # noqa: BLE001
             pass
         if tun:
-            tun.terminate()
+            tun.kill()
 
 
 if __name__ == "__main__":

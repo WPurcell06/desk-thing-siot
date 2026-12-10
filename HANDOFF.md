@@ -4,7 +4,7 @@ Read this first, then `DECISIONS.md` (dated log of every decision and measured n
 
 ## The project in one paragraph
 
-A local-only Tauri v2 touchscreen hardware test suite on a Raspberry Pi 3B (host `desk-thing`, user `wpurcell`, ~192.168.1.x), built on the user's Mac and deployed over LAN SSH. Pages: Home, Touch, System, Radar, Camera, Colour, Servo, Radio (more were planned, see "Left over"). The Radio page grew into a **controller for a BenQ ScreenBar Halo 2 lamp** through a TI CC2500 radio board. The user is a student learning embedded work: explain briefly, give honest plain answers, and let them run long or interactive radio commands themselves.
+A local-only Tauri v2 touchscreen hardware test suite on a Raspberry Pi 3B (host `desk-thing`, user `wpurcell`, ~192.168.1.x), built on the user's Mac and deployed over LAN SSH. Pages: Home, Touch, System, Radar, Camera, Colour, Servo, Radio (more were planned, see "Left over"). The Radio page grew into a **controller for a BenQ ScreenBar Halo lamp** through a TI CC2500 radio board. The user is a student learning embedded work: explain briefly, give honest plain answers, and let them run long or interactive radio commands themselves.
 
 ## How to work here
 

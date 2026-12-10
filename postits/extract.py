@@ -81,6 +81,16 @@ Meaning rules: also say what the note is for and what the desk system should do 
   resolving words like "tmrw", never a default.
 - purpose, for_date and summary describe the whole note. Do not invent items or dates that are not on the note."""
 
+# p4: a short line standing on its own is a to-do, not a heading (9 Dec: "Software Section" under a crossed-out "Test"
+# came back as a heading, so the kiosk had no task to add). Kept behind POSTITS_PROMPT until it is shown not to hurt.
+P4_RULE = """
+- Headings need something under them. Call a line a heading only when items follow it as its group (indented,
+  arrowed or listed under it) or it has a rule drawn under or after it. A short line standing on its own (e.g.
+  "Software section", "Email Sam", "Report") is a to-do (action task) even when it is written large or alone on the
+  note, or sits under crossed-out lines."""
+if PROMPT_VERSION >= "p4":
+    SYSTEM = SYSTEM + P4_RULE
+
 
 def small_b64(path, side):
     img = cv2.imread(path)
@@ -97,6 +107,49 @@ def b64(path):
 
 
 CROP_MARGIN = 0.10     # grow the found outline by 10 % so writing near the edge (a "Monday" heading) is not cut off
+
+
+EXTEND_UP = os.environ.get("POSTITS_EXTEND_UP", "1") != "0"
+
+
+def extend_up(img, corners, max_frac=0.45, step_frac=0.01):
+    """Move the top edge of the found note up while the strip just above it still has the note's colour (hue and
+    saturation) at any brightness: the camera's shadow band darkens the top of the note and the detector stops at the
+    shadow line, cutting off a heading. Returns (corners, extension as a fraction of the note height)."""
+    import numpy as np
+    q = detect.order(corners).astype(float)                 # tl, tr, br, bl
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    H, W = img.shape[:2]
+    mask = np.zeros((H, W), np.uint8)
+    cv2.fillConvexPoly(mask, q.astype(np.int32), 1)
+    px = hsv[mask.astype(bool)]
+    hue, sat = np.median(px[:, 0]), np.median(px[:, 1])
+    up = ((q[0] - q[3]) + (q[1] - q[2])) / 2                # bottom -> top edge vector
+    hgt = np.linalg.norm(up)
+    if hgt < 10 or sat < 40:                                  # pale / unsaturated note: colour test unreliable
+        return corners, 0.0
+    u = up / hgt
+    step = step_frac * hgt
+    ts = np.linspace(0.2, 0.8, 25)                          # middle of the top edge
+    ext = 0.0
+    while ext + step <= max_frac * hgt:
+        d = ext + step
+        a, b = q[0] + u * d, q[1] + u * d
+        pts = a[None, :] + (b - a)[None, :] * ts[:, None]
+        xs, ys = pts[:, 0].round().astype(int), pts[:, 1].round().astype(int)
+        if ys.min() < 0 or xs.min() < 0 or xs.max() >= W:
+            break
+        s = hsv[ys, xs]
+        dh = np.minimum(abs(s[:, 0].astype(int) - hue), 180 - abs(s[:, 0].astype(int) - hue))
+        ok = (dh <= 12) & (s[:, 1] >= 0.5 * sat) & (s[:, 2] >= 25)
+        if ok.mean() < 0.7:
+            break
+        ext = d
+    if ext <= 0:
+        return corners, 0.0
+    q[0] += u * ext
+    q[1] += u * ext
+    return q.tolist(), ext / hgt
 
 
 def grow(corners, w, h, k):
@@ -135,6 +188,9 @@ def crop_note(path, side):
         corners = [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]]
     if corners is None:          # no outline found: still straighten the whole photo so a sideways note is turned upright
         corners, info = [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], {"source": "full"}
+    if info["source"] == "detect" and EXTEND_UP:
+        corners, up = extend_up(img, corners)                # a top band in shadow is often missed by the detector
+        info["extended_up"] = round(up, 3)
     if info["source"] in ("detect", "hint"):
         corners = grow(corners, w, h, CROP_MARGIN)          # detection can sit inside the note's edge: keep a margin
     out = os.path.join(DATA, "crops", os.path.basename(path))

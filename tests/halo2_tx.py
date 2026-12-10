@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 3 of the BenQ Halo 2 controller: send ONE frame to the lamp and listen for its acknowledgement. THIS TRANSMITS on 2405 MHz.
+"""Step 3 of the BenQ ScreenBar Halo controller: send ONE frame to the lamp and listen for its acknowledgement. THIS TRANSMITS on 2405 MHz.
 
 The frame is built the way the BC5602 builds it (preamble 0x55, 4-byte address, 9-bit PCF, payload, CRC-CCITT) and sent through the
 CC2500 as sync word + data bytes; the chip then drops straight into receive to catch the lamp's ACK. Default power is -20 dBm.

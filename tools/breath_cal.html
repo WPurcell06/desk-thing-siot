@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Breathing calibration</title>
+<style>
+:root{--bg:#111;--fg:#eee;--dim:#888;--line:#2a2a2a;--acc:#4fb3bf;--warn:#e0a040;--bad:#e05a5a;--ok:#5ac87a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,system-ui,sans-serif}
+header{display:flex;gap:16px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0 12px 0 0}.pill{padding:2px 8px;border-radius:10px;background:#222;color:var(--dim);font-size:13px}
+.pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}.pill.warn{color:var(--warn)}
+main{display:grid;grid-template-columns:minmax(380px,1.1fr) 1fr;gap:16px;padding:16px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:#181818;border:1px solid var(--line);border-radius:10px;padding:14px}
+h2{font-size:13px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px}
+#stage{display:flex;flex-direction:column;align-items:center;min-height:470px;justify-content:flex-start}
+#btitle{font-size:22px;font-weight:600;margin:4px 0 2px;text-align:center}#btext{color:#ccc;text-align:center;max-width:460px;min-height:44px}
+#pacer{width:300px;height:300px;margin:6px 0}#cue{font-size:26px;font-weight:600;height:34px}
+#clock{font-variant-numeric:tabular-nums;color:var(--dim);font-size:14px;margin-top:4px}
+#bar{width:100%;height:6px;background:#222;border-radius:3px;overflow:hidden;margin-top:10px}#bar>div{height:100%;width:0;background:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;justify-content:center}
+button{background:#262626;color:var(--fg);border:1px solid #333;border-radius:8px;padding:8px 14px;font-size:14px;cursor:pointer}
+button:hover{background:#303030}button.primary{background:var(--acc);color:#071315;border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.4;cursor:default}
+#tap{width:100%;padding:18px;font-size:18px;margin-top:12px}#tap.flash{background:var(--ok);color:#000}
+ol#plan{margin:0;padding-left:20px;color:var(--dim);font-size:14px}ol#plan li.cur{color:var(--fg);font-weight:600}ol#plan li.done{color:#555;text-decoration:line-through}
+canvas.chart{width:100%;height:140px;display:block}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:3px 6px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+td.hit{color:var(--ok)}td.miss{color:var(--bad)}.note{color:var(--dim);font-size:12px;margin-top:6px}
+.big{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
+label{color:var(--dim);font-size:13px}
+</style></head><body>
+<header><h1>Breathing calibration</h1>
+<span id="sRec" class="pill">radar …</span><span id="sWhoop" class="pill">Whoop …</span><span id="sClock" class="pill">clock …</span>
+<span id="sLog" class="pill"></span>
+<label><input type="checkbox" id="sound" checked> sound</label>
+</header>
+<main>
+<section class="card" id="stage">
+  <div id="btitle">Ready</div>
+  <div id="btext">Sit where you normally work, laptop open on this page, hands still. About 22 minutes. Press Start.</div>
+  <canvas id="pacer" width="600" height="600"></canvas>
+  <div id="cue"></div>
+  <div id="clock"></div>
+  <div id="bar"><div></div></div>
+  <div class="row">
+    <button id="start" class="primary">Start</button>
+    <button id="pause" disabled>Pause</button>
+    <button id="skip" disabled>Skip block</button>
+    <button id="redo" disabled>Redo block</button>
+  </div>
+  <div class="row">
+    <button id="xlean">Extra: lean back, 10/min</button>
+    <button id="xtype">Extra: typing, 10/min pacer</button>
+    <button id="xnat">Extra: natural + taps</button>
+  </div>
+  <button id="tap">Tap on each in-breath (Space)</button>
+  <div class="note" id="tapinfo">Taps are logged in every block; they matter most in the natural-breathing blocks.</div>
+</section>
+<section style="display:flex;flex-direction:column;gap:16px">
+  <div class="card"><h2>Plan</h2><ol id="plan"></ol></div>
+  <div class="card"><h2>Radar: moving energy at your gate and its neighbours, last 60 s</h2><canvas class="chart" id="cRadar" width="900" height="280"></canvas>
+    <div class="note" id="radarinfo"></div></div>
+  <div class="card" style="display:flex;gap:18px;align-items:center">
+    <div><h2>Whoop HR</h2><div class="big" id="hr">–</div></div>
+    <canvas class="chart" id="cHr" width="700" height="200" style="flex:1;height:100px"></canvas></div>
+  <div class="card"><h2>Rough check after each block</h2>
+    <table id="res"><thead><tr><th>Block</th><th>Target</th><th>Taps</th><th>Your gate</th><th>−2</th><th>−1</th><th>+1</th><th>+2</th><th>HR</th></tr></thead><tbody></tbody></table>
+    <div class="note">Breaths/min from the strongest spectral peak (4–40/min) in the radar's 1 s averages over the block. A rough live check only: the real analysis uses the full 10 Hz frames and an empty-room threshold. "Your gate" is the gate at your measured distance.</div></div>
+</section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const post=(event,extra={})=>fetch('/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event,...extra})}).catch(()=>{});
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+let GATE_M=null;
+const gm=()=>GATE_M||0.75;
+const userGate=d=>d==null?null:Math.max(0,Math.min(8,Math.floor(d/(gm()*100))));
+const PACED=shuffle([6,10,15,20]);
+const STILL='Sit as you normally work, hands still in your lap or on the desk, eyes on the circle.';
+let plan=[
+ {kind:'settle',dur:60,title:'Settle',text:'Breathe normally and sit still. This gives the radar a baseline.'},
+ ...PACED.map(r=>({kind:'paced',rate:r,dur:120,title:`Paced: ${r} breaths/min`,text:'Breathe in as the circle grows, out as it shrinks. '+STILL})),
+ {kind:'natural',dur:120,tap:true,title:'Natural breathing + taps',text:'Breathe normally. Press Space (or the button) at the start of every in-breath.'},
+ {kind:'hold',dur:20,title:'Breath-hold 1 of 3',text:'Breathe out gently, then hold still without breathing.'},
+ {kind:'recover',dur:40,title:'Recover',text:'Breathe normally.'},
+ {kind:'hold',dur:20,title:'Breath-hold 2 of 3',text:'Breathe out gently, then hold.'},
+ {kind:'recover',dur:40,title:'Recover',text:'Breathe normally.'},
+ {kind:'hold',dur:20,title:'Breath-hold 3 of 3',text:'Breathe out gently, then hold.'},
+ {kind:'recover',dur:40,title:'Recover',text:'Breathe normally.'},
+ {kind:'typing',dur:120,title:'Typing',text:'Type normally in another window (any text). Breathe normally. Shows where the method breaks.'},
+ {kind:'empty',dur:120,title:'Empty desk',text:'Leave the desk, out of the room if you can. Two tones mean come back.'},
+];
+const EXTRA={
+ xlean:{kind:'paced',rate:10,dur:120,variant:'lean_back',title:'Extra: lean back, 10/min',text:'Lean back in the chair (about 1 m from the radar). Follow the circle.'},
+ xtype:{kind:'paced',rate:10,dur:120,variant:'typing',title:'Extra: typing, 10/min',text:'Type slowly while following the circle as best you can.'},
+ xnat:{kind:'natural',dur:120,tap:true,variant:'extra',title:'Extra: natural + taps',text:'Breathe normally. Space at the start of every in-breath.'},
+};
+const GAP=10;
+let started=false,lastOut=-1,idx=-1,cur=null,phase='idle',tStart=0,elapsed=0,paused=false,lastIn=-1,taps=[],blockId=0,queueExtra=null,running=false;
+function renderPlan(){$('#plan').innerHTML=plan.map((b,i)=>`<li class="${i<idx||(b.done)?'done':''} ${i==idx?'cur':''}">${b.title} · ${b.dur}s</li>`).join('')}
+renderPlan();
+// audio
+let AC=null;function beep(f,d=.12,g=.08){if(!$('#sound').checked)return;AC=AC||new AudioContext();const o=AC.createOscillator(),v=AC.createGain();o.frequency.value=f;v.gain.value=g;o.connect(v).connect(AC.destination);o.start();v.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.stop(AC.currentTime+d)}
+// pacer drawing
+const pc=$('#pacer'),px=pc.getContext('2d');
+function drawPacer(level,color,label){px.clearRect(0,0,600,600);px.beginPath();px.arc(300,300,280,0,7);px.strokeStyle='#2a2a2a';px.lineWidth=4;px.stroke();
+ const r=90+190*level;px.beginPath();px.arc(300,300,r,0,7);px.fillStyle=color;px.globalAlpha=.85;px.fill();px.globalAlpha=1;
+ if(label){px.fillStyle='#071315';px.font='600 48px system-ui';px.textAlign='center';px.textBaseline='middle';px.fillText(label,300,300)}}
+drawPacer(0,'#333');
+function startBlock(b){cur=b;blockId++;phase='block';tStart=performance.now();elapsed=0;lastIn=-1;lastOut=-1;taps=[];
+ $('#btitle').textContent=b.title;$('#btext').textContent=b.text;
+ post('block_start',{block:blockId,kind:b.kind,rate:b.rate||null,dur:b.dur,variant:b.variant||null,title:b.title});
+ beep(880,.2);}
+function endBlock(aborted){const b=cur;post('block_end',{block:blockId,kind:b.kind,rate:b.rate||null,aborted:!!aborted,taps:taps.length});
+ if(!aborted&&['paced','natural','settle','hold','recover','typing'].includes(b.kind))check(b,blockId,taps.slice(),b.dur);
+ if(b.kind=='empty'){beep(660,.25,.15);setTimeout(()=>beep(880,.25,.15),350)}else beep(440,.2);
+ b.done=!aborted;cur=null;}
+function next(){
+ if(queueExtra){const e=queueExtra;queueExtra=null;gap({...e},true);return}
+ if(!started){phase='idle';running=false;cur=null;$('#btitle').textContent='Ready';$('#btext').textContent='Extra block logged. Press Start for the full protocol.';$('#cue').textContent='';$('#clock').textContent='';drawPacer(0,'#333');setButtons();return}
+ idx++;renderPlan();if(idx>=plan.length){phase='idle';running=false;$('#btitle').textContent='Done';$('#btext').textContent='All blocks logged. You can run extras, or stop the script with Ctrl-C.';$('#cue').textContent='';$('#clock').textContent='';drawPacer(0,'#333');post('protocol_done');setButtons();return}
+ gap(plan[idx],false)}
+let pending=null,gapStart=0;
+function gap(b,isExtra){pending=b;phase='gap';gapStart=performance.now();elapsed=0;$('#btitle').textContent='Next: '+b.title;$('#btext').textContent=b.text;$('#cue').textContent='';drawPacer(0,'#333');setButtons()}
+function setButtons(){$('#start').disabled=running;$('#pause').disabled=!running;$('#skip').disabled=!running;$('#redo').disabled=!running;$('#pause').textContent=paused?'Resume':'Pause'}
+$('#start').onclick=()=>{AC=AC||new AudioContext();running=true;started=true;post('protocol_start',{paced_order:PACED});next();setButtons()};
+$('#pause').onclick=()=>{paused=!paused;if(paused){if(phase=='block'){const b=cur;endBlock(true);gap({...b},true)}post('pause');$('#clock').textContent='paused: the block restarts from the beginning'}
+ else{post('resume');gapStart=performance.now()}setButtons()};
+$('#skip').onclick=()=>{if(phase=='block')endBlock(true);post('skip',{block:blockId});next()};
+$('#redo').onclick=()=>{if(phase=='block'){const b=cur;endBlock(true);gap({...b},true)}else if(pending)gap(pending,true);post('redo')};
+for(const k in EXTRA)$('#'+k).onclick=()=>{if(!running){running=true;paused=false;setButtons();gap({...EXTRA[k]},true)}else{queueExtra=EXTRA[k];$('#tapinfo').textContent=EXTRA[k].title+' runs after this block'}post('extra_queued',{which:k})};
+// tap
+function tap(){const t=performance.now();taps.push(t);post('tap',{block:cur?blockId:null,kind:cur?cur.kind:phase});$('#tap').classList.add('flash');setTimeout(()=>$('#tap').classList.remove('flash'),120);
+ const n=taps.length;if(n>=3){const iv=[];for(let i=1;i<n;i++)iv.push(taps[i]-taps[i-1]);iv.sort((a,b)=>a-b);$('#tapinfo').textContent=`${n} taps this block · about ${(60000/iv[iv.length>>1]).toFixed(1)} breaths/min`}else $('#tapinfo').textContent=`${n} taps this block`}
+$('#tap').onclick=tap;document.addEventListener('keydown',e=>{if(e.code=='Space'){e.preventDefault();if(!e.repeat)tap()}});
+// main loop
+function frame(){const now=performance.now();
+ if(running&&!paused){
+  if(phase=='gap'){const left=GAP-(now-gapStart)/1000;$('#clock').textContent=`starts in ${Math.ceil(left)} s`;$('#bar>div').style.width='0';if(left<=0){startBlock(pending)}}
+  else if(phase=='block'){const b=cur,t=(now-tStart)/1000;$('#clock').textContent=`${Math.floor(t)} / ${b.dur} s`;$('#bar>div').style.width=Math.min(100,100*t/b.dur)+'%';
+   if(b.kind=='paced'){const T=60/b.rate,ti=.4*T,p=t%T,n=Math.floor(t/T);if(n!=lastIn){lastIn=n;post('pace_in',{block:blockId,n,rate:b.rate});beep(620)}
+    let lv,lab;if(p<ti){lv=.5-.5*Math.cos(Math.PI*p/ti);lab='In'}else{lv=.5+.5*Math.cos(Math.PI*(p-ti)/(T-ti));lab='Out';if(lastOut!=n){lastOut=n;beep(392,.12,.05)}}
+    drawPacer(lv,lab=='In'?'#4fb3bf':'#3b7f87',lab);$('#cue').textContent=lab=='In'?'Breathe in':'Breathe out'}
+   else if(b.kind=='hold'){drawPacer(.15,'#e0a040','Hold');$('#cue').textContent='Hold';}
+   else if(b.kind=='empty'){drawPacer(0,'#333','');$('#cue').textContent='Away from the desk'}
+   else {drawPacer(.35,'#2c4f53','');$('#cue').textContent=b.tap?'Tap each in-breath':'Breathe normally'}
+   if(t>=b.dur){endBlock(false);next()}}}
+ requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+// rough spectral check
+function peak(x,step){const n=x.length;if(n<20)return null;const xs=x.map((v,i)=>[i,v]).filter(p=>p[1]!=null);if(xs.length<n*.7)return null;
+ const m=xs.length,mi=xs.reduce((a,p)=>a+p[0],0)/m,mv=xs.reduce((a,p)=>a+p[1],0)/m;let sxy=0,sxx=0;for(const[i,v]of xs){sxy+=(i-mi)*(v-mv);sxx+=(i-mi)**2}const k=sxx?sxy/sxx:0;
+ let best=null,tot=0,cnt=0;for(let bpm=4;bpm<=40;bpm+=.25){const f=bpm/60*step;let re=0,im=0;for(const[i,v]of xs){const y=v-mv-k*(i-mi),w=.5-.5*Math.cos(2*Math.PI*i/(n-1));re+=y*w*Math.cos(2*Math.PI*f*i);im-=y*w*Math.sin(2*Math.PI*f*i)}
+  const p=re*re+im*im;tot+=p;cnt++;if(!best||p>best[1])best=[bpm,p]}
+ return {bpm:best[0],q:best[1]/(tot/cnt)}}
+async function check(b,id,tp,dur){try{const d=await (await fetch('/radar?seconds='+dur)).json(),S=d.series,step=d.step;
+  const dist=(S.dist_cm||[]).filter(v=>v).sort((a,b)=>a-b),dm=dist.length?dist[dist.length>>1]:null,ug=userGate(dm);
+  const est=[0,1,2,3,4,5,6,7,8].map(g=>peak(S['gate_move_'+g]||[],step));
+  let tr='–';if(tp.length>=3){const iv=[];for(let i=1;i<tp.length;i++)iv.push(tp[i]-tp[i-1]);iv.sort((a,b)=>a-b);tr=(60000/iv[iv.length>>1]).toFixed(1)}
+  const hr=await (await fetch('/whoop?seconds='+dur)).json(),hv=hr.hr.map(h=>h[1]);const hrs=hv.length?`${Math.min(...hv)}–${Math.max(...hv)}`:'–';
+  const target=b.rate||(tr!='–'?+tr:null);
+  const cell=e=>{if(!e)return'<td>–</td>';const hit=target&&Math.abs(e.bpm-target)<=2;return `<td class="${target?(hit?'hit':'miss'):''}" title="peak/mean ${e.q.toFixed(1)}">${e.bpm.toFixed(1)}</td>`};
+  const ue=ug!=null?est[ug]:null,nb=[-2,-1,1,2].map(k=>ug!=null?est[ug+k]||null:null);
+  const row=`<tr><td>${b.title}</td><td>${b.rate||'–'}</td><td>${tr}</td>${cell(ue).replace('<td','<td style="font-weight:600"')}${nb.map(cell).join('')}<td>${hrs}</td></tr>`;
+  $('#res tbody').insertAdjacentHTML('beforeend',row);
+  post('rough_check',{block:id,kind:b.kind,rate:b.rate||null,dist_cm:dm,user_gate:ug,gate_m:GATE_M,est:est.map(e=>e&&{bpm:e.bpm,q:+e.q.toFixed(2)}),tap_rate:tr=='–'?null:+tr,hr:hv.length?[Math.min(...hv),Math.max(...hv)]:null});
+ }catch(e){console.log(e)}}
+// live charts and status
+const COL=['#4fb3bf','#e0a040','#c06bd0','#8fbf5a'];
+function line(cv,series,colors,ymin,ymax){const c=cv.getContext('2d'),W=cv.width,H=cv.height;c.clearRect(0,0,W,H);c.strokeStyle='#2a2a2a';c.lineWidth=1;for(let i=1;i<4;i++){c.beginPath();c.moveTo(0,H*i/4);c.lineTo(W,H*i/4);c.stroke()}
+ series.forEach((s,k)=>{c.beginPath();c.strokeStyle=colors[k];c.lineWidth=2.5;let on=false;s.forEach((v,i)=>{if(v==null){on=false;return}const x=W*i/Math.max(1,s.length-1),y=H-(v-ymin)/(ymax-ymin||1)*H;on?c.lineTo(x,y):c.moveTo(x,y);on=true});c.stroke()})}
+async function poll(){try{const s=await (await fetch('/state')).json();
+  $('#sRec').textContent=s.fake?'radar: FAKE':(s.recorder?'radar: connected':'radar: not reachable');$('#sRec').className='pill '+(s.recorder&&!s.fake?'ok':'bad');
+  $('#sWhoop').textContent='Whoop: '+s.whoop;$('#sWhoop').className='pill '+(s.whoop=='live'?'ok':(s.whoop=='off'?'':'warn'));
+  $('#sClock').textContent=s.offset!=null?`Pi clock ${s.offset>=0?'+':''}${(s.offset*1000).toFixed(0)} ms (rtt ${(s.rtt*1000).toFixed(0)} ms)`:'clock: not synced';$('#sClock').className='pill '+(s.offset!=null?'ok':'bad');
+  $('#sLog').textContent='log: '+s.log;GATE_M=s.gate_m;
+  if(s.hr){const age=Date.now()/1000+(s.offset||0)-s.hr[0];$('#hr').textContent=age<10?s.hr[1]+' bpm':'–'}
+ }catch(e){$('#sRec').textContent='page server stopped';$('#sRec').className='pill bad'}
+ try{const d=await (await fetch('/radar?seconds=60')).json(),S=d.series;const dist=(S.dist_cm||[]).filter(v=>v),dm=dist.length?dist[dist.length-1]:null,pr=(S.presence||[]).filter(v=>v!=null).slice(-1)[0];
+  const ug=userGate(dm)??1,gs=[ug-1,ug,ug+1].filter(i=>i>=0&&i<=8),cl=i=>i==ug?COL[0]:(i<ug?COL[1]:COL[2]),g=gs.map(i=>S['gate_move_'+i]||[]);const all=g.flat().filter(v=>v!=null);
+  line($('#cRadar'),g,gs.map(cl),0,Math.max(20,...all));const w=gm(),lab=i=>`G${i} ${(i*w).toFixed(2)}–${((i+1)*w).toFixed(2)} m`;
+  $('#radarinfo').innerHTML=gs.map(i=>`<span style="color:${cl(i)}">${lab(i)}${i==ug?' (you)':''}</span>`).join(' · ')+` · gate size ${GATE_M?GATE_M+' m':'unknown, assuming 0.75 m'} · distance ${dm??'–'} cm · presence ${pr?'yes':'no'}`}catch(e){}
+ try{const h=(await (await fetch('/whoop?seconds=120')).json()).hr;if(h.length){const v=h.map(x=>x[1]);line($('#cHr'),[v],['#e05a5a'],Math.min(...v)-3,Math.max(...v)+3)}}catch(e){}
+ setTimeout(poll,2000)}
+poll();
+</script></body></html>

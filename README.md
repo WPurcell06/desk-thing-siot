@@ -1,6 +1,6 @@
 # Desk Hub Bench
 
-A touchscreen hardware test suite for a Raspberry Pi 3B (host name `desk-thing`). It is a Tauri v2 app (TypeScript UI, Rust backend) that runs full-screen in a `cage` kiosk on a 1280x720 landscape display and exercises every device on the desk hub: a 24 GHz radar and camera on a XIAO ESP32S3 Sense, a colour sensor, a bus servo, and a 2.4 GHz radio that controls a BenQ ScreenBar Halo 2 lamp. Each device also has Python command-line tests in `tests/`, and the whole UI can be developed in a browser with simulated devices.
+A touchscreen hardware test suite for a Raspberry Pi 3B (host name `desk-thing`). It is a Tauri v2 app (TypeScript UI, Rust backend) that runs full-screen in a `cage` kiosk on a 1280x720 landscape display and exercises every device on the desk hub: a 24 GHz radar and camera on a XIAO ESP32S3 Sense, a colour sensor, a bus servo, and a 2.4 GHz radio that controls a BenQ ScreenBar Halo lamp. Each device also has Python command-line tests in `tests/`, and the whole UI can be developed in a browser with simulated devices.
 
 Everything is local: no cloud, no accounts. The app is built on a Mac (Apple Silicon, Docker via Colima) and deployed to the Pi over SSH on the LAN.
 
@@ -17,7 +17,7 @@ Full write-ups are in [docs/](docs/index.md). The dated decision log with every 
 | Colour sensor | OPT4048 on I2C address 0x44 (STEMMA QT cable) |
 | Waveshare SC09 servo | Feetech SCS-series bus servo on the Pi UART, powered from a separate supply |
 | TI CC2500 breakout (247geek) | 2.4 GHz transceiver on SPI0, drives the lamp. It replaced a Holtek BM5602-60-1 module |
-| BenQ ScreenBar Halo 2 | The lamp, with its wireless controller |
+| BenQ ScreenBar Halo | The lamp, with its wireless controller |
 
 Pin tables are in [docs/hardware-and-wiring.md](docs/hardware-and-wiring.md).
 

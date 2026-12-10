@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "postits/todos.schema.json",
+  "title": "Post-it to-dos (todos.normalize, version 1)",
+  "description": "What one post-it photo should add to the to-do list. Sent as the 'todos' field of POST /api/postit/read and returned in GET /api/postit/reads.",
+  "type": "object",
+  "required": ["version", "note_id", "snap", "todos", "skipped"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "note_id": {"type": "string", "pattern": "^pn_[0-9a-f]{12}$", "description": "same writing gives the same id: a re-photo of an unchanged note"},
+    "snap": {"type": ["string", "null"], "description": "photo file name on the Pi"},
+    "model": {"type": ["string", "null"]},
+    "purpose": {"enum": ["todo_list", "schedule", "reminder", "notes", "scratch", "other", null]},
+    "for_date": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "summary": {"type": ["string", "null"]},
+    "todos": {
+      "type": "array",
+      "description": "in reading order; empty = nothing to add (show 'Nothing to add')",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "due", "time", "priority", "project", "kind", "checklist", "source_items"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "description": "<note_id>-<item index>: stable for the same note"},
+          "title": {"type": "string", "minLength": 1},
+          "due": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+          "time": {"type": ["string", "null"], "description": "as written, lower case, e.g. '5pm', '10:30'"},
+          "priority": {"enum": ["high", "low", null]},
+          "project": {"type": ["string", "null"]},
+          "kind": {"enum": ["task", "event"]},
+          "checklist": {"type": "array", "items": {"type": "string", "minLength": 1}},
+          "source_items": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1}
+        }
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["text", "reason", "source_item"],
+        "additionalProperties": false,
+        "properties": {
+          "text": {"type": "string"},
+          "reason": {"enum": ["done", "info", "scratch", "heading"]},
+          "source_item": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  }
+}

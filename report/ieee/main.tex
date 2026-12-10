@@ -1,0 +1,245 @@
+% Desk Hub: SIOT coursework report (draft, 5 Dec 2026)
+% IEEE Conference Template v1.1, requires ieeeconf.cls v1.1 (put it next to this file).
+% Rules followed: two columns, 10pt, no \vspace or geometry changes, figure
+% captions below, table captions above, booktabs + siunitx tables, \cref,
+% IEEEtran bibliography. Main text must stay within 6 pages (references and
+% appendices excluded). The cover page is a separate file (cover.tex).
+%
+% \TODO{...} marks text that still needs results or a fact checked. Search for
+% TODO before submitting; switch \TODO off by redefining it as \newcommand{\TODO}[1]{}.
+
+\documentclass[10pt]{ieeeconf}
+
+% Packages
+% --------------------
+\usepackage{bm}
+\usepackage{siunitx}
+\robustify\bfseries
+\usepackage{booktabs}
+\usepackage[capitalize,nameinlink]{cleveref}
+\crefname{equation}{}{}
+\Crefname{equation}{Equation}{Equations}
+\usepackage{xcolor}
+
+% Definitions
+% --------------------
+\newcommand{\RR}{\mathbb{R}}
+\newcommand{\TODO}[1]{\textcolor{red}{[TODO: #1]}}
+
+\title{Desk Hub: Fusing Desk Sensing and Personal Data to Decide What to Work On Next}
+
+\addauthor{William Purcell}{1}
+\addaffiliation{1}{Dyson School of Design Engineering, Imperial College London \TODO{check department and CID on cover page}}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Working memory holds only about four items, yet a student's day produces many more open commitments, and unfinished goals keep pulling at attention until they are planned. Desk Hub is a desk-mounted Internet of Things system that takes this load off the user. It fuses physical sensing (a \SI{24}{\giga\hertz} mmWave radar at \SI{10}{\hertz}, ambient light and the state of a radio-controlled desk lamp) with digital context (laptop activity, calendar, coursework deadlines and meeting actions) to infer the user's desk state and forecast how long the next focus block will last. A ``Now card'' on a desk kiosk and a phone app then suggests the task that fits the block, matching demanding work to periods of high readiness and routine work to low ones. Two weeks of continuous data (17~Nov to 2~Dec) are used with a time-ordered split, and a four-day live deployment tests the predictions prospectively. \TODO{headline results: state-inference macro-F1 vs baseline; focus-block MAE vs median baseline; live-weekend result.} Raw sensing never leaves the home network.
+\end{abstract}
+
+% =========================================================================
+\section{Introduction}
+\label{sec:intro}
+
+\subsection{Problem and motivation}
+\label{ssec:problem}
+
+When I sit down to work, there is too much going on in my life to hold in my head. Working memory holds only about four chunks of information at once~\cite{cowan2001}, and a student's day produces far more open commitments than that: actions agreed in meetings, coursework deadlines, messages and handwritten notes. Unfinished goals do not simply fade. They keep intruding on unrelated tasks and degrade performance, and making a specific plan for a goal, without completing it, is enough to remove that interference~\cite{masicampo2011}. This work builds on Zeigarnik's study of interrupted tasks~\cite{zeigarnik1927}. A recent meta-analysis finds her original memory advantage for unfinished tasks unreliable, but supports the tendency to return to them~\cite{ghibellini2025}. The practical conclusion is that commitments should be captured outside the head, each with a plan for when it will be done.
+
+Which task fits which moment also depends on the person's state. Heart rate variability (HRV) falls under stress~\cite{kim2018}, and higher HRV is associated with better prefrontal and executive function~\cite{thayer2009}. Yerkes and Dodson found that the optimal strength of stimulation was lower for harder discrimination tasks~\cite{yerkes1908}, the origin of the idea that harder work is best done in a calmer state. A useful analogy is an AI workflow that uses its most capable model for planning and a lighter one for routine execution: scarce high-capacity effort should go to the tasks that need it. Desk Hub therefore does more than track tasks. It pulls commitments in from where they appear, senses whether the user is at the desk and how they are working, and decides what is best to do now.
+
+\subsection{Related work}
+\label{ssec:related}
+
+FlowLight~\cite{zuger2017} is the closest prior system: a desk light that showed co-workers whether a developer was interruptible, based on keyboard and mouse activity, and reduced interruptions in a large field study. Mark \emph{et al.}~\cite{mark2014} logged computer activity and self-reports in the workplace and found that focus follows daily and weekly rhythms, which suggests that focus is predictable from time and context. Screen-time tools record which application is in the foreground but cannot tell whether the person is at the desk, and they misread passive reading and background media. For fatigue, the Karolinska Sleepiness Scale (KSS)~\cite{akerstedt1990} and the brief Psychomotor Vigilance Test (PVT-B)~\cite{basner2011} are validated self-report and behavioural measures that can serve as ground truth. \TODO{one sentence and citation on mmWave radar presence and vital-sign sensing.}
+
+\subsection{Gap and aims}
+\label{ssec:aims}
+
+Prior systems either sense the person (presence, interruptibility) or manage their tasks. None fuses physical and digital signals to \emph{forecast} the user's next block of focus and match a task to it. The aims are:
+\begin{itemize}
+  \item[O1] \textbf{Sense}: collect at least two kinds of time series for two weeks at documented rates, with at least 99\% valid samples.
+  \item[O2] \textbf{Understand}: infer desk state (away, present, working, distracted, watching, call) better than the radar's built-in presence flag and a rule baseline.
+  \item[O3] \textbf{Predict}: forecast focus-block length and the next session start better than naive baselines.
+  \item[O4] \textbf{Act}: show a task suggestion sized to the forecast on the kiosk and phone \TODO{end-to-end latency target}.
+  \item[O5] \textbf{Validate}: test predictions live against ground truth that is independent of the model's inputs.
+  \item[O6] \textbf{Privacy}: keep raw sensing on local hardware.
+\end{itemize}
+
+% =========================================================================
+\section{System overview}
+\label{sec:overview}
+
+\subsection{Use case and scenario}
+\label{ssec:scenario}
+
+The user is a single student (the author) working at a home desk with a laptop, phone and desk lamp. I sit down at 14:05. The radar detects my arrival, the laptop shows no call, and the calendar has a lecture at 15:00. The system forecasts about 45 minutes of focus and the kiosk and phone suggest the highest-priority task that fits, choosing a demanding task if readiness is high and a routine one if it is low. When a call starts, the state switches to ``call'' and the lamp changes. When I leave, the session closes and the actual block length is logged against the forecast. The system follows a five-step arc: sense, understand, predict, act and reflect.
+
+\subsection{Architecture}
+\label{ssec:architecture}
+
+\Cref{fig:architecture} shows the system. It has three tiers. At the desk, a Raspberry Pi~3B runs a sensor daemon that samples and timestamps the radar and light sensor, a lightweight state estimator so that the kiosk and lamp react without the network, the lamp radio and the touchscreen kiosk. A home network-attached storage (NAS) server runs, in Docker, an MQTT broker, the fusion pipeline, the data warehouse, the hub API, the reasoning and policy layer, feed adapters and Home Assistant. A cloud language and vision model is used only to read notes and extract commitments, and receives only selected text snippets or image crops. Clients are the kiosk, a phone app, an Alexa voice skill and an analysis dashboard. Data is synced nightly from the Pi to the laptop and NAS, and a daily health report checks every stream for gaps.
+
+\begin{figure}[t]
+  \centering
+  \centerline{\includegraphics[width=\columnwidth]{figures/architecture}}
+  \caption{Desk Hub architecture: desk hardware, the Raspberry Pi tier, the NAS tier (Docker), the cloud step and the clients. \TODO{re-export at column width with larger labels; check the warehouse label (TimescaleDB vs MongoDB).}}
+  \label{fig:architecture}
+\end{figure}
+
+\subsection{Design requirements}
+\label{ssec:requirements}
+
+\Cref{tab:requirements} lists the design requirements and how each is checked. \TODO{one paragraph on the software used at the design stage to predict and emulate the outcome (browser mock of the kiosk, Docker broker tests, recorded-data replay), which the marking scheme names explicitly.}
+
+\begin{table}[t]
+\centering
+\caption{Design requirements and how they are checked.}
+\label{tab:requirements}
+\begin{tabular}{@{}p{0.2\columnwidth}p{0.38\columnwidth}p{0.32\columnwidth}@{}}
+  \toprule
+  Requirement & Target & Check \\
+  \midrule
+  Sampling & Radar and light \SI{10}{\hertz}; lamp polled every \SI{10}{\second}; laptop \TODO{rate} & Daily health report \\
+  Validity & $\geq$99\% valid samples per day & Data quality table \\
+  Latency & Phone Today view $<$\SI{0.5}{\second}; sensor to suggestion \TODO{target} & Median \SI{0.16}{\second} measured \\
+  Privacy & Raw data stays on local hardware; camera off by default & Data-residency map, port scan \\
+  Effort & No wearable or manual logging needed & Design \\
+  Reliability & Continuous running for weeks & Pi health log \\
+  \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Interface design}
+\label{ssec:interface}
+
+Each interface has one job. The desk kiosk is a single always-on screen that shows the state and one suggested task, in the spirit of single-purpose car displays: it must be readable at a glance while the laptop screen is busy. The phone app holds the full task list, the suggestion away from the desk, one-tap accept or override (which is also logged for evaluation) and short tiredness prompts. The lamp is the ambient output: its colour and brightness show the state without a screen, following the FlowLight precedent~\cite{zuger2017} \TODO{final state-to-lamp mapping}. Alexa answers one-shot questions such as ``what's next?'' with a round trip of about \SI{1.6}{\second}. The dashboard is kept separate for analysis so the user-facing interfaces stay simple. \TODO{kiosk and phone screenshots.}
+
+% =========================================================================
+\section{Hardware design}
+\label{sec:hardware}
+
+The starting point was the desk lamp, which the user already uses every day and can become an output channel. The sensors are a Seeed \SI{24}{\giga\hertz} mmWave radar on a XIAO ESP32S3 Sense board, connected to the Pi over USB serial, which reports presence, stillness and motion energy across 9 range gates at \SI{10}{\hertz}. Radar was chosen over a camera because it measures presence and micro-motion without capturing images. An OPT4048 colour sensor on I$^2$C measures illuminance and XYZ colour. The XIAO's OV3660 camera stays off by default and is used only for note capture, aimed by an SC09 serial-bus servo. A 5-inch DSI touchscreen (1280$\times$720) is the kiosk.
+
+The lamp, a BenQ ScreenBar Halo~2, has no public interface. Its 2.4~GHz protocol was reverse-engineered by sniffing the remote with a TI CC2500 radio on the Pi's SPI bus: GFSK at 125~kbaud on \SI{2405}{\mega\hertz}, a 4-byte address, 2-byte absolute commands and a CRC-CCITT checksum (27 of 28 captured frames matched). The Pi can now set brightness, colour temperature and which lights are on, and polls the lamp's state every \SI{10}{\second}. Each command is sent three times with read-back and up to three retries, because single frames were often lost.
+
+The enclosure was designed in CAD and 3D-printed \TODO{render or photo, mounting position and radar field of view; assembly and power test}. Compute is split by need: the Pi~3B does acquisition, the radio and the kiosk, while fusion, storage and models run on the NAS. \TODO{Pi CPU and RAM headroom numbers to justify the split.} The Pi reports under-voltage throughout the data run (throttle flags \texttt{0x50005}), which is noted as a limitation.
+
+\TODO{Radar calibration: empty-room noise floor; seated and standing positions at 0.5, 1, 1.5 and 2 m; still typing vs reading vs leaving. Report detection rate, false presence when empty, distance error, and arrival and departure latency.}
+
+% =========================================================================
+\section{Software design}
+\label{sec:software}
+
+\subsection{Stack and data flow}
+\label{ssec:stack}
+
+The kiosk is a Tauri~v2 application with a Rust backend, cross-built for the Pi and deployed over SSH. The Pi publishes readings to MQTT and exposes the lamp to Home Assistant through MQTT discovery. A laptop logger records the foreground application (via \texttt{lsappinfo}), idle time and input (via \texttt{ioreg}), audio, video, microphone and lock state. Feed adapters on the NAS pull calendar events, Canvas deadlines and meeting actions from Granola. The phone app has a native iPhone client and a server with 90 and 246 passing tests respectively. Alexa reaches Home Assistant through a Cloudflare tunnel and a custom skill. \TODO{confirm the warehouse database and the languages per component.}
+
+Raw streams are aligned onto a common time grid, cleaned and turned into windowed features, then passed to the state estimator and forecasting models. Their output feeds the hub API, which serves the kiosk, phone and lamp.
+
+\subsection{Algorithms}
+\label{ssec:algorithms}
+
+\textbf{State inference.} Features per window are radar stillness and motion energy, illuminance, application category, idle time and call indicators. A hidden Markov model and a classifier are compared with the radar's built-in presence flag and a hand-written rule baseline. Training labels come from the laptop's automatic state, since only three hand labels exist. \TODO{window length, model details.}
+
+\textbf{Forecasting.} Focus-block length and next session start are forecast from time of day, day of week, calendar context and the first minutes of the session, with a survival model. Baselines are the median block length and ``same time last week''. The next activity category is predicted by a Markov chain conditioned on hour and state, compared with ``most frequent'' and ``same as now''.
+
+\textbf{Task matching.} Each task carries an estimated duration and a demand level. The suggestion is the highest-priority task that fits the forecast block, demanding when readiness is high and routine when it is low. \TODO{define readiness: HRV source, KSS, time since wake.} When a block starts, the phone can switch on app blocking for distracting apps \TODO{only if built}.
+
+\subsection{Note capture}
+\label{ssec:notes}
+
+Post-it notes are captured by the desk camera, located by colour segmentation and contour detection, and flattened with a perspective transform. Only the cropped note is sent to the cloud vision model, which reads the handwriting. The text is parsed into a task with an optional due date and added to the task list, and the image is deleted. \TODO{accuracy on 20 to 30 notes: word error rate and share of notes turned into correct tasks; or move this subsection to the appendix.}
+
+\subsection{Security and privacy}
+\label{ssec:security}
+
+Sensor and activity data stay on the Pi, laptop and NAS. The hub API uses token authentication, and the token was rotated after it was briefly tracked in the repository. The lamp radio transmits at low power (\SI{-20}{dBm}) to one address. \TODO{port scan result and threat model.}
+
+% =========================================================================
+\section{Data and experiments}
+\label{sec:data}
+
+\subsection{Data collected}
+\label{ssec:dataset}
+
+\Cref{tab:data} summarises the data. Recording started on 17~Nov and is still running. On a typical day the radar logs about 833{,}000 rows and the light sensor about 864{,}000. Laptop data is missing from 22~Nov 02:04 to 24~Nov 17:07, so that period is excluded from anything that needs labels.
+
+\begin{table}[t]
+\centering
+\caption{Data streams, typical rows per day (24~h to 25~Nov 04:10) and quality.}
+\label{tab:data}
+\begin{tabular}{@{}lrl@{}}
+  \toprule
+  Stream & Rows/day & Notes \\
+  \midrule
+  Radar & 832{,}803 & \SI{10}{\hertz}; one \SI{9}{\minute} gap \\
+  Light & 864{,}039 & \SI{10}{\hertz}; no gaps \\
+  Pi health & 8{,}606 & under-voltage flagged \\
+  Laptop activity & 7{,}702 & two gaps $<$\SI{3}{\minute} \\
+  Lamp & 6 & logged on change \\
+  Calendar & \TODO{n} & snapshot \\
+  \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Retrospective evaluation}
+\label{ssec:retro}
+
+Models are trained on 17 to 24~Nov and tested on 25~Nov to 2~Dec, in time order with no shuffling. Confidence intervals are 95\% bootstrap intervals.
+\begin{itemize}
+  \item \textbf{State inference}: macro-F1 and Cohen's $\kappa$ against laptop labels, with an ablation (radar only, laptop only, fused). To avoid circular evaluation, the fused model is also tested on hand labels from the screen-monitor session.
+  \item \textbf{Forecasting}: mean absolute error (MAE) in minutes and the share within $\pm$\SI{15}{\minute} for focus-block length and next session start; top-1 and top-3 accuracy for the next activity.
+  \item \textbf{Physical vs digital}: lagged cross-correlation between radar stillness and laptop input and switching rate.
+\end{itemize}
+
+\subsection{Prospective validation}
+\label{ssec:prospective}
+
+Models were frozen and used live from 4 to 7~Dec. Every prediction was logged with a timestamp before its outcome.
+\begin{itemize}
+  \item \textbf{Focus blocks}: forecast vs actual block length, measured by a screen monitor and radar departure.
+  \item \textbf{Task completion}: from the phone app, the share of suggestions accepted, the share finished within the forecast block and the share done before the deadline. Suggestions were alternated on and off between sessions for comparison.
+  \item \textbf{Calls}: precision, recall and latency of the call state over about 10 real or staged calls.
+  \item \textbf{Screen-sensing accuracy}: the application logger against a screen monitor over 2 to 3~hours, as agreement and Cohen's $\kappa$ per category.
+  \item \textbf{Readiness}: KSS ratings~\cite{akerstedt1990} every 90~minutes at the desk, with an optional PVT-B~\cite{basner2011}, compared with radar fidgeting, switching rate, time at the desk \TODO{and daily HRV}. With about 30 samples this is a feasibility test, reported as Spearman $\rho$ with bootstrap intervals.
+\end{itemize}
+
+% =========================================================================
+\section{Results and interpretation}
+\label{sec:results}
+
+\TODO{Fill when results exist. Planned content: state-inference table with ablation and confusion matrix; forecast vs baseline table with intervals; calibration plot of forecast vs actual block length; one correlation figure; live-weekend table; radar calibration and screen-sensing accuracy. For each, say what it means for the user, not only the number.}
+
+% =========================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\TODO{Objectives O1 to O6 as pass, partial or fail with evidence. System evaluation: latency per hop ($n=30$), Pi CPU and RAM, scalability from one desk to many, security and privacy. Whether the learned models justify their complexity over rules. A short note on the innovation opportunity: a privacy-first focus device for students and hybrid workers.}
+
+\subsection{Limitations}
+\label{ssec:limitations}
+
+The study has one user, two weeks of data and a four-day live test, so results do not generalise and small effects cannot be detected. Labels come mostly from the laptop's automatic state. Laptop data is missing for about 2.6 days, and the empty-room radar baseline was measured only once before calibration. Foreground-application logging misreads passive reading and background media. Tiredness ground truth is self-reported by a user who knows the hypothesis. HRV reflects fitness, sleep and posture as well as stress, so it is used as one readiness signal, not a diagnosis. The Pi ran under-voltage throughout.
+
+\subsection{Future work}
+\label{ssec:future}
+
+Future work includes lamp A/B days to test whether lamp behaviour changes focus, multi-user and multi-desk deployment, online model updates as data accumulates, and closing the loop so that measured readiness adapts which tasks are suggested.
+
+% =========================================================================
+\section*{AI usage}
+\TODO{State every tool and what it was used for. Draft:} Claude (Anthropic) was used for planning, code assistance \TODO{components}, drafting the report structure and text, and proposing validation experiments. All design decisions, data collection and analysis were done or reviewed by the author, who takes responsibility for the final text.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+% Appendices (optional; the main text must stand on its own).
+% \appendix
+% \section{Lamp radio protocol}
+% \section{Hardware wiring}
+
+\end{document}

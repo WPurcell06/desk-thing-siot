@@ -1,6 +1,6 @@
 # Backend design: lamp gateway, MQTT, Home Assistant and Alexa
 
-Goal: control the BenQ ScreenBar Halo 2 from Alexa (and Home Assistant), with the Pi as the only device that talks to the lamp's radio, and the NAS running everything else.
+Goal: control the BenQ ScreenBar Halo from Alexa (and Home Assistant), with the Pi as the only device that talks to the lamp's radio, and the NAS running everything else.
 
 ## Where each piece runs
 
@@ -9,7 +9,7 @@ Goal: control the BenQ ScreenBar Halo 2 from Alexa (and Home Assistant), with th
                                                                       ^
                                                                       | MQTT over the LAN (plain TCP 1883, username + password)
                                                                       v
-                                                        Pi: bench app (kiosk) + radio  <--2.4 GHz-->  Halo 2 lamp
+                                                        Pi: bench app (kiosk) + radio  <--2.4 GHz-->  ScreenBar Halo lamp
                                                               SPI: CC2500 board
 ```
 

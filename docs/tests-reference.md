@@ -33,7 +33,7 @@ These drive the servo, and are the tuning ground for the logic later ported to t
 
 ## Radio tests, CC2500 (current)
 
-All of these use the CC2500 on SPI0. Scripts that write radio registers ask you to type `yes`; scripts that transmit ask you to type `transmit`.
+All of these use the CC2500 on SPI0. The lamp is a BenQ ScreenBar Halo; the `halo2_*` script names are historical. Scripts that write radio registers ask you to type `yes`; scripts that transmit ask you to type `transmit`.
 
 | Script | Transmits? | What it does | Options |
 |---|---|---|---|

@@ -1,0 +1,147 @@
+{
+ "rpi3bplus_pcb": [
+  251,
+  250,
+  245
+ ],
+ "Aluminum___Satin": [
+  245,
+  245,
+  246
+ ],
+ "Plastic___Glossy__Black_": [
+  73,
+  73,
+  73
+ ],
+ "CopperNiAu_Rough": [
+  165,
+  159,
+  143
+ ],
+ "Gold___Polished": [
+  217,
+  196,
+  147
+ ],
+ "Stainless_Steel___Satin": [
+  203,
+  203,
+  203
+ ],
+ "Plastic___Gray": [
+  106,
+  106,
+  106
+ ],
+ "Brass___Polished": [
+  243,
+  203,
+  124
+ ],
+ "Nickel___Polished": [
+  209,
+  204,
+  192
+ ],
+ "Brass___Old___Matte": [
+  180,
+  180,
+  180
+ ],
+ "Plastic___Matte__White_": [
+  246,
+  246,
+  243
+ ],
+ "Plastic___Matte__Black_": [
+  25,
+  25,
+  25
+ ],
+ "Plastic___Glossy__Grey_": [
+  53,
+  53,
+  53
+ ],
+ "Plastic___Glossy__Green_": [
+  68,
+  150,
+  72
+ ],
+ "Polycarbonate__yellow_": [
+  255,
+  255,
+  255
+ ],
+ "Polycarbonate__green_": [
+  255,
+  255,
+  255
+ ],
+ "Opaque_purp_": [
+  101,
+  63,
+  66
+ ],
+ "Plastic___Matte__Gray_": [
+  179,
+  179,
+  179
+ ],
+ "Aluminum___Anodized_Glossy__Grey_": [
+  137,
+  137,
+  137
+ ],
+ "Lead___Satin": [
+  208,
+  208,
+  208
+ ],
+ "Ceramic_Enamel__Tan2_": [
+  170,
+  144,
+  109
+ ],
+ "Ceramic_Enamel__White_": [
+  214,
+  213,
+  212
+ ],
+ "Ceramic": [
+  163,
+  156,
+  129
+ ],
+ "Brass___Matte": [
+  243,
+  203,
+  124
+ ],
+ "Glass___Frosted": [
+  255,
+  255,
+  255
+ ],
+ "Plastic___Translucent_Glossy__Blue_": [
+  48,
+  59,
+  150
+ ],
+ "Ceramic_Enamel__mauve_": [
+  117,
+  100,
+  106
+ ],
+ "Opaque_0_0_0_": [
+  54,
+  54,
+  54
+ ],
+ "Steel___Brushed_Linear_Short": [
+  203,
+  202,
+  202
+ ]
+}

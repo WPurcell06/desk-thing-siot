@@ -1,0 +1,17 @@
+--- postits/watch.py
++++ postits/watch.py
+@@ -1007,6 +1007,14 @@
+             self.backoff = min(self.backoff * 2, 30.0)
+             return "tunnel down: attempt %d failed" % self.attempts
+         return "tunnel reopened (attempt %d)" % self.attempts
++
++
++def tunnel(host, local_port):
++    """Old one-shot API, still used by postits/dashboard.py's sync: opens (or reuses) the forward and returns the ssh
++    process, or None when an earlier tunnel on that port was reused. The watcher itself uses Tunnel, which reconnects."""
++    t = Tunnel(host, local_port)
++    t.open()
++    return t.p
+ 
+ 
+ def main():
