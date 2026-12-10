@@ -1,0 +1,7 @@
+# gitleaks config: default rules plus allowlists for known false positives.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "CAD STEP files name parts like Key_Square_*, which the generic-api-key rule mistakes for keys"
+paths = ['''.*\.step$''', '''.*\.stl$''']

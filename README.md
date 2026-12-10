@@ -1,12 +1,59 @@
-# Desk Hub Bench
+# Desk Thing
 
-A touchscreen hardware test suite for a Raspberry Pi 3B (host name `desk-thing`). It is a Tauri v2 app (TypeScript UI, Rust backend) that runs full-screen in a `cage` kiosk on a 1280x720 landscape display and exercises every device on the desk hub: a 24 GHz radar and camera on a XIAO ESP32S3 Sense, a colour sensor, a bus servo, and a 2.4 GHz radio that controls a BenQ ScreenBar Halo lamp. Each device also has Python command-line tests in `tests/`, and the whole UI can be developed in a browser with simulated devices.
+Code and data for **Desk Thing: Sensing Study Behaviour to Predict Focus Blocks and Prioritise Tasks for University Students**, coursework for DESE71003 Sensing and Internet of Things (Dyson School of Design Engineering, Imperial College London), by William Purcell.
 
-Everything is local: no cloud, no accounts. The app is built on a Mac (Apple Silicon, Docker via Colima) and deployed to the Pi over SSH on the LAN.
+| | |
+|---|---|
+| Documentation (written for the marker) | https://w-purcell.mintlify.app |
+| Video (under 5 min) | [YouTube unlisted link] |
+| Data | [`data/`](data/README.md): a derived sample of the recorded sensor data, with column definitions and the script that regenerates it |
+| Report source | [`report/`](report/) |
 
-Full write-ups are in [docs/](docs/index.md). The dated decision log with every measured number is [DECISIONS.md](DECISIONS.md).
+## What it is
 
-## Hardware
+A desk device (Raspberry Pi 3B with a 5-inch touchscreen, a XIAO ESP32S3 Sense with 24 GHz mmWave radar and camera, an OPT4048 light sensor, and radio control of a BenQ ScreenBar Halo lamp) records how the desk is used. Events go over MQTT to a Docker-based hub on a home NAS, which stores them in MongoDB, fuses them with laptop activity, and runs the models that forecast focus blocks and suggest tasks. Results show on the kiosk and an iOS app.
+
+Raw data stays on the home network. Two parts reach outside it: a Cloudflare tunnel exposes the hub API for remote access and the Alexa skill, and the post-it reader sends cropped note images to the Claude API (a local Qwen model is the fallback). See the [data residency](docs/data-residency.html) page.
+
+## Repository map
+
+| Path | What is in it |
+|---|---|
+| `hub/` | Pi recorder (`recorder.py`), event envelope, MQTT publisher, MongoDB ingest, derived features, recorder API, Alexa skills, deploy units, tests |
+| `nas/desk-forecaster/` | Docker stack on the NAS: forecasting service and desk history from MongoDB |
+| `eval/` | Experiments behind the report's results: latency, load, presence agreement, lamp/light, label checks, live prediction. Numbers and methods in [`eval/FINDINGS.md`](eval/FINDINGS.md) |
+| `postits/` | Post-it capture, detection, reading, benchmark and fine-tuning |
+| `analysis/` | Health-signal analysis (HRV) |
+| `data/` | Sample data extract and its documentation |
+| `src/`, `src-tauri/`, `firmware/`, `tests/`, `pi/`, `scripts/`, `build/` | The kiosk hardware bench app and device firmware (described below) |
+| `ios/` | DeskThing iOS app |
+| `cad/case-v2/` | Enclosure CAD |
+| `logbook/` | Project logbook and daily health logs |
+| `docs/` | Design, wiring, architecture and protocol write-ups |
+| `report/` | LaTeX source of the report |
+| `DECISIONS.md` | Dated decision log with every measured number |
+
+## Reproducing the results
+
+1. **Data.** Start from `data/sample/` (see [`data/README.md`](data/README.md)). To rebuild it from raw recorder files: `python3 scripts/export_sample.py --src <run folder> --out data/sample --day 8`.
+2. **Replay without hardware.** Feed ten minutes of real events through the ingest path: `python3 hub/ingest.py --file data/sample/replay/replay_10min.jsonl --sink-file /tmp/replayed.jsonl`.
+3. **Evaluation.** The scripts in `eval/` produce the figures and JSON summaries used in the report; methods, sample sizes and confidence intervals are listed in `eval/FINDINGS.md`. Model results are also in `data/sample/eval/`.
+4. **Tests.** `python3 -m pytest hub/tests` for the hub; device tests in `tests/` run on the Pi.
+5. **Hardware.** Wiring is in [docs/hardware-and-wiring.md](docs/hardware-and-wiring.md); the bench app build and deploy steps follow below.
+
+The full raw data set (radar at about 8 to 10 frames/s, light, lamp, Pi health, laptop activity) is available on request from the author. Laptop activity, calendar, camera and health data are not published, for privacy.
+
+## AI use
+
+Claude (Anthropic) was used to help write code, analysis and documentation, and Granola for dictation. Design decisions, data collection and final judgements are the author's own. See the AI usage declaration in the report.
+
+---
+
+# Hardware bench app
+
+A touchscreen hardware test suite for the Pi (host name `desk-thing`). It is a Tauri v2 app (TypeScript UI, Rust backend) that runs full-screen in a `cage` kiosk on a 1280x720 landscape display and exercises every device on the desk hub: a 24 GHz radar and camera on a XIAO ESP32S3 Sense, a colour sensor, a bus servo, and a 2.4 GHz radio that controls the lamp. Each device also has Python command-line tests in `tests/`, and the whole UI can be developed in a browser with simulated devices. The app is built on a Mac (Apple Silicon, Docker via Colima) and deployed to the Pi over SSH on the LAN.
+
+## Bench hardware
 
 | Item | Notes |
 |---|---|
