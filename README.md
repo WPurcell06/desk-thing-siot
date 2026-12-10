@@ -5,6 +5,7 @@ Code and data for **Desk Thing: Sensing Study Behaviour to Predict Focus Blocks 
 | | |
 |---|---|
 | Documentation (written for the marker) | https://w-purcell.mintlify.app |
+| Recording window | 17 Nov to 5 Dec 2026 (19 days) used for evaluation; the data sample spans the full 22-day run |
 | Video (under 5 min) | https://youtu.be/2-G0IIy5uMI |
 | Data | [`data/`](data/README.md): a derived sample of the recorded sensor data, with column definitions and the script that regenerates it |
 | Report source | [`report/`](report/) |
@@ -13,7 +14,7 @@ Code and data for **Desk Thing: Sensing Study Behaviour to Predict Focus Blocks 
 
 A desk device (Raspberry Pi 3B with a 5-inch touchscreen, a XIAO ESP32S3 Sense with 24 GHz mmWave radar and camera, an OPT4048 light sensor, and radio control of a BenQ ScreenBar Halo lamp) records how the desk is used. Events go over MQTT to a Docker-based hub on a home NAS, which stores them in MongoDB, fuses them with laptop activity, and runs the models that forecast focus blocks and suggest tasks. Results show on the kiosk and an iOS app.
 
-Raw data stays on the home network. Two parts reach outside it: a Cloudflare tunnel exposes the hub API for remote access and the Alexa skill, and the post-it reader sends cropped note images to the Claude API (a local Qwen model is the fallback). See the [data residency](docs/data-residency.html) page.
+Raw data is processed and stored on the home network. Three parts reach outside it: the MongoDB database is backed up to Google Cloud once a day, a Cloudflare tunnel exposes the hub API for remote access and the Alexa skill, and the post-it reader sends only the cropped note image to Claude Sonnet 5.5 (a local Qwen model is the fallback). See the [data residency](docs/data-residency.html) page.
 
 ## Repository map
 
