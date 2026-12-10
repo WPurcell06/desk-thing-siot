@@ -35,18 +35,22 @@ import urllib.request
 import numpy as np
 import pandas as pd
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import nas_common  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.environ.get("DESK_REPO") or os.path.dirname(HERE)
 OUT_DIR = os.environ.get("DESK_OUT") or os.path.join(os.path.dirname(HERE), "ios")
-CACHE = os.path.join(REPO, "analysis/explore/cache/desk_minutes")
+CACHE = os.environ.get("DESK_CACHE") or os.path.join(REPO, "analysis/explore/cache/desk_minutes")
+GRID = os.environ.get("DESK_GRID") or os.path.join(REPO, "analysis/explore/out/grid_1min.parquet")
 TZ = "Europe/London"
 HUB = os.environ.get("HUB_URL", "http://nas.local:8787").rstrip("/")
 WEIGHTS = {"working_share": 0.45, "switches": 0.20, "interruptions": 0.15, "stillness": 0.20}
 
 
 def token(name):
-    with open(os.path.expanduser(f"~/.config/gsd/tokens/{name}")) as fh:
-        return fh.read().strip()
+    return nas_common.token(name)
 
 
 def hub(method, path, body=None, tok="mac-agent"):
@@ -66,20 +70,14 @@ def day_of_ts(t):
 
 # ---------------- per-minute data ----------------
 def grid_minutes():
-    G = pd.read_parquet(os.path.join(REPO, "analysis/explore/out/grid_1min.parquet"))
+    G = pd.read_parquet(GRID)
     return pd.DataFrame({"t": G.t_utc.astype("int64"), "presence": G.presence, "radar_ok": G.radar_ok.astype(bool),
                          "still": G.still, "auto_state": G.auto_state, "category": G.category,
                          "mac_ok": G.mac_ok.astype(bool), "data": "grid"})
 
 
 def mongo():
-    import pymongo
-    for line in open(os.path.join(REPO, "hub/deploy/.env.local")):
-        if "=" in line and not line.lstrip().startswith("#"):
-            k, v = line.strip().split("=", 1)
-            os.environ.setdefault(k, v.strip().strip('"').strip("'"))
-    uri = f"mongodb://{up.quote_plus(os.environ['MONGO_USER'])}:{up.quote_plus(os.environ['MONGO_PASSWORD'])}@nas.local:27017/?authSource=admin"
-    return pymongo.MongoClient(uri, serverSelectionTimeoutMS=8000).deskhub.samples
+    return nas_common.mongo_samples()
 
 
 def radar_day(samples, day):
@@ -100,6 +98,10 @@ def radar_day(samples, day):
 
 
 def mac_minutes(since, until):
+    if nas_common.mac_from_mongo():
+        g = nas_common.mac_minutes_mongo(since, until)
+        g["mac_ok"] = g.n >= 6
+        return g[["t", "auto_state", "category", "mac_ok"]]
     rows = []
     for path in sorted(glob.glob(os.path.join(REPO, "data/raw/mac/*/mac-*.jsonl"))):
         if os.path.getmtime(path) < since:

@@ -36,23 +36,27 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import nas_common  # noqa: E402  (same Mongo/env handling on the Mac and in the NAS container)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 # the cleaned parquet, Canvas deadlines and raw Mac log are git-ignored, so they live in the main checkout;
 # DESK_REPO points there when this file runs from another worktree
 REPO = os.environ.get("DESK_REPO") or os.path.dirname(HERE)
 ANALYSIS = os.path.join(REPO, "analysis")
-MODEL_PATH = os.path.join(ANALYSIS, "models", "out", "forecast_models.joblib")
+MODEL_PATH = os.environ.get("MODEL_PATH") or os.path.join(ANALYSIS, "models", "out", "forecast_models.joblib")
+DEADLINES_CSV = os.environ.get("DEADLINES_CSV") or os.path.join(ANALYSIS, "explore/cache/canvas_deadlines.csv")
 SPLIT = pd.Timestamp("2026-11-29").date()   # same time-ordered split as models/common.py
 TZ = "Europe/London"
 FH = ["hour", "dow", "since_last_h", "worked_today", "dtd"]
 FD = ["hour_s", "dow", "prev_len", "gap_before", "n_today", "work_today_before", "dtd"]
 # foreground-app categories that count as work when away from the desk (video/power assertions are ignored)
-WORK_CATEGORIES = {"ai", "writing", "reading", "coding", "design_cad"}
+WORK_CATEGORIES = nas_common.WORK_CATEGORIES
 OUTAGE = (pd.Timestamp("2026-11-22 02:03", tz=TZ).value // 10**9, pd.Timestamp("2026-11-24 17:07", tz=TZ).value // 10**9)
 
 
 def deadlines():
-    dl = pd.read_csv(os.path.join(ANALYSIS, "explore/cache/canvas_deadlines.csv"))
+    dl = pd.read_csv(DEADLINES_CSV)
     dl = dl[dl.weight_note == "major"]
     return ((pd.to_datetime(dl.due_utc) - pd.Timestamp(0, tz="UTC")) // pd.Timedelta(seconds=1)).tolist()
 
@@ -139,7 +143,13 @@ def runs(mask, t, gap_min=2, min_len=15):
 
 
 def mac_minutes(since, now):
-    """1-min grid of the Mac auto_state from the raw activity log (newest files only)."""
+    """1-min grid of the Mac auto_state from the raw activity log (newest files only), or from MongoDB on the NAS."""
+    if nas_common.mac_from_mongo():
+        m = nas_common.mac_minutes_mongo(since, now + 60).set_index("t").rename(columns={"auto_state": "state"})
+        grid = pd.DataFrame(index=range(int(since // 60 * 60), int(now // 60 * 60) + 60, 60)).join(m[["n", "state", "act"]])
+        grid["working"] = (grid.state == "working") & (grid.n >= 6)
+        grid["active"] = grid.working & (grid.act >= 0.5)
+        return grid
     rows = []
     files = sorted(glob.glob(os.path.join(REPO, "data/raw/mac/*/mac-*.jsonl")))
     for path in files:
@@ -175,15 +185,7 @@ def radar_present_minutes(since, now):
     """Minutes since `since` in which the desk radar saw someone (presence in >= 50% of frames, >= 400 frames).
     Read-only aggregation in MongoDB. Returns a set of minute timestamps, or None if the radar can't be read."""
     try:
-        import urllib.parse as up
-        import pymongo
-        env = {}
-        for line in open(os.path.join(REPO, "hub/deploy/.env.local")):
-            if "=" in line and not line.lstrip().startswith("#"):
-                k, v = line.strip().split("=", 1)
-                env[k] = v.strip().strip('"').strip("'")
-        c = pymongo.MongoClient(f"mongodb://{up.quote_plus(env['MONGO_USER'])}:{up.quote_plus(env['MONGO_PASSWORD'])}"
-                                "@nas.local:27017/?authSource=admin", serverSelectionTimeoutMS=8000).deskhub.samples
+        c = nas_common.mongo_samples()
         a = datetime.fromtimestamp(since, timezone.utc).replace(tzinfo=None)
         rows = c.aggregate([{"$match": {"ts": {"$gte": a}, "source": "radar"}},
                             {"$group": {"_id": {"$dateTrunc": {"date": "$ts", "unit": "minute"}}, "n": {"$sum": 1},
@@ -258,8 +260,7 @@ def compute(models, now=None):
 
 def put(doc):
     base = os.environ.get("HUB_URL", "http://nas.local:8787").rstrip("/")
-    with open(os.path.expanduser("~/.config/gsd/tokens/mac-agent")) as fh:
-        tok = fh.read().strip()
+    tok = nas_common.token("mac-agent")
     req = urllib.request.Request(base + "/api/forecast", data=json.dumps(doc).encode(), method="PUT",
                                  headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json",
                                           "User-Agent": "desk-forecaster"})
@@ -281,6 +282,8 @@ def main():
     while True:
         try:
             doc = compute(models)
+            if os.environ.get("FORECAST_HOST"):   # shows where it ran, e.g. "... @nas"
+                doc["model"] = (str(doc.get("model") or "") + " @" + os.environ["FORECAST_HOST"])[:120]
             print(json.dumps(doc), flush=True)
             if not a.dry_run:
                 print("PUT /api/forecast ->", put(doc), flush=True)
